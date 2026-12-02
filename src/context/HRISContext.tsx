@@ -31,15 +31,6 @@ import {
   ExamReport,
   DayOfWeek
 } from '../types';
-import { 
-  INITIAL_TEACHERS, 
-  INITIAL_SCHEDULES, 
-  INITIAL_ATTENDANCES, 
-  INITIAL_BADAL_ASSIGNMENTS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_EXPENSES,
-  INITIAL_STAFF_JOURNALS
-} from '../data/initialData';
 import { calculateLatePenalty, validateScheduleTimeWindow, getCurrentIndonesianPeriod, parsePeriodPrefix } from '../utils/formatters';
 import { authClient } from '../lib/auth-client';
 
@@ -182,7 +173,6 @@ interface HRISContextType {
   // Reset & Sync
   refreshData: () => Promise<void>;
   isLoading: boolean;
-  resetToDefault: () => void;
 }
 
 const HRISContext = createContext<HRISContextType | undefined>(undefined);
@@ -206,7 +196,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [expenses, setExpenses] = useState<import('../types').ExpenseRecord[]>([]);
   const [staffJournals, setStaffJournals] = useState<import('../types').StaffJournalRecord[]>([]);
   const [staffAssignments, setStaffAssignments] = useState<StaffAssignedTask[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [geofenceSettings, setGeofenceSettings] = useState<GeofenceSettings>(DEFAULT_GEOFENCE_SETTINGS);
   const [academicSettings, setAcademicSettings] = useState<AcademicSettings>(DEFAULT_ACADEMIC_SETTINGS);
   const [examEvents, setExamEvents] = useState<ExamEvent[]>([]);
@@ -265,9 +255,10 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
-  const currentUser = Array.isArray(teachers) && teachers.length > 0
-    ? (teachers.find((t) => t.id === currentUserId) || INITIAL_TEACHERS.find((t) => t.id === currentUserId) || teachers[0] || INITIAL_TEACHERS[0])
-    : (INITIAL_TEACHERS.find((t) => t.id === currentUserId) || INITIAL_TEACHERS[0]);
+  const currentUser: Teacher = teachers.find(teacher => teacher.id === currentUserId) ?? {
+    id: '', nip: '', name: '', position: 'Guru', unit: 'UMUM',
+    baseSalary: 0, hourlyRate: 0, dailyTransport: 0, role: currentRole, isActive: false,
+  };
 
   const fetchAllData = async () => {
     setIsLoading(true);
@@ -870,7 +861,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentRoleState(role);
     if (teacherId) setCurrentUserId(teacherId);
 
-    const targetUser = (teacherId ? (teachers.find((t) => t.id === teacherId) || INITIAL_TEACHERS.find((t) => t.id === teacherId)) : null) || currentUser;
+    const targetUser = teachers.find(t => t.id === teacherId) || currentUser;
     logActivity(
       'LOGIN',
       'AUTH',
@@ -1547,7 +1538,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     
     // Dynamic client-side calculation directly from verified attendance records in state
-    const teacher = teachers.find((t) => t.id === teacherId) || teachers[0] || INITIAL_TEACHERS[0];
+    const teacher = teachers.find((t) => t.id === teacherId) || { ...currentUser, id: teacherId, name: '', baseSalary: 0, hourlyRate: 0, dailyTransport: 0, monthlyTransport: 0, monthlyMealAllowance: 0 };
     const periodPrefix = parsePeriodPrefix(_period);
 
     const teacherSchedules = schedules.filter((s) => s.teacherId === teacher.id);
@@ -1970,20 +1961,6 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const resetToDefault = () => {
-    logActivity(
-      'RESET_DATABASE',
-      'SYSTEM',
-      'Inisialisasi ulang database sistem ke konfigurasi awal (Factory Reset)',
-      'CRITICAL'
-    );
-    localStorage.clear();
-    fetch('/api/reset', { method: 'POST' }).then(() => {
-      logout();
-      fetchAllData();
-    });
-  };
-
   return (
     <HRISContext.Provider
       value={{
@@ -2061,7 +2038,6 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         markStaffAttendanceDirect,
         refreshData,
         isLoading,
-        resetToDefault,
       }}
     >
       {children}

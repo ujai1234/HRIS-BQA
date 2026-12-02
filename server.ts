@@ -8,17 +8,6 @@ import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
 import { eq, and, or, inArray, desc, like, ne } from 'drizzle-orm';
 import { calculateLatePenalty } from './src/utils/formatters';
-import {
-  INITIAL_TEACHERS, 
-  INITIAL_SCHEDULES, 
-  INITIAL_ATTENDANCES, 
-  INITIAL_BADAL_ASSIGNMENTS, 
-  INITIAL_AUDIT_LOGS,
-  INITIAL_LEARNING_NEEDS,
-  INITIAL_STAFF_JOURNALS,
-  INITIAL_EXPENSES,
-  INITIAL_STUDENTS
-} from './src/data/initialData';
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./src/lib/auth";
 import { hashPassword } from "better-auth/crypto";
@@ -1180,6 +1169,65 @@ async function startServer() {
     return safeTeacher;
   }
 
+  app.get('/api/reports/teaching', requireStaff, requireAdmin, (req, res) => {
+    const { month, unit = 'ALL', includeLegacy } = req.query;
+    if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
+        typeof unit !== 'string' || !['ALL', 'SMP', 'MA', 'PESANTREN'].includes(unit)) {
+      return res.status(400).json({ error: 'Pilih bulan dan unit yang valid.' });
+    }
+    try {
+      const rows = sqliteDb.prepare(`
+        SELECT a.id, a.date, a.clock_in_time AS clockInTime, a.status,
+          a.actual_teacher_id AS teacherId, t.name AS teacherName, s.unit,
+          s.subject, s.class_name AS className, a.is_badal AS isBadal,
+          a.recorded_by_teacher_id AS attendanceAuthor,
+          j.id AS journalId, j.topic, j.learning_objectives AS learningObjectives,
+          j.class_notes AS classNotes, j.assignment_given AS assignmentGiven,
+          j.recorded_by_teacher_id AS journalAuthor
+        FROM attendances a
+        JOIN schedules s ON s.id = a.schedule_id
+        LEFT JOIN teachers t ON t.id = a.actual_teacher_id
+        LEFT JOIN journals j ON j.id = (
+          SELECT id FROM journals WHERE attendance_id = a.id
+          ORDER BY filled_at DESC, id DESC LIMIT 1
+        )
+        WHERE a.date >= ? || '-01' AND a.date < date(? || '-01', '+1 month')
+          AND s.unit IN ('SMP', 'MA', 'PESANTREN')
+          AND (? = 'ALL' OR s.unit = ?)
+          AND COALESCE(a.attendance_type, 'KBM_REGULER') = 'KBM_REGULER'
+        ORDER BY s.unit, t.name, a.date, a.clock_in_time, a.id
+      `).all(month, month, unit, unit);
+      const entries = rows.map((row: any) => {
+        const attendanceVerified = row.attendanceAuthor === row.teacherId;
+        const journalVerified = !!row.journalId && row.journalAuthor === row.teacherId;
+        const showLegacy = includeLegacy === 'true';
+        return {
+          ...row,
+          attendanceVerified,
+          journalVerified,
+          attendanceCounted: (attendanceVerified || showLegacy) && !!row.clockInTime &&
+            ['HADIR_JURNAL_KOSONG', 'SELESAI', 'HADIR'].includes(row.status),
+          hasLegacyJournal: !!row.journalId && !journalVerified,
+          journalCounted: journalVerified || (showLegacy && !!row.journalId),
+          journalId: journalVerified || showLegacy ? row.journalId : null,
+          topic: journalVerified || showLegacy ? row.topic : null,
+          learningObjectives: journalVerified || showLegacy ? row.learningObjectives : null,
+          classNotes: journalVerified || showLegacy ? row.classNotes : null,
+          assignmentGiven: journalVerified || showLegacy ? row.assignmentGiven : null,
+        };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        entries: entries.filter(row => includeLegacy === 'true' || row.attendanceVerified || row.journalVerified),
+        legacyAttendance: entries.filter(row => !row.attendanceVerified).length,
+        legacyJournals: entries.filter(row => row.hasLegacyJournal).length,
+      });
+    } catch (error) {
+      console.error('Failed to load monthly teaching report:', error);
+      res.status(500).json({ error: 'Laporan bulanan gagal dimuat.' });
+    }
+  });
+
   // Teachers
   app.get('/api/teachers', async (req, res) => {
     try {
@@ -1772,6 +1820,7 @@ async function startServer() {
         const values = {
           scheduleId, date, status, clockInTime, notes: typeof notes === 'string' ? notes : null,
           teacherId: schedule.teacherId, actualTeacherId: teacher.id, isBadal: teacher.id !== schedule.teacherId,
+          recordedByTeacherId: isClockIn && staff.id === teacher.id ? staff.id : existing?.recordedByTeacherId ?? null,
           ...penalty,
         };
         const row = existing
@@ -1928,6 +1977,7 @@ async function startServer() {
           absentCount: absCount,
           assignmentGiven: assignmentGiven || null,
           filledAt: parsedFilledAt,
+          recordedByTeacherId: existing?.recordedByTeacherId ?? (staff.id === effectiveTeacherId ? staff.id : null),
         };
 
         let resultRecord;
@@ -2205,634 +2255,6 @@ async function startServer() {
   });
 
   // Seed Initial Data if empty or missing usernames
-  app.post('/api/seed', requireStaff, requireAdmin, async (req, res) => {
-    if (process.env.NODE_ENV === 'production') return res.status(403).json({ error: 'Seed demo dinonaktifkan pada produksi.' });
-    try {
-      const existingTeachers = await db.query.teachers.findMany();
-      const hasDapur = existingTeachers.some(t => t.username === 'dapur');
-      // If empty OR if missing dapur account OR if force is true
-      if (existingTeachers.length === 0 || !existingTeachers[0].username || !hasDapur || req.body?.force) {
-        // Clear all first to be safe
-        // --- DUMMY SIS DATA (Students, Parents, Payments) ---
-        await db.delete(schema.tahfidzEvaluations);
-        await db.delete(schema.tahfidzTasmi);
-        await db.delete(schema.studentAttendances);
-        await db.delete(schema.studentGrades);
-        await db.delete(schema.studentNotes);
-        await db.delete(schema.payments);
-        await db.delete(schema.studentParents);
-        await db.delete(schema.parents);
-        await db.delete(schema.students);
-        
-        await db.delete(schema.learningNeedRequests);
-        await db.delete(schema.auditLogs);
-        await db.delete(schema.staffTasks);
-        await db.delete(schema.staffExpenses);
-        await db.delete(schema.journals);
-        await db.delete(schema.attendances);
-        await db.delete(schema.badalAssignments);
-        await db.delete(schema.assignments);
-        await db.delete(schema.curriculums);
-        await db.delete(schema.schedules);
-        
-        // Better Auth tables
-        await db.delete(schema.verification);
-        await db.delete(schema.account);
-        await db.delete(schema.session);
-        await db.delete(schema.user);
-        
-        await db.delete(schema.teachers);
-
-        await db.insert(schema.teachers).values(INITIAL_TEACHERS.map(teacher => ({ ...teacher, password: null })));
-        
-        // Create Better Auth users for all teachers
-        for (const teacher of INITIAL_TEACHERS) {
-          if (teacher.username) {
-             const mockPassword = randomUUID();
-             try {
-                const appUrl = process.env.BETTER_AUTH_URL || 'http://localhost:3000';
-                const urlObj = new URL(appUrl);
-                await auth.api.signUpEmail({
-                   body: {
-                       email: teacher.username.includes('@') ? teacher.username : `${teacher.username}@bqa.local`,
-                       password: mockPassword,
-                       name: teacher.name,
-                       teacherId: teacher.id
-                   },
-                   headers: new Headers({
-                       'host': urlObj.host,
-                       'origin': appUrl,
-                       'x-forwarded-host': urlObj.host
-                   })
-                });
-             } catch (err) {
-                console.error(`Failed to create better-auth user for ${teacher.username}`, err);
-             }
-          }
-        }
-
-        await db.insert(schema.schedules).values(INITIAL_SCHEDULES);
-        await db.insert(schema.students).values(INITIAL_STUDENTS);
-        await db.insert(schema.attendances).values(INITIAL_ATTENDANCES.map(a => {
-          const { journal, ...rest } = a;
-          return rest;
-        }));
-        // Insert journals from attendances
-        for (const a of INITIAL_ATTENDANCES) {
-          if (a.journal) {
-            const { studentAttendance, ...jRest } = a.journal;
-            await db.insert(schema.journals).values({
-              ...jRest,
-              ...studentAttendance,
-              filledAt: new Date(jRest.filledAt)
-            });
-          }
-        }
-        await db.insert(schema.badalAssignments).values(INITIAL_BADAL_ASSIGNMENTS.map(ba => ({
-          ...ba,
-          createdAt: new Date(ba.createdAt)
-        })));
-        await db.insert(schema.learningNeedRequests).values(INITIAL_LEARNING_NEEDS.map(r => ({
-          ...r,
-          createdAt: new Date(r.createdAt),
-          updatedAt: new Date(r.updatedAt)
-        })));
-
-
-        // --- DUMMY SIS DATA (Students, Parents, Payments) ---
-        
-        const dummyStudents = [
-          { id: 'S-001', nis: '2026001', name: 'Abdullah Faqih', gender: 'L', className: 'Halqah 1 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-002', nis: '2026002', name: 'Muhammad Fatih', gender: 'L', className: 'Halqah 1 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-003', nis: '2026003', name: 'Rayhan Al-Farisi', gender: 'L', className: 'Halqah 1 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-004', nis: '2026004', name: 'Hamzah Asadullah', gender: 'L', className: 'Halqah 1 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-005', nis: '2026005', name: 'Salman Al-Farisi', gender: 'L', className: 'Halqah 1 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-006', nis: '2026006', name: 'Kholilah Zahwa', gender: 'P', className: 'Halqah 1 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-007', nis: '2026007', name: 'Fayez Nabila', gender: 'P', className: 'Halqah 1 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-008', nis: '2026008', name: 'Zulfa Syahida', gender: 'P', className: 'Halqah 1 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-009', nis: '2026009', name: 'Alika Zahra', gender: 'P', className: 'Halqah 1 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-010', nis: '2026010', name: 'Aisyah Humaira', gender: 'P', className: 'Halqah 1 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-011', nis: '2026011', name: 'Zaid bin Tsabit', gender: 'L', className: 'Halqah 2 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-012', nis: '2026012', name: 'Bilal bin Rabah', gender: 'L', className: 'Halqah 2 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-013', nis: '2026013', name: 'Mus\'ab bin Umair', gender: 'L', className: 'Halqah 2 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-014', nis: '2026014', name: 'Ammar bin Yasir', gender: 'L', className: 'Halqah 2 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-015', nis: '2026015', name: 'Usamah bin Zaid', gender: 'L', className: 'Halqah 2 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-016', nis: '2026016', name: 'Nabila Azzahra', gender: 'P', className: 'Halqah 2 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-017', nis: '2026017', name: 'Khadijah Al-Kubro', gender: 'P', className: 'Halqah 2 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-018', nis: '2026018', name: 'Fatima Azzahra', gender: 'P', className: 'Halqah 2 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-019', nis: '2026019', name: 'Sumayyah binti Khayyat', gender: 'P', className: 'Halqah 2 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-020', nis: '2026020', name: 'Asma binti Abu Bakar', gender: 'P', className: 'Halqah 2 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-021', nis: '2026021', name: 'Azmi Syuhada', gender: 'L', className: 'Halqah 3 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-022', nis: '2026022', name: 'Uwais Al-Qarni', gender: 'L', className: 'Halqah 3 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-023', nis: '2026023', name: 'Hasan Al-Banna', gender: 'L', className: 'Halqah 3 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-024', nis: '2026024', name: 'Husain Ali', gender: 'L', className: 'Halqah 3 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-025', nis: '2026025', name: 'Ahmad Zaki', gender: 'L', className: 'Halqah 3 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-026', nis: '2026026', name: 'Sofi Alma', gender: 'P', className: 'Halqah 3 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-027', nis: '2026027', name: 'Zulfa Aulia', gender: 'P', className: 'Halqah 3 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-028', nis: '2026028', name: 'Hajar An-Nisa', gender: 'P', className: 'Halqah 3 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-029', nis: '2026029', name: 'Maryam Al-Adawiyah', gender: 'P', className: 'Halqah 3 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-030', nis: '2026030', name: 'Ruqayyah binti Muhammad', gender: 'P', className: 'Halqah 3 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-031', nis: '2026031', name: 'Muadz bin Jabal', gender: 'L', className: 'Halqah 4 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-032', nis: '2026032', name: 'Abdullah bin Umar', gender: 'L', className: 'Halqah 4 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-033', nis: '2026033', name: 'Sa\'ad bin Abi Waqqas', gender: 'L', className: 'Halqah 4 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-034', nis: '2026034', name: 'Abu Ubaidah bin Al-Jarrah', gender: 'L', className: 'Halqah 4 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-035', nis: '2026035', name: 'Talhah bin Ubaidillah', gender: 'L', className: 'Halqah 4 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-036', nis: '2026036', name: 'Ummu Sulaim', gender: 'P', className: 'Halqah 4 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-037', nis: '2026037', name: 'Safiyyah binti Abdul Muttalib', gender: 'P', className: 'Halqah 4 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-038', nis: '2026038', name: 'Juwairiyah binti Al-Harith', gender: 'P', className: 'Halqah 4 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-039', nis: '2026039', name: 'Zainab binti Jahsh', gender: 'P', className: 'Halqah 4 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-040', nis: '2026040', name: 'Hafsah binti Umar', gender: 'P', className: 'Halqah 4 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-041', nis: '2026041', name: 'Umar Al-Khattab', gender: 'L', className: 'Halqah 5 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-042', nis: '2026042', name: 'Khalid bin Walid', gender: 'L', className: 'Halqah 5 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-043', nis: '2026043', name: 'Zubair bin Al-Awwam', gender: 'L', className: 'Halqah 5 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-044', nis: '2026044', name: 'Abdurrahman bin Auf', gender: 'L', className: 'Halqah 5 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-045', nis: '2026045', name: 'Said bin Zaid', gender: 'L', className: 'Halqah 5 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-046', nis: '2026046', name: 'Ummu Salamah', gender: 'P', className: 'Halqah 5 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-047', nis: '2026047', name: 'Maimunah binti Al-Harith', gender: 'P', className: 'Halqah 5 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-048', nis: '2026048', name: 'Saudah binti Zam\'ah', gender: 'P', className: 'Halqah 5 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-049', nis: '2026049', name: 'Ummu Habibah', gender: 'P', className: 'Halqah 5 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-050', nis: '2026050', name: 'Atikah binti Zaid', gender: 'P', className: 'Halqah 5 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-051', nis: '2026051', name: 'Muhammad Hudzaifah', gender: 'L', className: 'Halqah 6 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-052', nis: '2026052', name: 'Luqman Al-Hakim', gender: 'L', className: 'Halqah 6 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-053', nis: '2026053', name: 'Yahya Ayyash', gender: 'L', className: 'Halqah 6 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-054', nis: '2026054', name: 'Tariq bin Ziyad', gender: 'L', className: 'Halqah 6 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-055', nis: '2026055', name: 'Salahuddin Al-Ayyubi', gender: 'L', className: 'Halqah 6 (Ikhwan)', status: 'AKTIF' },
-          { id: 'S-056', nis: '2026056', name: 'Qonita Inda Robbi', gender: 'P', className: 'Halqah 6 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-057', nis: '2026057', name: 'Khansa binti Amr', gender: 'P', className: 'Halqah 6 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-058', nis: '2026058', name: 'Nusaybah binti Ka\'ab', gender: 'P', className: 'Halqah 6 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-059', nis: '2026059', name: 'Asma binti Umais', gender: 'P', className: 'Halqah 6 (Akhwat)', status: 'AKTIF' },
-          { id: 'S-060', nis: '2026060', name: 'Shifa binti Abdullah', gender: 'P', className: 'Halqah 6 (Akhwat)', status: 'AKTIF' }
-        ];
-        await db.insert(schema.students).values(dummyStudents);
-
-        const dummyParents = [
-          { id: 'P-001', userId: '', name: 'Bapak Abdullah', email: 'ortu001@bqa.local', password: randomUUID(), phone: '081234567001' },
-          { id: 'P-002', userId: '', name: 'Bapak Muhammad', email: 'ortu002@bqa.local', password: randomUUID(), phone: '081234567002' },
-          { id: 'P-003', userId: '', name: 'Bapak Rayhan', email: 'ortu003@bqa.local', password: randomUUID(), phone: '081234567003' },
-          { id: 'P-004', userId: '', name: 'Bapak Hamzah', email: 'ortu004@bqa.local', password: randomUUID(), phone: '081234567004' },
-          { id: 'P-005', userId: '', name: 'Bapak Salman', email: 'ortu005@bqa.local', password: randomUUID(), phone: '081234567005' },
-          { id: 'P-006', userId: '', name: 'Ibu Kholilah', email: 'ortu006@bqa.local', password: randomUUID(), phone: '081234567006' },
-          { id: 'P-007', userId: '', name: 'Ibu Fayez', email: 'ortu007@bqa.local', password: randomUUID(), phone: '081234567007' },
-          { id: 'P-008', userId: '', name: 'Ibu Zulfa', email: 'ortu008@bqa.local', password: randomUUID(), phone: '081234567008' },
-          { id: 'P-009', userId: '', name: 'Ibu Alika', email: 'ortu009@bqa.local', password: randomUUID(), phone: '081234567009' },
-          { id: 'P-010', userId: '', name: 'Ibu Aisyah', email: 'ortu010@bqa.local', password: randomUUID(), phone: '081234567010' },
-          { id: 'P-011', userId: '', name: 'Bapak Zaid', email: 'ortu011@bqa.local', password: randomUUID(), phone: '081234567011' },
-          { id: 'P-012', userId: '', name: 'Bapak Bilal', email: 'ortu012@bqa.local', password: randomUUID(), phone: '081234567012' },
-          { id: 'P-013', userId: '', name: 'Bapak Mus\'ab', email: 'ortu013@bqa.local', password: randomUUID(), phone: '081234567013' },
-          { id: 'P-014', userId: '', name: 'Bapak Ammar', email: 'ortu014@bqa.local', password: randomUUID(), phone: '081234567014' },
-          { id: 'P-015', userId: '', name: 'Bapak Usamah', email: 'ortu015@bqa.local', password: randomUUID(), phone: '081234567015' },
-          { id: 'P-016', userId: '', name: 'Ibu Nabila', email: 'ortu016@bqa.local', password: randomUUID(), phone: '081234567016' },
-          { id: 'P-017', userId: '', name: 'Ibu Khadijah', email: 'ortu017@bqa.local', password: randomUUID(), phone: '081234567017' },
-          { id: 'P-018', userId: '', name: 'Ibu Fatima', email: 'ortu018@bqa.local', password: randomUUID(), phone: '081234567018' },
-          { id: 'P-019', userId: '', name: 'Ibu Sumayyah', email: 'ortu019@bqa.local', password: randomUUID(), phone: '081234567019' },
-          { id: 'P-020', userId: '', name: 'Ibu Asma', email: 'ortu020@bqa.local', password: randomUUID(), phone: '081234567020' },
-          { id: 'P-021', userId: '', name: 'Bapak Azmi', email: 'ortu021@bqa.local', password: randomUUID(), phone: '081234567021' },
-          { id: 'P-022', userId: '', name: 'Bapak Uwais', email: 'ortu022@bqa.local', password: randomUUID(), phone: '081234567022' },
-          { id: 'P-023', userId: '', name: 'Bapak Hasan', email: 'ortu023@bqa.local', password: randomUUID(), phone: '081234567023' },
-          { id: 'P-024', userId: '', name: 'Bapak Husain', email: 'ortu024@bqa.local', password: randomUUID(), phone: '081234567024' },
-          { id: 'P-025', userId: '', name: 'Bapak Ahmad', email: 'ortu025@bqa.local', password: randomUUID(), phone: '081234567025' },
-          { id: 'P-026', userId: '', name: 'Ibu Sofi', email: 'ortu026@bqa.local', password: randomUUID(), phone: '081234567026' },
-          { id: 'P-027', userId: '', name: 'Ibu Zulfa', email: 'ortu027@bqa.local', password: randomUUID(), phone: '081234567027' },
-          { id: 'P-028', userId: '', name: 'Ibu Hajar', email: 'ortu028@bqa.local', password: randomUUID(), phone: '081234567028' },
-          { id: 'P-029', userId: '', name: 'Ibu Maryam', email: 'ortu029@bqa.local', password: randomUUID(), phone: '081234567029' },
-          { id: 'P-030', userId: '', name: 'Ibu Ruqayyah', email: 'ortu030@bqa.local', password: randomUUID(), phone: '081234567030' },
-          { id: 'P-031', userId: '', name: 'Bapak Muadz', email: 'ortu031@bqa.local', password: randomUUID(), phone: '081234567031' },
-          { id: 'P-032', userId: '', name: 'Bapak Abdullah', email: 'ortu032@bqa.local', password: randomUUID(), phone: '081234567032' },
-          { id: 'P-033', userId: '', name: 'Bapak Sa\'ad', email: 'ortu033@bqa.local', password: randomUUID(), phone: '081234567033' },
-          { id: 'P-034', userId: '', name: 'Bapak Abu', email: 'ortu034@bqa.local', password: randomUUID(), phone: '081234567034' },
-          { id: 'P-035', userId: '', name: 'Bapak Talhah', email: 'ortu035@bqa.local', password: randomUUID(), phone: '081234567035' },
-          { id: 'P-036', userId: '', name: 'Ibu Ummu', email: 'ortu036@bqa.local', password: randomUUID(), phone: '081234567036' },
-          { id: 'P-037', userId: '', name: 'Ibu Safiyyah', email: 'ortu037@bqa.local', password: randomUUID(), phone: '081234567037' },
-          { id: 'P-038', userId: '', name: 'Ibu Juwairiyah', email: 'ortu038@bqa.local', password: randomUUID(), phone: '081234567038' },
-          { id: 'P-039', userId: '', name: 'Ibu Zainab', email: 'ortu039@bqa.local', password: randomUUID(), phone: '081234567039' },
-          { id: 'P-040', userId: '', name: 'Ibu Hafsah', email: 'ortu040@bqa.local', password: randomUUID(), phone: '081234567040' },
-          { id: 'P-041', userId: '', name: 'Bapak Umar', email: 'ortu041@bqa.local', password: randomUUID(), phone: '081234567041' },
-          { id: 'P-042', userId: '', name: 'Bapak Khalid', email: 'ortu042@bqa.local', password: randomUUID(), phone: '081234567042' },
-          { id: 'P-043', userId: '', name: 'Bapak Zubair', email: 'ortu043@bqa.local', password: randomUUID(), phone: '081234567043' },
-          { id: 'P-044', userId: '', name: 'Bapak Abdurrahman', email: 'ortu044@bqa.local', password: randomUUID(), phone: '081234567044' },
-          { id: 'P-045', userId: '', name: 'Bapak Said', email: 'ortu045@bqa.local', password: randomUUID(), phone: '081234567045' },
-          { id: 'P-046', userId: '', name: 'Ibu Ummu', email: 'ortu046@bqa.local', password: randomUUID(), phone: '081234567046' },
-          { id: 'P-047', userId: '', name: 'Ibu Maimunah', email: 'ortu047@bqa.local', password: randomUUID(), phone: '081234567047' },
-          { id: 'P-048', userId: '', name: 'Ibu Saudah', email: 'ortu048@bqa.local', password: randomUUID(), phone: '081234567048' },
-          { id: 'P-049', userId: '', name: 'Ibu Ummu', email: 'ortu049@bqa.local', password: randomUUID(), phone: '081234567049' },
-          { id: 'P-050', userId: '', name: 'Ibu Atikah', email: 'ortu050@bqa.local', password: randomUUID(), phone: '081234567050' },
-          { id: 'P-051', userId: '', name: 'Bapak Muhammad', email: 'ortu051@bqa.local', password: randomUUID(), phone: '081234567051' },
-          { id: 'P-052', userId: '', name: 'Bapak Luqman', email: 'ortu052@bqa.local', password: randomUUID(), phone: '081234567052' },
-          { id: 'P-053', userId: '', name: 'Bapak Yahya', email: 'ortu053@bqa.local', password: randomUUID(), phone: '081234567053' },
-          { id: 'P-054', userId: '', name: 'Bapak Tariq', email: 'ortu054@bqa.local', password: randomUUID(), phone: '081234567054' },
-          { id: 'P-055', userId: '', name: 'Bapak Salahuddin', email: 'ortu055@bqa.local', password: randomUUID(), phone: '081234567055' },
-          { id: 'P-056', userId: '', name: 'Ibu Qonita', email: 'ortu056@bqa.local', password: randomUUID(), phone: '081234567056' },
-          { id: 'P-057', userId: '', name: 'Ibu Khansa', email: 'ortu057@bqa.local', password: randomUUID(), phone: '081234567057' },
-          { id: 'P-058', userId: '', name: 'Ibu Nusaybah', email: 'ortu058@bqa.local', password: randomUUID(), phone: '081234567058' },
-          { id: 'P-059', userId: '', name: 'Ibu Asma', email: 'ortu059@bqa.local', password: randomUUID(), phone: '081234567059' },
-          { id: 'P-060', userId: '', name: 'Ibu Shifa', email: 'ortu060@bqa.local', password: randomUUID(), phone: '081234567060' }
-        ];
-
-        for (const p of dummyParents) {
-          // Create Better Auth user for parents
-          try {
-            const authRes = await auth.api.signUpEmail({
-               body: {
-                   email: p.email,
-                   password: p.password,
-                   name: p.name,
-               },
-               headers: new Headers()
-            });
-            p.userId = authRes.user.id;
-          } catch (err) {
-             console.error(`Failed to create better-auth user for parent ${p.email}`, err);
-             // Fallback dummy uuid if failed
-             p.userId = 'dummy-user-id-' + Math.random().toString(36).substring(7);
-          }
-        }
-
-        await db.insert(schema.parents).values(dummyParents.map(p => ({
-          id: p.id,
-          userId: p.userId,
-          phone: p.phone,
-          address: 'Jl. Dummy Alamat No. ' + p.id.replace('P-0', ''),
-        })));
-
-        await db.insert(schema.studentParents).values([
-          { id: 'SP-001', studentId: 'S-001', parentId: 'P-001', relation: 'AYAH' },
-          { id: 'SP-002', studentId: 'S-002', parentId: 'P-002', relation: 'AYAH' },
-          { id: 'SP-003', studentId: 'S-003', parentId: 'P-003', relation: 'AYAH' },
-          { id: 'SP-004', studentId: 'S-004', parentId: 'P-004', relation: 'AYAH' },
-          { id: 'SP-005', studentId: 'S-005', parentId: 'P-005', relation: 'AYAH' },
-          { id: 'SP-006', studentId: 'S-006', parentId: 'P-006', relation: 'IBU' },
-          { id: 'SP-007', studentId: 'S-007', parentId: 'P-007', relation: 'IBU' },
-          { id: 'SP-008', studentId: 'S-008', parentId: 'P-008', relation: 'IBU' },
-          { id: 'SP-009', studentId: 'S-009', parentId: 'P-009', relation: 'IBU' },
-          { id: 'SP-010', studentId: 'S-010', parentId: 'P-010', relation: 'IBU' },
-          { id: 'SP-011', studentId: 'S-011', parentId: 'P-011', relation: 'AYAH' },
-          { id: 'SP-012', studentId: 'S-012', parentId: 'P-012', relation: 'AYAH' },
-          { id: 'SP-013', studentId: 'S-013', parentId: 'P-013', relation: 'AYAH' },
-          { id: 'SP-014', studentId: 'S-014', parentId: 'P-014', relation: 'AYAH' },
-          { id: 'SP-015', studentId: 'S-015', parentId: 'P-015', relation: 'AYAH' },
-          { id: 'SP-016', studentId: 'S-016', parentId: 'P-016', relation: 'IBU' },
-          { id: 'SP-017', studentId: 'S-017', parentId: 'P-017', relation: 'IBU' },
-          { id: 'SP-018', studentId: 'S-018', parentId: 'P-018', relation: 'IBU' },
-          { id: 'SP-019', studentId: 'S-019', parentId: 'P-019', relation: 'IBU' },
-          { id: 'SP-020', studentId: 'S-020', parentId: 'P-020', relation: 'IBU' },
-          { id: 'SP-021', studentId: 'S-021', parentId: 'P-021', relation: 'AYAH' },
-          { id: 'SP-022', studentId: 'S-022', parentId: 'P-022', relation: 'AYAH' },
-          { id: 'SP-023', studentId: 'S-023', parentId: 'P-023', relation: 'AYAH' },
-          { id: 'SP-024', studentId: 'S-024', parentId: 'P-024', relation: 'AYAH' },
-          { id: 'SP-025', studentId: 'S-025', parentId: 'P-025', relation: 'AYAH' },
-          { id: 'SP-026', studentId: 'S-026', parentId: 'P-026', relation: 'IBU' },
-          { id: 'SP-027', studentId: 'S-027', parentId: 'P-027', relation: 'IBU' },
-          { id: 'SP-028', studentId: 'S-028', parentId: 'P-028', relation: 'IBU' },
-          { id: 'SP-029', studentId: 'S-029', parentId: 'P-029', relation: 'IBU' },
-          { id: 'SP-030', studentId: 'S-030', parentId: 'P-030', relation: 'IBU' },
-          { id: 'SP-031', studentId: 'S-031', parentId: 'P-031', relation: 'AYAH' },
-          { id: 'SP-032', studentId: 'S-032', parentId: 'P-032', relation: 'AYAH' },
-          { id: 'SP-033', studentId: 'S-033', parentId: 'P-033', relation: 'AYAH' },
-          { id: 'SP-034', studentId: 'S-034', parentId: 'P-034', relation: 'AYAH' },
-          { id: 'SP-035', studentId: 'S-035', parentId: 'P-035', relation: 'AYAH' },
-          { id: 'SP-036', studentId: 'S-036', parentId: 'P-036', relation: 'IBU' },
-          { id: 'SP-037', studentId: 'S-037', parentId: 'P-037', relation: 'IBU' },
-          { id: 'SP-038', studentId: 'S-038', parentId: 'P-038', relation: 'IBU' },
-          { id: 'SP-039', studentId: 'S-039', parentId: 'P-039', relation: 'IBU' },
-          { id: 'SP-040', studentId: 'S-040', parentId: 'P-040', relation: 'IBU' },
-          { id: 'SP-041', studentId: 'S-041', parentId: 'P-041', relation: 'AYAH' },
-          { id: 'SP-042', studentId: 'S-042', parentId: 'P-042', relation: 'AYAH' },
-          { id: 'SP-043', studentId: 'S-043', parentId: 'P-043', relation: 'AYAH' },
-          { id: 'SP-044', studentId: 'S-044', parentId: 'P-044', relation: 'AYAH' },
-          { id: 'SP-045', studentId: 'S-045', parentId: 'P-045', relation: 'AYAH' },
-          { id: 'SP-046', studentId: 'S-046', parentId: 'P-046', relation: 'IBU' },
-          { id: 'SP-047', studentId: 'S-047', parentId: 'P-047', relation: 'IBU' },
-          { id: 'SP-048', studentId: 'S-048', parentId: 'P-048', relation: 'IBU' },
-          { id: 'SP-049', studentId: 'S-049', parentId: 'P-049', relation: 'IBU' },
-          { id: 'SP-050', studentId: 'S-050', parentId: 'P-050', relation: 'IBU' },
-          { id: 'SP-051', studentId: 'S-051', parentId: 'P-051', relation: 'AYAH' },
-          { id: 'SP-052', studentId: 'S-052', parentId: 'P-052', relation: 'AYAH' },
-          { id: 'SP-053', studentId: 'S-053', parentId: 'P-053', relation: 'AYAH' },
-          { id: 'SP-054', studentId: 'S-054', parentId: 'P-054', relation: 'AYAH' },
-          { id: 'SP-055', studentId: 'S-055', parentId: 'P-055', relation: 'AYAH' },
-          { id: 'SP-056', studentId: 'S-056', parentId: 'P-056', relation: 'IBU' },
-          { id: 'SP-057', studentId: 'S-057', parentId: 'P-057', relation: 'IBU' },
-          { id: 'SP-058', studentId: 'S-058', parentId: 'P-058', relation: 'IBU' },
-          { id: 'SP-059', studentId: 'S-059', parentId: 'P-059', relation: 'IBU' },
-          { id: 'SP-060', studentId: 'S-060', parentId: 'P-060', relation: 'IBU' }
-        ]);
-
-        // Add some dummy payments
-        await db.insert(schema.payments).values([
-          { id: 'PAY-001', studentId: 'S-001', billingMonth: '2026-08', amount: 1500000, status: 'LUNAS' },
-          { id: 'PAY-002', studentId: 'S-002', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-003', studentId: 'S-003', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-004', studentId: 'S-004', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-005', studentId: 'S-005', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-006', studentId: 'S-006', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-007', studentId: 'S-007', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-008', studentId: 'S-008', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-009', studentId: 'S-009', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-010', studentId: 'S-010', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-011', studentId: 'S-011', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-012', studentId: 'S-012', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-013', studentId: 'S-013', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-014', studentId: 'S-014', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-015', studentId: 'S-015', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-016', studentId: 'S-016', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-017', studentId: 'S-017', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-018', studentId: 'S-018', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-019', studentId: 'S-019', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-020', studentId: 'S-020', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-021', studentId: 'S-021', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-022', studentId: 'S-022', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-023', studentId: 'S-023', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-024', studentId: 'S-024', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-025', studentId: 'S-025', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-026', studentId: 'S-026', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-027', studentId: 'S-027', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-028', studentId: 'S-028', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-029', studentId: 'S-029', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-030', studentId: 'S-030', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-031', studentId: 'S-031', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-032', studentId: 'S-032', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-033', studentId: 'S-033', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-034', studentId: 'S-034', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-035', studentId: 'S-035', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-036', studentId: 'S-036', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-037', studentId: 'S-037', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-038', studentId: 'S-038', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-039', studentId: 'S-039', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-040', studentId: 'S-040', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-041', studentId: 'S-041', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-042', studentId: 'S-042', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-043', studentId: 'S-043', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-044', studentId: 'S-044', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-045', studentId: 'S-045', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-046', studentId: 'S-046', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-047', studentId: 'S-047', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-048', studentId: 'S-048', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-049', studentId: 'S-049', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-050', studentId: 'S-050', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-051', studentId: 'S-051', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-052', studentId: 'S-052', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-053', studentId: 'S-053', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-054', studentId: 'S-054', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-055', studentId: 'S-055', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-056', studentId: 'S-056', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-057', studentId: 'S-057', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-058', studentId: 'S-058', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-059', studentId: 'S-059', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' },
-          { id: 'PAY-060', studentId: 'S-060', billingMonth: '2026-08', amount: 1500000, status: 'BELUM_LUNAS' }
-        ]);
-
-        await db.insert(schema.auditLogs).values(INITIAL_AUDIT_LOGS);
-        // Removed duplicated INITIAL_STAFF_JOURNALS and INITIAL_EXPENSES insertion
-
-        // Demo Wali Santri
-        const demoWaliUserId = crypto.randomUUID();
-        try {
-          await auth.api.signUpEmail({
-            body: {
-                email: 'walidemo@bqa.local',
-                password: randomUUID(),
-                name: 'Bapak Fulan (Demo Wali Santri)',
-            },
-            headers: new Headers()
-          });
-          const createdUser = await db.query.user.findFirst({ where: eq(schema.user.email, 'walidemo@bqa.local') });
-          if (createdUser) {
-            const demoWaliId = 'WALI-DEMO-1';
-            await db.insert(schema.parents).values({
-              id: demoWaliId,
-              userId: createdUser.id,
-              nik: '3201012345678900',
-              kkNumber: '3201019876543210',
-              phone: '081234567890',
-              address: 'Jl. Demo Wali Santri No. 1'
-            });
-
-            // Link a dummy student to this parent
-            const demoStudent = await db.query.students.findFirst();
-            if (demoStudent) {
-              await db.insert(schema.studentParents).values({
-                id: `SP-${Date.now()}`,
-                parentId: demoWaliId,
-                studentId: String(demoStudent.id),
-                relation: 'AYAH'
-              });
-
-              // Seed initial payment for demo student
-              await db.insert(schema.payments).values({
-                id: 'PAY-DEMO-1',
-                studentId: String(demoStudent.id),
-                billingMonth: '2026-08',
-                amount: 350000,
-                status: 'LUNAS',
-                paymentDate: '2026-08-05',
-                recordedBy: 'Admin'
-              });
-              await db.insert(schema.payments).values({
-                id: 'PAY-DEMO-2',
-                studentId: String(demoStudent.id),
-                billingMonth: '2026-09',
-                amount: 350000,
-                status: 'BELUM_LUNAS',
-                recordedBy: 'Admin'
-              });
-
-              // Seed initial academics for demo student
-              const scheduleId = 'SCH-01'; // Fiqih Kelas X
-              
-              // Seed curriculum
-              const curId = 'CUR-DEMO-1';
-              const curExists = await db.query.curriculums.findFirst({ where: eq(schema.curriculums.id, curId) });
-              if (!curExists) {
-                await db.insert(schema.curriculums).values({
-                  id: curId,
-                  scheduleId: scheduleId,
-                  title: 'Bab Thaharah (Bersuci)',
-                  description: 'Pengenalan macam-macam air dan najis',
-                  weekNumber: 1
-                });
-              }
-
-              // Seed assignment
-              const asgId = 'ASG-DEMO-1';
-              const asgExists = await db.query.assignments.findFirst({ where: eq(schema.assignments.id, asgId) });
-              if (!asgExists) {
-                await db.insert(schema.assignments).values({
-                  id: asgId,
-                  scheduleId: scheduleId,
-                  title: 'Hafalan Dalil Thaharah',
-                  deadline: '2026-09-10'
-                });
-                // Seed grade
-                await db.insert(schema.studentGrades).values({
-                  id: 'GRD-DEMO-1',
-                  studentId: String(demoStudent.id),
-                  assignmentId: asgId,
-                  score: 95,
-                  feedback: 'Hafalan sangat lancar dan makhrojul huruf tepat.'
-                });
-              }
-
-              // Seed Tahfidz Dummy Data
-              await db.insert(schema.tahfidzEvaluations).values({
-                id: 'TAHFIDZ-EVAL-1',
-                studentId: String(demoStudent.id),
-                date: '2026-09-04',
-                session: 'Maghrib',
-                juzCompleted: 3,
-                status: 'Tuntas',
-                notes: 'Murojaah Juz 29 dan 30 sangat lancar.',
-                teacherName: 'Ustadz Ahmad'
-              });
-
-              await db.insert(schema.tahfidzTasmi).values({
-                id: 'TAHFIDZ-TASMI-1',
-                studentId: String(demoStudent.id),
-                date: '2026-08-25',
-                type: 'Pekanan',
-                score: 92,
-                predicate: 'Mumtaz',
-                passed: true,
-                examinerName: 'Ustadz Zahid'
-              });
-            }
-          }
-        } catch (err) {
-           console.error('Failed to create demo wali', err);
-        }
-        if (INITIAL_STAFF_JOURNALS && INITIAL_STAFF_JOURNALS.length > 0) {
-          await db.insert(schema.staffTasks).values(INITIAL_STAFF_JOURNALS.map(j => ({
-            ...j,
-            createdAt: new Date(j.createdAt || Date.now())
-          })));
-        }
-        if (INITIAL_EXPENSES && INITIAL_EXPENSES.length > 0) {
-          await db.insert(schema.staffExpenses).values(INITIAL_EXPENSES.map(e => ({
-            ...e,
-            createdAt: new Date(e.createdAt || Date.now())
-          })));
-        }
-        res.json({ success: true, message: 'Database seeded with complete multi-role initial data' });
-      } else {
-        // Ensure learning needs, audit logs, staff tasks, and staff expenses are present
-        const existingLn = await db.query.learningNeedRequests.findMany();
-        if (existingLn.length === 0) {
-          await db.insert(schema.learningNeedRequests).values(INITIAL_LEARNING_NEEDS.map(r => ({
-            ...r,
-            createdAt: new Date(r.createdAt),
-            updatedAt: new Date(r.updatedAt)
-          })));
-        }
-        const existingLogs = await db.query.auditLogs.findMany();
-        if (existingLogs.length === 0) {
-          await db.insert(schema.auditLogs).values(INITIAL_AUDIT_LOGS);
-        }
-        const existingStaffTasks = await db.query.staffTasks.findMany();
-        if (existingStaffTasks.length === 0 && INITIAL_STAFF_JOURNALS && INITIAL_STAFF_JOURNALS.length > 0) {
-          await db.insert(schema.staffTasks).values(INITIAL_STAFF_JOURNALS.map(j => ({
-            ...j,
-            createdAt: new Date(j.createdAt || Date.now())
-          })));
-        }
-        const existingStaffExpenses = await db.query.staffExpenses.findMany();
-        if (existingStaffExpenses.length === 0 && INITIAL_EXPENSES && INITIAL_EXPENSES.length > 0) {
-          await db.insert(schema.staffExpenses).values(INITIAL_EXPENSES.map(e => ({
-            ...e,
-            createdAt: new Date(e.createdAt || Date.now())
-          })));
-        }
-        res.json({ success: true, message: 'Database updated with staff initial data' });
-      }
-    } catch (error) {
-      console.error('Seeding error:', error);
-      res.status(500).json({ error: 'Failed to seed data', details: error.message || String(error) });
-    }
-  });
-
-  app.post('/api/reset', async (req, res) => {
-    try {
-      await db.delete(schema.learningNeedRequests);
-      await db.delete(schema.auditLogs);
-      await db.delete(schema.staffTasks);
-      await db.delete(schema.staffExpenses);
-      await db.delete(schema.journals);
-      await db.delete(schema.attendances);
-      await db.delete(schema.badalAssignments);
-      await db.delete(schema.schedules);
-      await db.delete(schema.teachers);
-      
-      await db.insert(schema.teachers).values(INITIAL_TEACHERS.map(teacher => ({ ...teacher, password: null })));
-      await db.insert(schema.schedules).values(INITIAL_SCHEDULES);
-      await db.insert(schema.attendances).values(INITIAL_ATTENDANCES.map(a => {
-        const { journal, ...rest } = a;
-        return rest;
-      }));
-      for (const a of INITIAL_ATTENDANCES) {
-        if (a.journal) {
-          const { studentAttendance, ...jRest } = a.journal;
-          await db.insert(schema.journals).values({
-            ...jRest,
-            ...studentAttendance,
-            filledAt: new Date(jRest.filledAt)
-          });
-        }
-      }
-      await db.insert(schema.badalAssignments).values(INITIAL_BADAL_ASSIGNMENTS.map(ba => ({
-        ...ba,
-        createdAt: new Date(ba.createdAt)
-      })));
-      await db.insert(schema.learningNeedRequests).values(INITIAL_LEARNING_NEEDS.map(r => ({
-        ...r,
-        createdAt: new Date(r.createdAt),
-        updatedAt: new Date(r.updatedAt)
-      })));
-      await db.insert(schema.auditLogs).values(INITIAL_AUDIT_LOGS);
-      console.log('Seeding staff tasks count:', INITIAL_STAFF_JOURNALS ? INITIAL_STAFF_JOURNALS.length : 0);
-      console.log('Seeding staff expenses count:', INITIAL_EXPENSES ? INITIAL_EXPENSES.length : 0);
-      // Direct SQLite seeding for staff tasks & expenses
-      for (const j of INITIAL_STAFF_JOURNALS) {
-        sqliteDb.prepare(`
-          INSERT OR REPLACE INTO staff_tasks (id, staff_id, staff_name, date, category, task_today, task_tomorrow, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          j.id,
-          j.staffId,
-          j.staffName,
-          j.date,
-          j.category,
-          j.taskToday,
-          j.taskTomorrow,
-          new Date(j.createdAt || Date.now()).getTime()
-        );
-      }
-
-      for (const e of INITIAL_EXPENSES) {
-        sqliteDb.prepare(`
-          INSERT OR REPLACE INTO staff_expenses (id, reporter_id, reporter_name, date, category, description, amount, status, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          e.id,
-          e.reporterId,
-          e.reporterName,
-          e.date,
-          e.category,
-          e.description,
-          e.amount,
-          e.status || 'PENDING',
-          new Date(e.createdAt || Date.now()).getTime()
-        );
-      }
-      
-      res.json({ success: true, message: 'Database reset successfully' });
-    } catch (error) {
-      console.error('Reset error:', error);
-      res.status(500).json({ error: 'Failed to reset data' });
-    }
-  });
-
-  // ====== MIDDLEWARE: PORTAL SANTRI PARENT AUTH ======
-
-
-
   /** verifyStudentOwnership — pastikan studentId benar-benar milik wali ini */
   const verifyStudentOwnership = async (parentId, studentId) => {
     const relation = await db.query.studentParents.findFirst({
@@ -3197,22 +2619,6 @@ async function startServer() {
           else if (status === 'Izin') entry.maghribIzin++;
           else if (status === 'Sakit') entry.maghribSakit++;
         }
-      }
-
-      // If no data exists for current month yet, provide clean sample data for demonstration
-      if (ustadzMap.size === 0) {
-        const sampleUstadz = [
-          { nama: 'Ustadz Ahmad Fauzi', username: 'ahmad_fauzi', halqah: 'Halqah Abu Bakar', subuhHadir: 22, maghribHadir: 20, subuhIzin: 1, maghribIzin: 0, subuhSakit: 0, maghribSakit: 1, presentDates: new Set<string>() },
-          { nama: 'Ustadz Muhammad Rizky', username: 'm_rizky', halqah: 'Halqah Umar bin Khattab', subuhHadir: 24, maghribHadir: 22, subuhIzin: 0, maghribIzin: 1, subuhSakit: 0, maghribSakit: 0, presentDates: new Set<string>() },
-          { nama: 'Ustadzah Fatimah Azzahra', username: 'fatimah_az', halqah: 'Halqah Aisyah', subuhHadir: 20, maghribHadir: 18, subuhIzin: 2, maghribIzin: 1, subuhSakit: 1, maghribSakit: 0, presentDates: new Set<string>() },
-          { nama: 'Ustadz Zulkarnain', username: 'zulkarnain', halqah: 'Halqah Utsman bin Affan', subuhHadir: 18, maghribHadir: 19, subuhIzin: 1, maghribIzin: 2, subuhSakit: 0, maghribSakit: 0, presentDates: new Set<string>() },
-          { nama: 'Ustadz Hamzah Fansuri', username: 'hamzah_f', halqah: 'Halqah Ali bin Abi Thalib', subuhHadir: 25, maghribHadir: 24, subuhIzin: 0, maghribIzin: 0, subuhSakit: 0, maghribSakit: 0, presentDates: new Set<string>() }
-        ];
-
-        for (const u of sampleUstadz) {
-          ustadzMap.set(u.username, u);
-        }
-        apiStatus = 'connected';
       }
 
       // Try to map Tahfidz usernames to HRIS teacher IDs
@@ -5353,110 +4759,9 @@ async function startServer() {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 
-  // Auto-verify and seed database if the new demo accounts or staff data are missing on start
+  // Provision configured accounts and synchronize existing teachers
   try {
     console.log('Checking database state...');
-    const existingTeachers = await db.query.teachers.findMany();
-    const existingSchedules = await db.query.schedules.findMany();
-    const existingStaffTasks = await db.query.staffTasks.findMany();
-    const existingStaffExpenses = await db.query.staffExpenses.findMany();
-    const needsReseed = existingTeachers.length === 0;
-
-    if (needsReseed && process.env.NODE_ENV !== 'production') {
-      console.log('Database is empty. Seeding database with initial data...');
-      await db.delete(schema.learningNeedRequests);
-      await db.delete(schema.auditLogs);
-      await db.delete(schema.staffTasks);
-      await db.delete(schema.staffExpenses);
-      await db.delete(schema.journals);
-      await db.delete(schema.attendances);
-      await db.delete(schema.badalAssignments);
-      await db.delete(schema.schedules);
-
-      // Better Auth tables
-      await db.delete(schema.verification);
-      await db.delete(schema.account);
-      await db.delete(schema.session);
-      await db.delete(schema.user);
-
-      await db.delete(schema.teachers);
-
-      await db.insert(schema.teachers).values(INITIAL_TEACHERS.map(teacher => ({ ...teacher, password: null })));
-
-      // Create Better Auth users for all teachers
-      for (const teacher of INITIAL_TEACHERS) {
-        if (teacher.username) {
-           const mockPassword = randomUUID();
-           try {
-              await auth.api.signUpEmail({
-                 body: {
-                     email: teacher.username.includes('@') ? teacher.username : `${teacher.username}@bqa.local`,
-                     password: mockPassword,
-                     name: teacher.name,
-                     teacherId: teacher.id
-                 },
-                 headers: new Headers()
-              });
-           } catch (err) {
-              console.error(`Failed to create better-auth user for ${teacher.username}`, err);
-           }
-        }
-      }
-
-      if (INITIAL_SCHEDULES.length > 0) {
-        await db.insert(schema.schedules).values(INITIAL_SCHEDULES);
-      }
-      if (INITIAL_ATTENDANCES.length > 0) {
-        await db.insert(schema.attendances).values(INITIAL_ATTENDANCES.map(a => {
-          const { journal, ...rest } = a;
-          return rest;
-        }));
-        for (const a of INITIAL_ATTENDANCES) {
-          if (a.journal) {
-            const { studentAttendance, ...jRest } = a.journal;
-            await db.insert(schema.journals).values({
-              ...jRest,
-              ...studentAttendance,
-              filledAt: new Date(jRest.filledAt)
-            });
-          }
-        }
-      }
-      if (INITIAL_BADAL_ASSIGNMENTS.length > 0) {
-        await db.insert(schema.badalAssignments).values(INITIAL_BADAL_ASSIGNMENTS.map(ba => ({
-          ...ba,
-          createdAt: new Date(ba.createdAt)
-        })));
-      }
-      if (INITIAL_LEARNING_NEEDS.length > 0) {
-        await db.insert(schema.learningNeedRequests).values(INITIAL_LEARNING_NEEDS.map(r => ({
-          ...r,
-          createdAt: new Date(r.createdAt),
-          updatedAt: new Date(r.updatedAt)
-        })));
-      }
-      if (INITIAL_AUDIT_LOGS.length > 0) {
-        await db.insert(schema.auditLogs).values(INITIAL_AUDIT_LOGS);
-      }
-      
-      if (INITIAL_STAFF_JOURNALS.length > 0) {
-        for (const j of INITIAL_STAFF_JOURNALS) {
-          sqliteDb.prepare(`
-            INSERT OR REPLACE INTO staff_tasks (id, staff_id, staff_name, date, category, task_today, task_tomorrow, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(j.id, j.staffId, j.staffName, j.date, j.category, j.taskToday, j.taskTomorrow, new Date(j.createdAt || Date.now()).getTime());
-        }
-      }
-      if (INITIAL_EXPENSES.length > 0) {
-        for (const e of INITIAL_EXPENSES) {
-          sqliteDb.prepare(`
-            INSERT OR REPLACE INTO staff_expenses (id, reporter_id, reporter_name, date, category, description, amount, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(e.id, e.reporterId, e.reporterName, e.date, e.category, e.description, e.amount, e.status || 'PENDING', new Date(e.createdAt || Date.now()).getTime());
-        }
-      }
-      console.log('Database successfully seeded with initial data.');
-    } else {
       // Create admin user 'ujai757@gmail.com' dynamically if they don't exist
       try {
         const adminEmail = 'ujai757@gmail.com';
@@ -5517,25 +4822,6 @@ async function startServer() {
         console.error('Failed to create Super Admin user automatically:', err);
       }
 
-      // Ensure staff tasks & expenses are populated if empty
-      if (existingStaffTasks.length === 0) {
-        for (const j of INITIAL_STAFF_JOURNALS) {
-          sqliteDb.prepare(`
-            INSERT OR REPLACE INTO staff_tasks (id, staff_id, staff_name, date, category, task_today, task_tomorrow, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(j.id, j.staffId, j.staffName, j.date, j.category, j.taskToday, j.taskTomorrow, new Date(j.createdAt || Date.now()).getTime());
-        }
-        console.log('Auto-populated initial staff tasks into database.');
-      }
-      if (existingStaffExpenses.length === 0) {
-        for (const e of INITIAL_EXPENSES) {
-          sqliteDb.prepare(`
-            INSERT OR REPLACE INTO staff_expenses (id, reporter_id, reporter_name, date, category, description, amount, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(e.id, e.reporterId, e.reporterName, e.date, e.category, e.description, e.amount, e.status || 'PENDING', new Date(e.createdAt || Date.now()).getTime());
-        }
-        console.log('Auto-populated initial staff expenses into database.');
-      }
       // Automatically synchronize ALL teachers to Better-Auth accounts & ensure hashed credentials exist
       try {
         console.log('[AutoSync] Synchronizing all teachers in database with Better-Auth...');
@@ -5550,8 +4836,6 @@ async function startServer() {
         console.error('[AutoSync] Startup teacher sync failed:', err);
       }
 
-      console.log('All required demo accounts (kepseksmp, kepsekma, kepsekpesantren, dapur, sarpras) are present and integrated.');
-    }
   } catch (error) {
     console.error('Database connection or verification failed on startup:', error);
   }

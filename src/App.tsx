@@ -90,6 +90,9 @@ const MainContent: React.FC = () => {
       if (currentPath === '/dashboard/admin/tahfidz-payroll') {
         return <AdminView initialTab="tahfidz_payroll" key="admin-tahfidz-payroll" />;
       }
+      if (currentPath === '/dashboard/admin/laporan-kbm') {
+        return <AdminView initialTab="laporan_kbm" key="admin-laporan-kbm" />;
+      }
       if (currentPath === '/dashboard/admin/laporan-staff') {
         return <AdminView initialTab="laporan_staff" key="admin-laporan-staff" />;
       }

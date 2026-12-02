@@ -43,7 +43,6 @@ import {
   Database
 } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
-import { useConfirm } from '../context/ConfirmContext';
 import { UserRole, isKepsekRole } from '../types';
 import { useGuruNotifications, GuruNotificationItem, GuruNotifType } from '../hooks/useGuruNotifications';
 import { BrandLogo } from './BrandLogo';
@@ -73,12 +72,10 @@ export const Header: React.FC<HeaderProps> = ({
     setCurrentPath,
     selectedPeriod, 
     setSelectedPeriod, 
-    resetToDefault,
     refreshData,
     isLoading
   } = useHRIS();
 
-  const { confirm } = useConfirm();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleRefresh = async () => {
@@ -167,6 +164,7 @@ export const Header: React.FC<HeaderProps> = ({
       else if (currentPath === '/dashboard/admin/badal') crumbs.push({ label: 'Guru Pengganti', path: currentPath });
       else if (currentPath === '/dashboard/admin/payroll') crumbs.push({ label: 'Generate Payroll', path: currentPath });
       else if (currentPath === '/dashboard/admin/tahfidz-payroll') crumbs.push({ label: 'Payroll Tahfidz', path: currentPath });
+      else if (currentPath === '/dashboard/admin/laporan-kbm') crumbs.push({ label: 'Laporan KBM', path: currentPath });
       else if (currentPath === '/dashboard/admin/laporan-staff') crumbs.push({ label: 'Laporan Staff', path: currentPath });
       else if (currentPath === '/dashboard/admin/audit') crumbs.push({ label: 'Sistem Audit', path: currentPath });
       else if (currentPath === '/dashboard/admin/kebutuhan') crumbs.push({ label: 'Monitoring Kebutuhan', path: currentPath });
@@ -238,6 +236,7 @@ export const Header: React.FC<HeaderProps> = ({
             { path: '/dashboard/admin/kebutuhan', label: 'Monitoring Kebutuhan', icon: ClipboardList },
             { path: '/dashboard/admin/payroll', label: 'Generate Payroll', icon: FileCheck },
             { path: '/dashboard/admin/tahfidz-payroll', label: 'Payroll Tahfidz', icon: BookOpen },
+            { path: '/dashboard/admin/laporan-kbm', label: 'Laporan KBM Bulanan', icon: Receipt },
             { path: '/dashboard/admin/laporan-staff', label: 'Laporan Staff & Dapur', icon: Receipt },
           ]
         },
@@ -547,29 +546,6 @@ export const Header: React.FC<HeaderProps> = ({
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-[#8EB69B] absolute right-2.5 top-2.5 pointer-events-none" />
             </div>
-
-            {/* Reset Database Button (Admin only) */}
-            {currentRole === 'ADMIN' && (
-              <button
-                onClick={async () => {
-                  const ok = await confirm({
-                    title: 'Reset Ulang Data Sistem',
-                    message: 'Apakah Anda yakin ingin mengatur ulang semua data ke pengaturan awal? Tindakan ini akan mengembalikan data ke sampel awal.',
-                    confirmText: 'Ya, Reset Data',
-                    cancelText: 'Batal',
-                    variant: 'danger',
-                  });
-                  if (ok) {
-                    resetToDefault();
-                  }
-                }}
-                className="hidden sm:flex items-center gap-1 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs"
-                title="Reset Database ke Sample"
-              >
-                <RotateCcw className="w-3 h-3 text-rose-600" />
-                <span className="text-[11px]">Reset Data</span>
-              </button>
-            )}
 
             {/* Notification Bell (Guru & Kepsek Pengajar) */}
             {(currentRole === 'GURU' || isKepsekRole(currentRole)) && (

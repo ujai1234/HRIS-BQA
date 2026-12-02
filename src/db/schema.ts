@@ -51,6 +51,7 @@ export const attendances = sqliteTable('attendances', {
   attendanceType: text('attendance_type').notNull().default('KBM_REGULER'),
   examSessionId: text('exam_session_id'),
   examProctorId: text('exam_proctor_id'),
+  recordedByTeacherId: text('recorded_by_teacher_id'),
 });
 
 export const journals = sqliteTable('journals', {
@@ -68,6 +69,7 @@ export const journals = sqliteTable('journals', {
   permittedCount: integer('permitted_count').notNull(),
   absentCount: integer('absent_count').notNull(),
   assignmentGiven: text('assignment_given'),
+  recordedByTeacherId: text('recorded_by_teacher_id'),
   filledAt: integer('filled_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 });
 

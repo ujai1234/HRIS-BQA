@@ -446,5 +446,16 @@ sqliteDb.transaction(() => {
   }
 }).immediate();
 
+sqliteDb.transaction(() => {
+  for (const table of ['attendances', 'journals']) {
+    const columns = sqliteDb.pragma('table_info(' + table + ')') as Array<{ name: string }>;
+    if (!columns.some(column => column.name === 'recorded_by_teacher_id')) {
+      sqliteDb.exec('ALTER TABLE ' + table + ' ADD COLUMN recorded_by_teacher_id TEXT');
+    }
+  }
+  sqliteDb.exec('CREATE INDEX IF NOT EXISTS hris_report_attendances_date ON attendances(date)');
+  sqliteDb.exec('CREATE INDEX IF NOT EXISTS hris_report_journals_attendance ON journals(attendance_id, filled_at)');
+}).immediate();
+
 export const db = drizzle(sqliteDb, { schema });
 

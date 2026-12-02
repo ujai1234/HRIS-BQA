@@ -8,12 +8,13 @@ import { BadalManagement } from './BadalManagement';
 import { PayrollRecap } from './PayrollRecap';
 import { AdminSettingsView } from './AdminSettingsView';
 import { TahfidzPayrollView } from './TahfidzPayrollView';
+import { MonthlyTeachingReport } from './MonthlyTeachingReport';
 import { AdminStaffReportView } from './AdminStaffReportView';
 import { MasterStudents } from './MasterStudents';
 import { MasterParents } from './MasterParents';
 import { TeacherNotes } from './TeacherNotes';
 
-export type AdminTabType = 'dashboard' | 'guru_gaji' | 'master_jadwal' | 'guru_badal' | 'generate_payroll' | 'tahfidz_payroll' | 'laporan_staff' | 'settings_lokasi' | 'master_santri' | 'master_wali_santri' | 'buku_penghubung';
+export type AdminTabType = 'dashboard' | 'guru_gaji' | 'master_jadwal' | 'guru_badal' | 'generate_payroll' | 'tahfidz_payroll' | 'laporan_staff' | 'laporan_kbm' | 'settings_lokasi' | 'master_santri' | 'master_wali_santri' | 'buku_penghubung';
 
 interface AdminViewProps {
   initialTab?: AdminTabType;
@@ -59,6 +60,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ initialTab = 'dashboard' }
           {activeSubTab === 'guru_badal' && <BadalManagement />}
           {activeSubTab === 'generate_payroll' && <PayrollRecap />}
           {activeSubTab === 'tahfidz_payroll' && <TahfidzPayrollView />}
+          {activeSubTab === 'laporan_kbm' && <MonthlyTeachingReport />}
           {activeSubTab === 'laporan_staff' && <AdminStaffReportView />}
           {activeSubTab === 'settings_lokasi' && <AdminSettingsView />}
           {activeSubTab === 'master_santri' && <MasterStudents />}
