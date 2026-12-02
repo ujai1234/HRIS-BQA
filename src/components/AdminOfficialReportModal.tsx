@@ -1,3 +1,5 @@
+import { hasRecordedTeaching, isOperationalTeachingRecord } from '../utils/teachingActivity';
+import { parsePeriodPrefix } from '../utils/formatters';
 import React, { useEffect, useState, useMemo } from 'react';
 import { 
   X, 
@@ -87,11 +89,13 @@ export const AdminOfficialReportModal: React.FC<AdminOfficialReportModalProps> =
   const payrollSummary = useMemo(() => calculateAllPayroll(selectedPeriod), [calculateAllPayroll, selectedPeriod]);
 
   const filteredPayrollItems = useMemo(() => {
+    const periodPrefix = parsePeriodPrefix(selectedPeriod);
+    if (!attendances.some(record => isOperationalTeachingRecord(record) && record.date.slice(0, 7) === periodPrefix && hasRecordedTeaching(record) && (unitFilter === 'ALL' || schedules.some(schedule => schedule.id === record.scheduleId && schedule.unit === unitFilter)))) return [];
     return payrollSummary.items.filter(item => {
       if (unitFilter === 'ALL') return true;
       return item.teacher.unit === unitFilter;
     });
-  }, [payrollSummary, unitFilter]);
+  }, [payrollSummary, unitFilter, attendances, schedules, selectedPeriod]);
 
   // 2. Filter Schedules
   const filteredSchedules = useMemo(() => {
@@ -104,6 +108,8 @@ export const AdminOfficialReportModal: React.FC<AdminOfficialReportModalProps> =
   // 3. Filter Attendances based on date preset
   const filteredAttendances = useMemo(() => {
     return attendances.filter(att => {
+      if (!isOperationalTeachingRecord(att)) return false;
+      if (dateRangePreset !== 'CUSTOM' && att.date.slice(0, 7) !== parsePeriodPrefix(selectedPeriod)) return false;
       // Unit filter
       const sched = schedules.find(s => s.id === att.scheduleId);
       if (unitFilter !== 'ALL' && sched?.unit !== unitFilter) return false;
@@ -121,7 +127,7 @@ export const AdminOfficialReportModal: React.FC<AdminOfficialReportModalProps> =
       }
       return true;
     });
-  }, [attendances, schedules, unitFilter, dateRangePreset, customStartDate, customEndDate]);
+  }, [attendances, schedules, unitFilter, dateRangePreset, customStartDate, customEndDate, selectedPeriod]);
 
   // 4. Filter Badal Assignments
   const filteredBadalAssignments = useMemo(() => {

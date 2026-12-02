@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useHRIS } from '../context/HRISContext';
 import { formatRupiah, formatIndonesianDate, formatShortDate, getLateCategoryLabel, parsePeriodPrefix } from '../utils/formatters';
+import { hasRecordedTeaching, isOperationalTeachingRecord, HRIS_FIRST_MONTH } from '../utils/teachingActivity';
 import { AdminOfficialReportModal, AdminReportType } from './AdminOfficialReportModal';
 import { TeacherNotes } from './TeacherNotes';
 import {
@@ -62,25 +63,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
     }));
   };
 
-  // Payroll Calculation
-  const payrollSummary = useMemo(() => {
-    return calculateAllPayroll(selectedPeriod);
-  }, [calculateAllPayroll, selectedPeriod]);
-
-  // Filter attendances for selected period (or fallback to all if empty)
-  const periodPrefix = useMemo(() => parsePeriodPrefix(selectedPeriod), [selectedPeriod]);
-  const periodAttendances = useMemo(() => {
-    const list = attendances.filter(a => typeof a.date === 'string' && a.date.startsWith(periodPrefix));
-    return list.length > 0 ? list : attendances;
-  }, [attendances, periodPrefix]);
+  const periodPrefix = parsePeriodPrefix(selectedPeriod);
+  const regularAttendances = useMemo(() => attendances.filter(isOperationalTeachingRecord), [attendances]);
+  const periodAttendances = useMemo(
+    () => regularAttendances.filter(record => record.date.slice(0, 7) === periodPrefix),
+    [regularAttendances, periodPrefix]
+  );
+  const hasTeachingActivity = periodAttendances.some(hasRecordedTeaching);
+  const payrollSummary = useMemo(() => hasTeachingActivity ? calculateAllPayroll(selectedPeriod) : {
+    items: [], totalNet: 0, totalDeductions: 0,
+  }, [calculateAllPayroll, hasTeachingActivity, selectedPeriod]);
 
   // High-Level Metrics
   const totalTeachers = teachers.length;
   const totalSchedules = schedules.length;
   const totalWeeklyJP = schedules.reduce((acc, s) => acc + s.hours, 0);
 
-  const completedJournals = periodAttendances.filter((a) => a.status === 'SELESAI').length;
-  const pendingJournals = periodAttendances.filter((a) => a.status === 'HADIR_JURNAL_KOSONG').length;
+  const completedJournals = periodAttendances.filter((a) => !!a.journal).length;
+  const pendingJournals = periodAttendances.filter((a) => !a.journal && !!a.clockInTime && ['HADIR_JURNAL_KOSONG', 'SELESAI'].includes(a.status)).length;
   const totalRecorded = Math.max(1, completedJournals + pendingJournals);
   const complianceRate = Math.round((completedJournals / totalRecorded) * 100);
 
@@ -259,7 +259,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
   const timelineActivities = useMemo(() => {
     const list: any[] = [];
 
-    attendances.forEach((att) => {
+    periodAttendances.forEach((att) => {
       const sched = schedules.find((s) => s.id === att.scheduleId);
       const origTeacher = teachers.find((t) => t.id === att.teacherId);
       const actualTeacher = teachers.find((t) => t.id === att.actualTeacherId || t.id === att.journal?.teacherId || t.id === att.teacherId);
@@ -361,7 +361,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
     }
 
     return list.sort((a, b) => b.timestamp - a.timestamp);
-  }, [attendances, schedules, teachers, staffJournals]);
+  }, [periodAttendances, schedules, teachers, staffJournals]);
 
   // 2. Filtered Timeline Activities
   const filteredTimelineActivities = useMemo(() => {
@@ -453,62 +453,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
   }, [expenses]);
 
 
-  // Monthly Teacher Attendance & Journal Performance Data (Dynamic for active periods)
   const monthlyPerformanceData = useMemo(() => {
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    const monthStatsMap: Record<string, { total: number; hadir: number; jurnalComplete: number; jurnalPending: number }> = {};
-    
-    attendances.forEach(att => {
-      if (!att.date) return;
-      const parts = att.date.split('-');
-      const monthIdx = parts.length >= 2 ? parseInt(parts[1], 10) - 1 : new Date(att.date).getMonth();
-      const mLabel = monthNames[monthIdx] || 'Agu';
-      if (!monthStatsMap[mLabel]) {
-        monthStatsMap[mLabel] = { total: 0, hadir: 0, jurnalComplete: 0, jurnalPending: 0 };
-      }
-      monthStatsMap[mLabel].total += 1;
-      if (att.clockInTime || att.status === 'SELESAI' || att.status === 'HADIR_JURNAL_KOSONG') {
-        monthStatsMap[mLabel].hadir += 1;
-      }
-      if (att.status === 'SELESAI') monthStatsMap[mLabel].jurnalComplete += 1;
-      if (att.status === 'HADIR_JURNAL_KOSONG') monthStatsMap[mLabel].jurnalPending += 1;
-    });
-
-    let currentMonthIdx = 9; // default Oktober (0-indexed = 9)
-    if (selectedPeriod) {
-      const pIdx = monthNames.findIndex(m => selectedPeriod.toLowerCase().includes(m.toLowerCase()));
-      if (pIdx !== -1) currentMonthIdx = pIdx;
-    }
-
-    const last6Months: string[] = [];
-    for (let i = 5; i >= 0; i--) {
-      const idx = (currentMonthIdx - i + 12) % 12;
-      last6Months.push(monthNames[idx]);
-    }
-
-    return last6Months.map(mLabel => {
-      const stats = monthStatsMap[mLabel];
-      if (stats && stats.total > 0) {
-        const rate = Math.round((stats.hadir / stats.total) * 100);
-        const totalJournals = stats.jurnalComplete + stats.jurnalPending;
-        const kepatuhan = totalJournals > 0 ? Math.round((stats.jurnalComplete / totalJournals) * 100) : 100;
-        return {
-          bulan: mLabel,
-          hadirRate: rate,
-          jurnalSelesai: stats.jurnalComplete,
-          jurnalPending: stats.jurnalPending,
-          kepatuhanJurnal: kepatuhan
-        };
-      }
+    const [year, month] = periodPrefix.split('-').map(Number);
+    return Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(Date.UTC(year, month - 6 + index, 1));
+      const key = date.toISOString().slice(0, 7);
+      const records = regularAttendances.filter(record => record.date.slice(0, 7) === key);
+      const complete = records.filter(record => !!record.journal).length;
+      const pending = records.filter(record => !record.journal && !!record.clockInTime &&
+        ['HADIR_JURNAL_KOSONG', 'SELESAI'].includes(record.status)).length;
       return {
-        bulan: mLabel,
-        hadirRate: 95,
-        jurnalSelesai: 45,
-        jurnalPending: 3,
-        kepatuhanJurnal: 93
+        bulan: new Intl.DateTimeFormat('id-ID', { month: 'short', timeZone: 'UTC' }).format(date),
+        jurnalSelesai: complete,
+        jurnalPending: pending,
+        kepatuhanJurnal: complete + pending ? Math.round(100 * complete / (complete + pending)) : null,
       };
     });
-  }, [attendances, selectedPeriod]);
+  }, [regularAttendances, periodPrefix]);
 
   // Icon-free Minimalist Tooltips
   const MinimalAttendanceTooltip = ({ active, payload, label }: any) => {
@@ -644,7 +605,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
         <div className="bg-white rounded-[24px] p-6 shadow-sm">
           <span className="text-sm font-medium text-[#163832]/70 block">Kepatuhan Jurnal</span>
           <p className="text-4xl font-bold text-[#051F20] mt-3 tracking-tight">
-            {complianceRate}%
+            {completedJournals + pendingJournals ? complianceRate + '%' : '—'}
           </p>
           <span className="text-xs text-[#8EB69B] block mt-2 font-medium">
             {completedJournals} Selesai • {pendingJournals} Pending
@@ -654,10 +615,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
         <div className="bg-white rounded-[24px] p-6 shadow-sm">
           <span className="text-sm font-medium text-[#163832]/70 block">Estimasi Kafa'ah</span>
           <p className="text-2xl sm:text-3xl font-bold text-[#051F20] mt-3 tracking-tight truncate">
-            {formatRupiah(payrollSummary.totalNet)}
+            {hasTeachingActivity ? formatRupiah(payrollSummary.totalNet) : '—'}
           </p>
           <span className="text-xs text-[#8EB69B] block mt-2 font-medium truncate">
-            Potongan: -{formatRupiah(payrollSummary.totalDeductions)}
+            {periodPrefix < HRIS_FIRST_MONTH ? 'HRIS mulai Oktober 2026' : hasTeachingActivity ? 'Potongan: ' + formatRupiah(payrollSummary.totalDeductions) : 'Belum ada presensi atau jurnal KBM'}
           </span>
         </div>
       </div>
@@ -803,7 +764,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartColors.grid} />
                 <XAxis dataKey="bulan" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chartColors.text, fontWeight: 500 }} dy={10} />
                 <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chartColors.text, fontWeight: 500 }} />
-                <YAxis yAxisId="right" orientation="right" domain={[50, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chartColors.text, fontWeight: 500 }} unit="%" dx={10} />
+                <YAxis yAxisId="right" orientation="right" domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chartColors.text, fontWeight: 500 }} unit="%" dx={10} />
                 <Tooltip content={<MinimalJournalTooltip />} cursor={{fill: isDarkMode ? '#0d261e' : '#f8fafc'}} />
                 <Bar yAxisId="left" dataKey="jurnalSelesai" name="Jurnal Selesai" stackId="j" fill={chartColors.jurnalSelesai} radius={[0, 0, 0, 0]} maxBarSize={32} />
                 <Bar yAxisId="left" dataKey="jurnalPending" name="Jurnal Pending" stackId="j" fill={chartColors.jurnalPending} radius={[6, 6, 0, 0]} maxBarSize={32} />
