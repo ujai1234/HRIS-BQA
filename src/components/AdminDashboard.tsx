@@ -71,7 +71,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
   );
   const hasTeachingActivity = periodAttendances.some(hasRecordedTeaching);
   const payrollSummary = useMemo(() => hasTeachingActivity ? calculateAllPayroll(selectedPeriod) : {
-    items: [], totalNet: 0, totalDeductions: 0,
+    items: [], totalGross: 0, totalNet: 0, totalDeductions: 0,
   }, [calculateAllPayroll, hasTeachingActivity, selectedPeriod]);
 
   // High-Level Metrics
@@ -613,13 +613,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
         </div>
 
         <div className="bg-white rounded-[24px] p-6 shadow-sm">
-          <span className="text-sm font-medium text-[#163832]/70 block">Estimasi Kafa'ah</span>
-          <p className="text-2xl sm:text-3xl font-bold text-[#051F20] mt-3 tracking-tight truncate">
+          <span className="text-sm font-medium text-[#163832]/70 block">Estimasi Kafa'ah Bersih</span>
+          <p className="text-2xl sm:text-3xl font-bold text-[#051F20] mt-3 tracking-tight tabular-nums">
             {hasTeachingActivity ? formatRupiah(payrollSummary.totalNet) : '—'}
           </p>
-          <span className="text-xs text-[#8EB69B] block mt-2 font-medium truncate">
-            {periodPrefix < HRIS_FIRST_MONTH ? 'HRIS mulai Oktober 2026' : hasTeachingActivity ? 'Potongan: ' + formatRupiah(payrollSummary.totalDeductions) : 'Belum ada presensi atau jurnal KBM'}
-          </span>
+          {hasTeachingActivity ? (
+            <dl className="mt-2 space-y-1 text-xs font-medium text-[#163832]/80">
+              <div className="flex flex-wrap justify-between gap-x-2"><dt>Bruto</dt><dd className="tabular-nums">{formatRupiah(payrollSummary.totalGross)}</dd></div>
+              <div className="flex flex-wrap justify-between gap-x-2"><dt>Potongan</dt><dd className="tabular-nums">{formatRupiah(payrollSummary.totalDeductions)}</dd></div>
+            </dl>
+          ) : (
+            <p className="mt-2 text-xs font-medium text-[#163832]/80">
+              {periodPrefix < HRIS_FIRST_MONTH ? 'HRIS mulai Oktober 2026' : 'Belum ada presensi atau jurnal KBM'}
+            </p>
+          )}
         </div>
       </div>
 
