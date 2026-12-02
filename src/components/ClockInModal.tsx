@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import React, { useState, useEffect } from 'react';
 import { 
   X, 
@@ -32,7 +33,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
   const { clockIn, currentUser, teachers, badalAssignments, geofenceSettings, attendances } = useHRIS();
   const effectiveTeacher = teacher || currentUser;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
   const existingAtt = attendances.find(a => a.scheduleId === schedule.id && a.date === todayStr);
   const isAlreadyClockedIn = !!existingAtt && (existingAtt.status === 'SELESAI' || existingAtt.status === 'HADIR_JURNAL_KOSONG' || existingAtt.status === 'IZIN' || existingAtt.status === 'SAKIT');
 
@@ -167,10 +168,10 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
   const isOutsideTimeWindow = !timeValidation.canClockIn;
   const isBlocked = isGpsRequiredMissing || isOutsideRadius || isAlreadyClockedIn || isOutsideTimeWindow;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (isBlocked) {
+    if (isBlocked || isSubmitting) {
       return;
     }
 
@@ -184,7 +185,12 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
       
       const finalNotes = (notes ? `${notes}${locDetail}` : locDetail).trim();
 
-      clockIn(schedule.id, recordedTime, finalNotes);
+      if (userLat == null || userLng == null) throw new Error('Lokasi GPS belum tersedia.');
+      await clockIn(schedule.id, recordedTime, finalNotes, {
+        latitude: userLat,
+        longitude: userLng,
+        accuracy: userAccuracy ?? undefined,
+      });
 
       try {
         confetti({
@@ -203,7 +209,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
         onClose();
       }, 200);
     } catch (err) {
-      console.error(err);
+      toast.error(err instanceof Error ? err.message : 'Presensi gagal disimpan. Coba lagi.');
       setIsSubmitting(false);
     }
   };

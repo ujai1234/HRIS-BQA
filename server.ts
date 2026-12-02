@@ -1,4 +1,6 @@
 import express from 'express';
+import { randomUUID } from 'node:crypto';
+import { calculateHaversineDistance } from './src/utils/geoUtils';
 import path from 'path';
 import cors from 'cors';
 
@@ -24,7 +26,7 @@ import { hashPassword } from "better-auth/crypto";
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT || 3000);
 
   const allowedOrigins = [
     'http://localhost:5173',
@@ -52,8 +54,9 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
 
   // Health check for Cloud Run and monitoring
-  app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok' });
+  app.get('/api/health', (_req, res) => {
+    sqliteDb.prepare('SELECT 1').get();
+    res.json({ status: 'ok', revision: process.env.SOURCE_COMMIT || null });
   });
 
   // Better Auth
@@ -445,70 +448,7 @@ async function startServer() {
 
   app.use('/api/payments', portalPaymentsRouter);
 
-  // EMERGENCY RECOVERY ENDPOINT
 
-  app.get('/api/admin/fix-admin', async (req, res) => {
-    try {
-      const adminEmail = 'ujai757@gmail.com';
-      const defaultPassword = 'PasswordKuat!2026';
-      
-      const existingTeacher = await db.query.teachers.findFirst({
-        where: eq(schema.teachers.id, 'T-ADMIN-SUPER')
-      });
-      
-      if (!existingTeacher) {
-        await db.insert(schema.teachers).values({
-          id: 'T-ADMIN-SUPER',
-          nip: 'ADMIN-SUPER-01',
-          name: 'Super Admin Ujai',
-          position: 'Super Administrator',
-          unit: 'UMUM',
-          baseSalary: 1000000,
-          hourlyRate: 50000,
-          dailyTransport: 20000,
-          role: 'ADMIN',
-          username: adminEmail,
-          password: defaultPassword,
-          isActive: true
-        });
-      }
-
-      const existingUser = await db.query.user.findFirst({
-        where: eq(schema.user.email, adminEmail)
-      });
-
-      if (existingUser) {
-        await db.delete(schema.account).where(eq(schema.account.userId, existingUser.id));
-        await db.delete(schema.session).where(eq(schema.session.userId, existingUser.id));
-        await db.delete(schema.user).where(eq(schema.user.id, existingUser.id));
-      }
-
-      await auth.api.signUpEmail({
-        body: {
-            email: adminEmail,
-            password: defaultPassword,
-            name: 'Super Admin Ujai',
-            teacherId: 'T-ADMIN-SUPER'
-        },
-        headers: new Headers()
-      });
-
-      await db.update(schema.user)
-        .set({ emailVerified: true })
-        .where(eq(schema.user.email, adminEmail));
-
-      res.send(`
-        <html><body>
-        <h1>AKUN ADMIN BERHASIL DIPERBAIKI!</h1>
-        <p>Email: <b>${adminEmail}</b></p>
-        <p>Password: <b>${defaultPassword}</b></p>
-        <p><a href="/">Klik disini untuk kembali ke Login</a></p>
-        </body></html>
-      `);
-    } catch (err: any) {
-      res.status(500).send(`<h1>GAGAL MEMPERBAIKI AKUN</h1><pre>${err.message}</pre><pre>${err.stack}</pre>`);
-    }
-  });
 
   // Portal Santri Integration Endpoints
   
@@ -1116,20 +1056,7 @@ async function startServer() {
       : `${rawUsername.toLowerCase()}@bqa.local`;
     const name = (teacher.name || '').trim();
 
-    let plainPassword = teacher.password ? String(teacher.password).trim() : '';
-    if (!plainPassword || plainPassword.length < 6) {
-      const r = (teacher as any).role;
-      if (r === 'ADMIN') plainPassword = 'admin123';
-      else if (r === 'KEPALA_SMP' || r === 'KEPALA_MA' || r === 'KEPALA_PESANTREN') plainPassword = 'kepsek123';
-      else if (r === 'STAFF') plainPassword = 'staff123';
-      else if (r === 'KEUANGAN') plainPassword = 'keuangan123';
-      else if (r === 'KETUA_SARPRAS') plainPassword = 'sarpras123';
-      else plainPassword = 'guru1234';
-
-      try {
-        await db.update(schema.teachers).set({ password: plainPassword }).where(eq(schema.teachers.id, teacher.id));
-      } catch (e) {}
-    }
+    const plainPassword = typeof teacher.password === 'string' && teacher.password.trim().length >= 8 ? teacher.password.trim() : undefined;
 
     try {
       const now = new Date();
@@ -1144,6 +1071,12 @@ async function startServer() {
       let targetUser: any;
 
       if (userByEmail) {
+        if (userByEmail.teacherId && userByEmail.teacherId !== teacher.id) {
+          throw new Error('Alamat akun sudah terhubung ke pegawai lain.');
+        }
+        if (!userByEmail.teacherId && !userByEmail.emailVerified) {
+          throw new Error('Verifikasi alamat akun sebelum menyambungkannya ke pegawai.');
+        }
         targetUser = userByEmail;
         await db.update(schema.user).set({
           teacherId: teacher.id,
@@ -1182,7 +1115,6 @@ async function startServer() {
       }
 
       // 2. Hash password dan simpan/update ke tabel account
-      const hashedPassword = await hashPassword(plainPassword);
 
       const existingAccount = await db.query.account.findFirst({
         where: and(
@@ -1192,8 +1124,9 @@ async function startServer() {
       });
 
       if (existingAccount) {
+        if (!plainPassword && existingAccount.password) return;
         await db.update(schema.account).set({
-          password: hashedPassword,
+          password: await hashPassword(plainPassword || randomUUID()),
           issuer: 'local:credential',
           accountId: targetUser.id,
           updatedAt: now
@@ -1206,7 +1139,7 @@ async function startServer() {
           accountId: targetUser.id,
           providerId: 'credential',
           userId: targetUser.id,
-          password: hashedPassword,
+          password: await hashPassword(plainPassword || randomUUID()),
           issuer: 'local:credential',
           createdAt: now,
           updatedAt: now,
@@ -1215,7 +1148,36 @@ async function startServer() {
       }
     } catch (err) {
       console.error(`[AuthSync] Error syncing auth for teacher ${teacher.id} (${email}):`, err);
+      throw err;
     }
+  }
+
+  async function requireStaff(req: any, res: any, next: any) {
+    try {
+      const session = await auth.api.getSession({ headers: new Headers(req.headers) });
+      if (!session?.user) return res.status(401).json({ error: 'Sesi berakhir. Silakan masuk kembali.' });
+      const user = await db.query.user.findFirst({ where: eq(schema.user.id, session.user.id) });
+      const teacher = user?.teacherId
+        ? await db.query.teachers.findFirst({ where: eq(schema.teachers.id, user.teacherId) })
+        : null;
+      if (!teacher?.isActive) return res.status(403).json({ error: 'Akun pegawai tidak aktif atau belum terhubung.' });
+      req.staff = teacher;
+      next();
+    } catch (error) {
+      console.error('Failed to verify staff session:', error);
+      res.status(503).json({ error: 'Verifikasi sesi sedang tidak tersedia.' });
+    }
+  }
+
+  function requireAdmin(req: any, res: any, next: any) {
+    if (req.staff.role !== 'ADMIN') return res.status(403).json({ error: 'Akses khusus administrator.' });
+    next();
+  }
+
+  const todayWib = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  function withoutTeacherPassword<T extends { password?: string | null }>(teacher: T) {
+    const { password: _password, ...safeTeacher } = teacher;
+    return safeTeacher;
   }
 
   // Teachers
@@ -1229,14 +1191,14 @@ async function startServer() {
       const teachers = await db.query.teachers.findMany({
         where: whereClause
       });
-      res.json(teachers);
+      res.json(teachers.map(withoutTeacherPassword));
     } catch (error) {
       console.error('Failed to fetch teachers:', error);
       res.status(500).json({ error: 'Failed to fetch teachers' });
     }
   });
 
-  app.post('/api/teachers', async (req, res) => {
+  app.post('/api/teachers', requireStaff, requireAdmin, async (req, res) => {
     try {
       if (req.body.password && req.body.password.length < 6) {
         return res.status(400).json({ error: 'Password minimal 6 karakter.' });
@@ -1292,15 +1254,14 @@ async function startServer() {
         avatarUrl: req.body.avatarUrl || null,
         isActive: req.body.isActive !== undefined ? Boolean(req.body.isActive) : true,
         username: cleanUsername,
-        password: req.body.password || null,
+        password: null,
       };
 
       const result = await db.insert(schema.teachers).values(teacherPayload).returning();
       
       // 4. Sinkronisasi Better-Auth jika ada username & password
-      await syncTeacherAuthAccount(result[0]);
-
-      res.json(result[0]);
+      await syncTeacherAuthAccount({ ...result[0], password: req.body.password });
+      res.json(withoutTeacherPassword(result[0]));
     } catch (error: any) {
       console.error('Failed to create teacher:', error);
       if (error?.message?.includes('UNIQUE constraint failed: teachers.username')) {
@@ -1316,7 +1277,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/teachers/bulk', async (req, res) => {
+  app.post('/api/teachers/bulk', requireStaff, requireAdmin, async (req, res) => {
     try {
       const list = req.body;
       if (!Array.isArray(list) || list.length === 0) {
@@ -1332,14 +1293,7 @@ async function startServer() {
           ? item.username.trim().toLowerCase() 
           : nip.toLowerCase();
         const rawRole = item.role || 'GURU';
-        let password = (item.password && String(item.password).trim()) ? String(item.password).trim() : '';
-        if (!password || password.length < 6) {
-          if (rawRole === 'ADMIN') password = 'admin123';
-          else if (rawRole === 'KEUANGAN') password = 'keuangan123';
-          else if (rawRole === 'STAFF') password = 'staff123';
-          else if (String(rawRole).startsWith('KEPALA')) password = 'kepsek123';
-          else password = 'guru1234';
-        }
+        const password = typeof item.password === 'string' && item.password.trim().length >= 8 ? item.password.trim() : undefined;
 
         // Cek apakah guru sudah terdaftar berdasarkan NIP, ID, atau Username
         const existing = await db.query.teachers.findFirst({
@@ -1365,7 +1319,7 @@ async function startServer() {
             role: rawRole,
             phone: item.phone ? String(item.phone).trim() : existing.phone,
             username: username,
-            password: password,
+            password: null,
             isActive: item.isActive !== undefined ? Boolean(item.isActive) : existing.isActive,
           }).where(eq(schema.teachers.id, existing.id)).returning();
           savedTeacher = updated[0];
@@ -1388,13 +1342,13 @@ async function startServer() {
             avatarUrl: item.avatarUrl || null,
             isActive: item.isActive !== undefined ? Boolean(item.isActive) : true,
             username: username,
-            password: password,
+            password: null,
           }).returning();
           savedTeacher = inserted[0];
         }
 
         results.push(savedTeacher);
-        await syncTeacherAuthAccount(savedTeacher);
+        await syncTeacherAuthAccount({ ...savedTeacher, password });
       }
 
       res.json(results);
@@ -1404,7 +1358,7 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/teachers/:id', async (req, res) => {
+  app.patch('/api/teachers/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const existingTeacher = await db.query.teachers.findFirst({
         where: eq(schema.teachers.id, req.params.id)
@@ -1412,79 +1366,15 @@ async function startServer() {
       if (!existingTeacher) return res.status(404).json({ error: 'Data guru tidak ditemukan' });
 
       // Only validate password if a non-empty new password is provided and different from existing
-      if (req.body.password !== undefined && req.body.password !== null) {
-        const trimmedPass = String(req.body.password).trim();
-        if (trimmedPass !== '' && trimmedPass !== existingTeacher.password && trimmedPass.length < 6) {
-          return res.status(400).json({ error: 'Password baru minimal 6 karakter.' });
-        }
-      }
-
-      let cleanUsername: string | null | undefined = undefined;
-      if (req.body.username !== undefined) {
-        if (typeof req.body.username === 'string' && req.body.username.trim() !== '') {
-          cleanUsername = req.body.username.trim().toLowerCase();
-          const duplicate = await db.query.teachers.findFirst({
-            where: and(
-              eq(schema.teachers.username, cleanUsername),
-              ne(schema.teachers.id, req.params.id)
-            )
-          });
-          if (duplicate) {
-            return res.status(400).json({
-              error: `Email / Username "${cleanUsername}" sudah digunakan oleh guru lain (${duplicate.name}, NIP: ${duplicate.nip}).`
-            });
-          }
-        } else {
-          cleanUsername = null;
-        }
-      }
-
-      if (req.body.nip !== undefined && typeof req.body.nip === 'string') {
-        const cleanNip = req.body.nip.trim();
-        const duplicateNip = await db.query.teachers.findFirst({
-          where: and(
-            eq(schema.teachers.nip, cleanNip),
-            ne(schema.teachers.id, req.params.id)
-          )
-        });
-        if (duplicateNip) {
-          return res.status(400).json({
-            error: `NIP "${cleanNip}" sudah digunakan oleh guru lain (${duplicateNip.name}).`
-          });
-        }
-      }
-
-      const updateData: any = {};
-      if (req.body.nip !== undefined) updateData.nip = String(req.body.nip).trim();
-      if (req.body.name !== undefined) updateData.name = String(req.body.name).trim();
-      if (req.body.position !== undefined) updateData.position = String(req.body.position).trim();
-      if (req.body.unit !== undefined) updateData.unit = req.body.unit;
-      if (req.body.baseSalary !== undefined) updateData.baseSalary = Number(req.body.baseSalary) || 0;
-      if (req.body.hourlyRate !== undefined) updateData.hourlyRate = Number(req.body.hourlyRate) || 0;
-      if (req.body.dailyTransport !== undefined) updateData.dailyTransport = Number(req.body.dailyTransport) || 0;
-      if (req.body.monthlyTransport !== undefined && req.body.monthlyTransport !== null) {
-        updateData.monthlyTransport = Number(req.body.monthlyTransport) || 0;
-      }
-      if (req.body.monthlyMealAllowance !== undefined && req.body.monthlyMealAllowance !== null) {
-        updateData.monthlyMealAllowance = Number(req.body.monthlyMealAllowance) || 0;
-      }
-      if (req.body.role !== undefined) updateData.role = req.body.role;
-      if (req.body.phone !== undefined) updateData.phone = req.body.phone ? String(req.body.phone).trim() : null;
-      if (req.body.avatarColor !== undefined) updateData.avatarColor = req.body.avatarColor;
-      if (req.body.avatarUrl !== undefined) updateData.avatarUrl = req.body.avatarUrl;
-      if (req.body.isActive !== undefined) updateData.isActive = Boolean(req.body.isActive);
-      if (cleanUsername !== undefined) updateData.username = cleanUsername;
-      if (req.body.password !== undefined && req.body.password !== null && String(req.body.password).trim() !== '') {
-        updateData.password = String(req.body.password).trim();
-      }
 
       const result = await db.update(schema.teachers).set(updateData).where(eq(schema.teachers.id, req.params.id)).returning();
       const updatedTeacher = result[0];
       
       // Sinkronisasi Better-Auth secara konsisten & aman
-      await syncTeacherAuthAccount(updatedTeacher);
+      if (!updatedTeacher) return res.status(404).json({ error: 'Guru tidak ditemukan.' });
+      await syncTeacherAuthAccount({ ...updatedTeacher, password: req.body.password });
 
-      res.json(updatedTeacher);
+      res.json(withoutTeacherPassword(updatedTeacher));
     } catch (error: any) {
       console.error(error);
       if (error?.message?.includes('UNIQUE constraint failed')) {
@@ -1509,35 +1399,11 @@ async function startServer() {
       }
 
       const userEmail = (session.user.email || '').toLowerCase().trim();
-      const userPrefix = userEmail.split('@')[0];
-      const googleName = (session.user.name || '').toLowerCase().trim();
-      const cleanGoogleName = googleName.replace(/[^a-z0-9]/g, ' ').replace(/\s+/g, ' ').trim();
-
-      const allTeachers = (await db.query.teachers.findMany()) as any[];
-      const matched = allTeachers.find((t: any) => {
-        const tUser = (t.username || '').toLowerCase().trim();
-        const tNip = (t.nip || '').toLowerCase().trim();
-        const tId = (t.id || '').toLowerCase().trim();
-        
-        // 1. Exact match on username, nip, id
-        if (tUser && (tUser === userEmail || tUser === userPrefix)) return true;
-        if (tNip && (tNip === userPrefix || tNip === userEmail)) return true;
-        if (tId && tId === userPrefix) return true;
-
-        // 2. Fuzzy name match without religious / academic titles
-        const cleanTeacherName = (t.name || '')
-          .toLowerCase()
-          .replace(/^(ustadz|ustdz|ust|usth|kh\.|h\.|habib)\s+/i, '')
-          .replace(/,\s*(lc|m\.pd|s\.pd|s\.pd\.i|m\.ag|s\.ag|m\.si|b\.a)\.?/gi, '')
-          .replace(/[^a-z0-9]/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-
-        if (cleanTeacherName && cleanGoogleName && (cleanTeacherName === cleanGoogleName || cleanGoogleName.includes(cleanTeacherName) || cleanTeacherName.includes(cleanGoogleName))) {
-          return true;
-        }
-        return false;
-      });
+      if (!session.user.emailVerified) {
+        return res.status(403).json({ error: 'Verifikasi email Google sebelum menghubungkan akun.' });
+      }
+      const allTeachers = await db.query.teachers.findMany();
+      const matched = allTeachers.find(t => t.isActive && t.username?.trim().toLowerCase() === userEmail);
 
       if (!matched) {
         return res.status(404).json({
@@ -1551,12 +1417,6 @@ async function startServer() {
         updatedAt: new Date()
       }).where(eq(schema.user.id, session.user.id));
 
-      // Also ensure teacher username stores this email if it was missing or different
-      if (!matched.username || !matched.username.includes('@')) {
-        await db.update(schema.teachers).set({
-          username: userEmail
-        }).where(eq(schema.teachers.id, String(matched.id)));
-      }
 
       console.log(`[GoogleLink] Successfully linked ${userEmail} to teacher ${matched.name} (${matched.id})`);
 
@@ -1573,12 +1433,13 @@ async function startServer() {
   });
 
   // Batch Sync All Teachers to Better-Auth (Supports GET & POST)
-  app.all('/api/teachers/sync-auth', async (req, res) => {
+  app.all('/api/teachers/sync-auth', requireStaff, requireAdmin, async (req, res) => {
     try {
       const allTeachers = (await db.query.teachers.findMany()) as any[];
       let syncedCount = 0;
       for (const t of allTeachers) {
-        await syncTeacherAuthAccount(t);
+        await syncTeacherAuthAccount({ ...t, password: undefined });
+          if (t.password) await db.update(schema.teachers).set({ password: null }).where(eq(schema.teachers.id, t.id));
         syncedCount++;
       }
       res.json({ success: true, syncedCount, totalTeachers: allTeachers.length });
@@ -1588,7 +1449,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/teachers/:id', async (req, res) => {
+  app.delete('/api/teachers/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const id = req.params.id;
       if (id === 'all') {
@@ -1856,55 +1717,73 @@ async function startServer() {
     }
   });
 
-  app.post('/api/attendances', async (req, res) => {
+  app.post('/api/attendances', requireStaff, async (req: any, res) => {
     try {
-      const { scheduleId, date, ...rest } = req.body;
-
-      // Server-side Late Penalty Calculation
-      let calculatedPenaltyData = {};
-      const targetTeacherId = req.body.actualTeacherId || req.body.teacherId;
-      const sched = scheduleId ? await db.query.schedules.findFirst({ where: eq(schema.schedules.id, scheduleId) }) : null;
-      
-      if (req.body.clockInTime && sched && targetTeacherId) {
-        const teacherForLate = await db.query.teachers.findFirst({ where: eq(schema.teachers.id, targetTeacherId) });
-        if (teacherForLate) {
-          calculatedPenaltyData = calculateLatePenalty(
-            req.body.clockInTime, 
-            sched.startTime,
-            teacherForLate.dailyTransport,
-            sched.hours,
-            teacherForLate.hourlyRate
-          );
-        }
+      const { scheduleId, date, status, clockInTime, notes, location, teacherId, actualTeacherId } = req.body ?? {};
+      if (typeof scheduleId !== 'string' || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return res.status(400).json({ error: 'Jadwal dan tanggal presensi tidak valid.' });
       }
 
-      const dataToSave = {
-        scheduleId,
-        date,
-        ...rest,
-        ...calculatedPenaltyData
-      };
-
-      if (scheduleId && date) {
-        const existing = await db.query.attendances.findFirst({
-          where: and(
-            eq(schema.attendances.scheduleId, scheduleId),
-            eq(schema.attendances.date, date)
-          )
-        });
-        if (existing) {
-          const updated = await db.update(schema.attendances)
-            .set(dataToSave)
-            .where(eq(schema.attendances.id, existing.id))
-            .returning();
-          return res.json(updated[0]);
+      const record = db.transaction(tx => {
+        const schedule = tx.query.schedules.findFirst({ where: eq(schema.schedules.id, scheduleId) }).sync();
+        if (!schedule) return { code: 404, error: 'Jadwal tidak ditemukan.' };
+        const staff = req.staff;
+        const supervisor = staff.role === 'ADMIN' || (staff.role === 'KEPALA_SMP' && schedule.unit === 'SMP') ||
+          (staff.role === 'KEPALA_MA' && schedule.unit === 'MA') ||
+          (staff.role === 'KEPALA_PESANTREN' && schedule.unit === 'PESANTREN');
+        const isClockIn = status === 'HADIR_JURNAL_KOSONG';
+        const badal = tx.query.badalAssignments.findFirst({
+          where: and(eq(schema.badalAssignments.scheduleId, scheduleId), eq(schema.badalAssignments.date, date),
+            inArray(schema.badalAssignments.status, ['APPROVED', 'COMPLETED']))
+        }).sync();
+        const replacement = badal && ['APPROVED', 'COMPLETED'].includes(badal.status) ? badal.badalTeacherId : null;
+        if (!supervisor && (!isClockIn || (replacement || schedule.teacherId) !== staff.id)) {
+          return { code: 403, error: 'Anda tidak ditugaskan pada jadwal ini.' };
         }
-      }
-      const result = await db.insert(schema.attendances).values(dataToSave).returning();
-      res.json(result[0]);
-    } catch (error) {
+        const existing = tx.query.attendances.findFirst({
+          where: and(eq(schema.attendances.scheduleId, scheduleId), eq(schema.attendances.date, date))
+        }).sync();
+        if (isClockIn && existing?.clockInTime && existing.actualTeacherId === staff.id) return { row: existing };
+        if (isClockIn && existing && ['SELESAI', 'IZIN', 'SAKIT'].includes(existing.status)) {
+          return { code: 409, error: 'Presensi jadwal ini sudah ditutup.' };
+        }
+        if (isClockIn && !supervisor) {
+          if (date !== todayWib()) return { code: 409, error: 'Presensi harus dilakukan pada tanggal jadwal (WIB).' };
+          const settings = tx.query.geofenceSettings.findFirst({ where: eq(schema.geofenceSettings.id, 'default_geofence') }).sync()
+            ?? tx.query.geofenceSettings.findFirst().sync();
+          const { latitude, longitude, accuracy } = location ?? {};
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            return { code: 422, error: 'Ambil ulang lokasi GPS sebelum presensi.' };
+          }
+          if (!settings) return { code: 503, error: 'Pengaturan GPS belum tersedia. Coba lagi atau hubungi Admin.' };
+          const distance = calculateHaversineDistance(latitude, longitude, settings.latitude, settings.longitude);
+          const tolerance = Number.isFinite(accuracy) ? Math.max(0, Math.min(60, accuracy)) : 0;
+          if (settings.strictMode && distance - tolerance > settings.radiusMeters) {
+            return { code: 422, error: 'Lokasi di luar radius presensi. Coba ambil ulang GPS.' };
+          }
+        }
+        if (typeof status !== 'string' || typeof clockInTime !== 'string' && clockInTime != null) {
+          return { code: 400, error: 'Status atau jam presensi tidak valid.' };
+        }
+        const target = isClockIn && !supervisor ? staff.id : actualTeacherId || teacherId || schedule.teacherId;
+        const teacher = tx.query.teachers.findFirst({ where: eq(schema.teachers.id, target) }).sync();
+        if (!teacher) return { code: 400, error: 'Guru presensi tidak ditemukan.' };
+        const penalty = clockInTime ? calculateLatePenalty(clockInTime, schedule.startTime, teacher.dailyTransport, schedule.hours, teacher.hourlyRate) : {};
+        const values = {
+          scheduleId, date, status, clockInTime, notes: typeof notes === 'string' ? notes : null,
+          teacherId: schedule.teacherId, actualTeacherId: teacher.id, isBadal: teacher.id !== schedule.teacherId,
+          ...penalty,
+        };
+        const row = existing
+          ? tx.update(schema.attendances).set(values).where(eq(schema.attendances.id, existing.id)).returning().get()
+          : tx.insert(schema.attendances).values({ id: randomUUID(), ...values }).returning().get();
+        return { row };
+      }, { behavior: 'immediate' });
+      if ('error' in record) return res.status(record.code || 400).json({ error: record.error });
+      res.json(record.row);
+    } catch (error: any) {
       console.error('Failed to create attendance:', error);
-      res.status(500).json({ error: 'Failed to create attendance' });
+      res.status(error?.code?.startsWith('SQLITE_BUSY') ? 503 : 500).json({ error: 'Presensi gagal disimpan. Silakan coba lagi.' });
     }
   });
 
@@ -1938,7 +1817,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/journals', async (req, res) => {
+  app.post('/api/journals', requireStaff, async (req: any, res) => {
     try {
       const {
         id,
@@ -1960,158 +1839,154 @@ async function startServer() {
         absentCount
       } = req.body;
 
-      const journalId = id || `JRN-${Date.now()}`;
-      const totStudents = studentAttendance?.totalStudents ?? totalStudents ?? 28;
-      const presCount = studentAttendance?.presentCount ?? presentCount ?? 27;
-      const sCount = studentAttendance?.sickCount ?? sickCount ?? 1;
+      if (typeof topic !== 'string' || !topic.trim()) return res.status(400).json({ error: 'Pokok materi jurnal wajib diisi.' });
+      const journalId = randomUUID();
+      const totStudents = studentAttendance?.totalStudents ?? totalStudents ?? 0;
+      const presCount = studentAttendance?.presentCount ?? presentCount ?? 0;
+      const sCount = studentAttendance?.sickCount ?? sickCount ?? 0;
       const permCount = studentAttendance?.permittedCount ?? permittedCount ?? 0;
       const absCount = studentAttendance?.absentCount ?? absentCount ?? 0;
+      if (![totStudents, presCount, sCount, permCount, absCount].every(value => Number.isSafeInteger(value) && value >= 0)) {
+        return res.status(400).json({ error: 'Jumlah kehadiran santri harus berupa bilangan bulat positif atau nol.' });
+      }
+      if (studentAttendancesList != null && (!Array.isArray(studentAttendancesList) ||
+        studentAttendancesList.some(entry => typeof entry?.studentId !== 'string' || !['HADIR', 'SAKIT', 'IZIN', 'ALPA'].includes(entry.status)))) {
+        return res.status(400).json({ error: 'Detail kehadiran santri tidak valid.' });
+      }
       const parsedFilledAt = filledAt ? new Date(filledAt) : new Date();
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = todayWib();
+      if (Number.isNaN(parsedFilledAt.getTime())) return res.status(400).json({ error: 'Waktu jurnal tidak valid.' });
+      const result = db.transaction(tx => {
 
-      // 1. Ensure attendance record exists in DB and is linked
-      let targetAttendance = null;
-      if (attendanceId) {
-        targetAttendance = await db.query.attendances.findFirst({
-          where: eq(schema.attendances.id, attendanceId)
-        });
-      }
-
-      if (!targetAttendance && scheduleId && date) {
-        targetAttendance = await db.query.attendances.findFirst({
-          where: and(
-            eq(schema.attendances.scheduleId, scheduleId),
-            eq(schema.attendances.date, date)
-          )
-        });
-      }
-
-      const effectiveDate = date || targetAttendance?.date || todayStr;
-      const effectiveScheduleId = scheduleId || targetAttendance?.scheduleId;
-      let effectiveTeacherId = teacherId || targetAttendance?.actualTeacherId || targetAttendance?.teacherId;
-
-      // If no attendance record exists in DB yet, create one
-      if (!targetAttendance) {
-        if (!effectiveTeacherId && effectiveScheduleId) {
-          const sched = await db.query.schedules.findFirst({
-            where: eq(schema.schedules.id, effectiveScheduleId)
-          });
-          effectiveTeacherId = sched?.teacherId || 'T-08';
+        // 1. Ensure attendance record exists in DB and is linked
+        let targetAttendance = null;
+        if (attendanceId) {
+          targetAttendance = tx.query.attendances.findFirst({
+            where: eq(schema.attendances.id, attendanceId)
+          }).sync();
         }
 
-        const newAttId = attendanceId || `ATT-${Date.now()}`;
-        const createdAtt = await db.insert(schema.attendances).values({
-          id: newAttId,
-          scheduleId: effectiveScheduleId || 'SCH-01',
-          teacherId: effectiveTeacherId || 'T-08',
-          actualTeacherId: effectiveTeacherId || 'T-08',
-          isBadal: false,
+        if (!targetAttendance && scheduleId && date) {
+          targetAttendance = tx.query.attendances.findFirst({
+            where: and(
+              eq(schema.attendances.scheduleId, scheduleId),
+              eq(schema.attendances.date, date)
+            )
+          }).sync();
+        }
+
+        const effectiveDate = date || targetAttendance?.date || todayStr;
+        const effectiveScheduleId = scheduleId || targetAttendance?.scheduleId;
+        let effectiveTeacherId = teacherId || targetAttendance?.actualTeacherId || targetAttendance?.teacherId;
+
+        if (!targetAttendance || !targetAttendance.clockInTime) {
+          return { code: 409, error: 'Presensi GPS harus tersimpan sebelum membuat jurnal.' };
+        }
+        if (scheduleId && targetAttendance.scheduleId !== scheduleId || date && targetAttendance.date !== date) {
+          return { code: 409, error: 'Jurnal tidak cocok dengan jadwal atau tanggal presensi.' };
+        }
+        const staff = req.staff;
+        if (staff.role !== 'ADMIN' && (targetAttendance.actualTeacherId || targetAttendance.teacherId) !== staff.id) {
+          return { code: 403, error: 'Anda tidak ditugaskan mengisi jurnal ini.' };
+        }
+        effectiveTeacherId = targetAttendance.actualTeacherId || targetAttendance.teacherId;
+        tx.update(schema.attendances).set({ status: 'SELESAI' })
+          .where(eq(schema.attendances.id, targetAttendance.id)).run();
+
+        const effectiveAttendanceId = targetAttendance.id;
+        const finalScheduleId = effectiveScheduleId || targetAttendance.scheduleId;
+        if (!finalScheduleId) throw new Error('Jurnal KBM tidak memiliki jadwal.');
+
+        // 2. Check if journal already exists for this attendance or (scheduleId, date)
+        let existing = null;
+        if (effectiveAttendanceId) {
+          existing = tx.query.journals.findFirst({
+            where: eq(schema.journals.attendanceId, effectiveAttendanceId)
+          }).sync();
+        }
+        if (!existing && finalScheduleId && effectiveDate) {
+          existing = tx.query.journals.findFirst({
+            where: and(
+              eq(schema.journals.scheduleId, finalScheduleId),
+              eq(schema.journals.date, effectiveDate)
+            )
+          }).sync();
+        }
+
+        const journalDbValues = {
+          attendanceId: effectiveAttendanceId,
+          scheduleId: finalScheduleId,
           date: effectiveDate,
-          clockInTime: `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`,
-          lateMinutes: 0,
-          lateCategory: 'TEPAT_WAKTU',
-          latePenalty: 0,
-          status: 'SELESAI',
-        }).returning();
-        targetAttendance = createdAtt[0];
-      } else {
-        // Update attendance status to SELESAI
-        await db.update(schema.attendances)
-          .set({ status: 'SELESAI' })
-          .where(eq(schema.attendances.id, targetAttendance.id));
-      }
+          teacherId: effectiveTeacherId,
+          topic: topic || 'Materi KBM',
+          learningObjectives: learningObjectives || null,
+          classNotes: classNotes || null,
+          totalStudents: totStudents,
+          presentCount: presCount,
+          sickCount: sCount,
+          permittedCount: permCount,
+          absentCount: absCount,
+          assignmentGiven: assignmentGiven || null,
+          filledAt: parsedFilledAt,
+        };
 
-      const effectiveAttendanceId = targetAttendance.id;
-      const finalScheduleId = effectiveScheduleId || targetAttendance.scheduleId;
-
-      // 2. Check if journal already exists for this attendance or (scheduleId, date)
-      let existing = null;
-      if (effectiveAttendanceId) {
-        existing = await db.query.journals.findFirst({
-          where: eq(schema.journals.attendanceId, effectiveAttendanceId)
-        });
-      }
-      if (!existing && finalScheduleId && effectiveDate) {
-        existing = await db.query.journals.findFirst({
-          where: and(
-            eq(schema.journals.scheduleId, finalScheduleId),
-            eq(schema.journals.date, effectiveDate)
-          )
-        });
-      }
-
-      const journalDbValues = {
-        attendanceId: effectiveAttendanceId,
-        scheduleId: finalScheduleId || 'SCH-01',
-        date: effectiveDate,
-        teacherId: effectiveTeacherId || targetAttendance.actualTeacherId || targetAttendance.teacherId || 'T-08',
-        topic: topic || 'Materi KBM',
-        learningObjectives: learningObjectives || null,
-        classNotes: classNotes || null,
-        totalStudents: totStudents,
-        presentCount: presCount,
-        sickCount: sCount,
-        permittedCount: permCount,
-        absentCount: absCount,
-        assignmentGiven: assignmentGiven || null,
-        filledAt: parsedFilledAt,
-      };
-
-      let resultRecord;
-      if (existing) {
-        const updated = await db.update(schema.journals)
-          .set(journalDbValues)
-          .where(eq(schema.journals.id, existing.id))
-          .returning();
-        resultRecord = updated[0];
-      } else {
-        const inserted = await db.insert(schema.journals).values({
-          id: journalId,
-          ...journalDbValues
-        }).returning();
-        resultRecord = inserted[0];
-      }
-
-      // Save detailed student attendances if provided
-      if (studentAttendancesList && Array.isArray(studentAttendancesList)) {
-        await db.delete(schema.studentAttendances).where(eq(schema.studentAttendances.journalId, resultRecord.id));
-        if (studentAttendancesList.length > 0) {
-          const toInsert = studentAttendancesList.map(sa => ({
-            id: `SA-${Date.now()}-${Math.floor(Math.random()*1000)}`,
-            studentId: sa.studentId,
-            journalId: resultRecord.id,
-            status: sa.status,
-            notes: sa.notes || null,
-          }));
-          await db.insert(schema.studentAttendances).values(toInsert);
+        let resultRecord;
+        if (existing) {
+          const updated = tx.update(schema.journals)
+            .set(journalDbValues)
+            .where(eq(schema.journals.id, existing.id))
+            .returning().get();
+          resultRecord = updated;
+        } else {
+          const inserted = tx.insert(schema.journals).values({
+            id: journalId,
+            ...journalDbValues
+          }).returning().get();
+          resultRecord = inserted;
         }
-      }
 
-      // Format response for frontend
-      const formattedResponse = {
-        id: resultRecord.id,
-        attendanceId: resultRecord.attendanceId,
-        scheduleId: resultRecord.scheduleId,
-        date: resultRecord.date,
-        teacherId: resultRecord.teacherId,
-        topic: resultRecord.topic,
-        learningObjectives: resultRecord.learningObjectives,
-        classNotes: resultRecord.classNotes,
-        assignmentGiven: resultRecord.assignmentGiven,
-        filledAt: resultRecord.filledAt ? new Date(resultRecord.filledAt).toISOString() : new Date().toISOString(),
-        studentAttendance: {
-          totalStudents: resultRecord.totalStudents,
-          presentCount: resultRecord.presentCount,
-          sickCount: resultRecord.sickCount,
-          permittedCount: resultRecord.permittedCount,
-          absentCount: resultRecord.absentCount,
+        // Save detailed student attendances if provided
+        if (Array.isArray(studentAttendancesList) && studentAttendancesList.length > 0) {
+          tx.delete(schema.studentAttendances).where(eq(schema.studentAttendances.journalId, resultRecord.id)).run();
+          if (studentAttendancesList.length > 0) {
+            const toInsert = studentAttendancesList.map(sa => ({
+              id: randomUUID(),
+              studentId: sa.studentId,
+              journalId: resultRecord.id,
+              status: sa.status,
+            }));
+            tx.insert(schema.studentAttendances).values(toInsert).run();
+          }
         }
-      };
 
-      res.json(formattedResponse);
-    } catch (error) {
+        // Format response for frontend
+        const formattedResponse = {
+          id: resultRecord.id,
+          attendanceId: resultRecord.attendanceId,
+          scheduleId: resultRecord.scheduleId,
+          date: resultRecord.date,
+          teacherId: resultRecord.teacherId,
+          topic: resultRecord.topic,
+          learningObjectives: resultRecord.learningObjectives,
+          classNotes: resultRecord.classNotes,
+          assignmentGiven: resultRecord.assignmentGiven,
+          filledAt: resultRecord.filledAt ? new Date(resultRecord.filledAt).toISOString() : new Date().toISOString(),
+          studentAttendance: {
+            totalStudents: resultRecord.totalStudents,
+            presentCount: resultRecord.presentCount,
+            sickCount: resultRecord.sickCount,
+            permittedCount: resultRecord.permittedCount,
+            absentCount: resultRecord.absentCount,
+          }
+        };
+
+        return { row: formattedResponse };
+      }, { behavior: 'immediate' });
+      if ('error' in result) return res.status(result.code || 400).json({ error: result.error });
+      res.json(result.row);
+    } catch (error: any) {
       console.error('Failed to create/update journal:', error);
-      res.status(500).json({ error: 'Failed to create journal', details: String(error) });
+      res.status(error?.code?.startsWith('SQLITE_BUSY') ? 503 : 500).json({ error: 'Jurnal gagal disimpan. Silakan coba lagi.' });
     }
   });
 
@@ -2330,7 +2205,8 @@ async function startServer() {
   });
 
   // Seed Initial Data if empty or missing usernames
-  app.post('/api/seed', async (req, res) => {
+  app.post('/api/seed', requireStaff, requireAdmin, async (req, res) => {
+    if (process.env.NODE_ENV === 'production') return res.status(403).json({ error: 'Seed demo dinonaktifkan pada produksi.' });
     try {
       const existingTeachers = await db.query.teachers.findMany();
       const hasDapur = existingTeachers.some(t => t.username === 'dapur');
@@ -2367,12 +2243,12 @@ async function startServer() {
         
         await db.delete(schema.teachers);
 
-        await db.insert(schema.teachers).values(INITIAL_TEACHERS);
+        await db.insert(schema.teachers).values(INITIAL_TEACHERS.map(teacher => ({ ...teacher, password: null })));
         
         // Create Better Auth users for all teachers
         for (const teacher of INITIAL_TEACHERS) {
           if (teacher.username) {
-             const mockPassword = teacher.password && teacher.password.length >= 8 ? teacher.password : (teacher.password + '12345').substring(0, 8);
+             const mockPassword = randomUUID();
              try {
                 const appUrl = process.env.BETTER_AUTH_URL || 'http://localhost:3000';
                 const urlObj = new URL(appUrl);
@@ -2490,66 +2366,66 @@ async function startServer() {
         await db.insert(schema.students).values(dummyStudents);
 
         const dummyParents = [
-          { id: 'P-001', userId: '', name: 'Bapak Abdullah', email: 'ortu001@bqa.local', password: 'password123', phone: '081234567001' },
-          { id: 'P-002', userId: '', name: 'Bapak Muhammad', email: 'ortu002@bqa.local', password: 'password123', phone: '081234567002' },
-          { id: 'P-003', userId: '', name: 'Bapak Rayhan', email: 'ortu003@bqa.local', password: 'password123', phone: '081234567003' },
-          { id: 'P-004', userId: '', name: 'Bapak Hamzah', email: 'ortu004@bqa.local', password: 'password123', phone: '081234567004' },
-          { id: 'P-005', userId: '', name: 'Bapak Salman', email: 'ortu005@bqa.local', password: 'password123', phone: '081234567005' },
-          { id: 'P-006', userId: '', name: 'Ibu Kholilah', email: 'ortu006@bqa.local', password: 'password123', phone: '081234567006' },
-          { id: 'P-007', userId: '', name: 'Ibu Fayez', email: 'ortu007@bqa.local', password: 'password123', phone: '081234567007' },
-          { id: 'P-008', userId: '', name: 'Ibu Zulfa', email: 'ortu008@bqa.local', password: 'password123', phone: '081234567008' },
-          { id: 'P-009', userId: '', name: 'Ibu Alika', email: 'ortu009@bqa.local', password: 'password123', phone: '081234567009' },
-          { id: 'P-010', userId: '', name: 'Ibu Aisyah', email: 'ortu010@bqa.local', password: 'password123', phone: '081234567010' },
-          { id: 'P-011', userId: '', name: 'Bapak Zaid', email: 'ortu011@bqa.local', password: 'password123', phone: '081234567011' },
-          { id: 'P-012', userId: '', name: 'Bapak Bilal', email: 'ortu012@bqa.local', password: 'password123', phone: '081234567012' },
-          { id: 'P-013', userId: '', name: 'Bapak Mus\'ab', email: 'ortu013@bqa.local', password: 'password123', phone: '081234567013' },
-          { id: 'P-014', userId: '', name: 'Bapak Ammar', email: 'ortu014@bqa.local', password: 'password123', phone: '081234567014' },
-          { id: 'P-015', userId: '', name: 'Bapak Usamah', email: 'ortu015@bqa.local', password: 'password123', phone: '081234567015' },
-          { id: 'P-016', userId: '', name: 'Ibu Nabila', email: 'ortu016@bqa.local', password: 'password123', phone: '081234567016' },
-          { id: 'P-017', userId: '', name: 'Ibu Khadijah', email: 'ortu017@bqa.local', password: 'password123', phone: '081234567017' },
-          { id: 'P-018', userId: '', name: 'Ibu Fatima', email: 'ortu018@bqa.local', password: 'password123', phone: '081234567018' },
-          { id: 'P-019', userId: '', name: 'Ibu Sumayyah', email: 'ortu019@bqa.local', password: 'password123', phone: '081234567019' },
-          { id: 'P-020', userId: '', name: 'Ibu Asma', email: 'ortu020@bqa.local', password: 'password123', phone: '081234567020' },
-          { id: 'P-021', userId: '', name: 'Bapak Azmi', email: 'ortu021@bqa.local', password: 'password123', phone: '081234567021' },
-          { id: 'P-022', userId: '', name: 'Bapak Uwais', email: 'ortu022@bqa.local', password: 'password123', phone: '081234567022' },
-          { id: 'P-023', userId: '', name: 'Bapak Hasan', email: 'ortu023@bqa.local', password: 'password123', phone: '081234567023' },
-          { id: 'P-024', userId: '', name: 'Bapak Husain', email: 'ortu024@bqa.local', password: 'password123', phone: '081234567024' },
-          { id: 'P-025', userId: '', name: 'Bapak Ahmad', email: 'ortu025@bqa.local', password: 'password123', phone: '081234567025' },
-          { id: 'P-026', userId: '', name: 'Ibu Sofi', email: 'ortu026@bqa.local', password: 'password123', phone: '081234567026' },
-          { id: 'P-027', userId: '', name: 'Ibu Zulfa', email: 'ortu027@bqa.local', password: 'password123', phone: '081234567027' },
-          { id: 'P-028', userId: '', name: 'Ibu Hajar', email: 'ortu028@bqa.local', password: 'password123', phone: '081234567028' },
-          { id: 'P-029', userId: '', name: 'Ibu Maryam', email: 'ortu029@bqa.local', password: 'password123', phone: '081234567029' },
-          { id: 'P-030', userId: '', name: 'Ibu Ruqayyah', email: 'ortu030@bqa.local', password: 'password123', phone: '081234567030' },
-          { id: 'P-031', userId: '', name: 'Bapak Muadz', email: 'ortu031@bqa.local', password: 'password123', phone: '081234567031' },
-          { id: 'P-032', userId: '', name: 'Bapak Abdullah', email: 'ortu032@bqa.local', password: 'password123', phone: '081234567032' },
-          { id: 'P-033', userId: '', name: 'Bapak Sa\'ad', email: 'ortu033@bqa.local', password: 'password123', phone: '081234567033' },
-          { id: 'P-034', userId: '', name: 'Bapak Abu', email: 'ortu034@bqa.local', password: 'password123', phone: '081234567034' },
-          { id: 'P-035', userId: '', name: 'Bapak Talhah', email: 'ortu035@bqa.local', password: 'password123', phone: '081234567035' },
-          { id: 'P-036', userId: '', name: 'Ibu Ummu', email: 'ortu036@bqa.local', password: 'password123', phone: '081234567036' },
-          { id: 'P-037', userId: '', name: 'Ibu Safiyyah', email: 'ortu037@bqa.local', password: 'password123', phone: '081234567037' },
-          { id: 'P-038', userId: '', name: 'Ibu Juwairiyah', email: 'ortu038@bqa.local', password: 'password123', phone: '081234567038' },
-          { id: 'P-039', userId: '', name: 'Ibu Zainab', email: 'ortu039@bqa.local', password: 'password123', phone: '081234567039' },
-          { id: 'P-040', userId: '', name: 'Ibu Hafsah', email: 'ortu040@bqa.local', password: 'password123', phone: '081234567040' },
-          { id: 'P-041', userId: '', name: 'Bapak Umar', email: 'ortu041@bqa.local', password: 'password123', phone: '081234567041' },
-          { id: 'P-042', userId: '', name: 'Bapak Khalid', email: 'ortu042@bqa.local', password: 'password123', phone: '081234567042' },
-          { id: 'P-043', userId: '', name: 'Bapak Zubair', email: 'ortu043@bqa.local', password: 'password123', phone: '081234567043' },
-          { id: 'P-044', userId: '', name: 'Bapak Abdurrahman', email: 'ortu044@bqa.local', password: 'password123', phone: '081234567044' },
-          { id: 'P-045', userId: '', name: 'Bapak Said', email: 'ortu045@bqa.local', password: 'password123', phone: '081234567045' },
-          { id: 'P-046', userId: '', name: 'Ibu Ummu', email: 'ortu046@bqa.local', password: 'password123', phone: '081234567046' },
-          { id: 'P-047', userId: '', name: 'Ibu Maimunah', email: 'ortu047@bqa.local', password: 'password123', phone: '081234567047' },
-          { id: 'P-048', userId: '', name: 'Ibu Saudah', email: 'ortu048@bqa.local', password: 'password123', phone: '081234567048' },
-          { id: 'P-049', userId: '', name: 'Ibu Ummu', email: 'ortu049@bqa.local', password: 'password123', phone: '081234567049' },
-          { id: 'P-050', userId: '', name: 'Ibu Atikah', email: 'ortu050@bqa.local', password: 'password123', phone: '081234567050' },
-          { id: 'P-051', userId: '', name: 'Bapak Muhammad', email: 'ortu051@bqa.local', password: 'password123', phone: '081234567051' },
-          { id: 'P-052', userId: '', name: 'Bapak Luqman', email: 'ortu052@bqa.local', password: 'password123', phone: '081234567052' },
-          { id: 'P-053', userId: '', name: 'Bapak Yahya', email: 'ortu053@bqa.local', password: 'password123', phone: '081234567053' },
-          { id: 'P-054', userId: '', name: 'Bapak Tariq', email: 'ortu054@bqa.local', password: 'password123', phone: '081234567054' },
-          { id: 'P-055', userId: '', name: 'Bapak Salahuddin', email: 'ortu055@bqa.local', password: 'password123', phone: '081234567055' },
-          { id: 'P-056', userId: '', name: 'Ibu Qonita', email: 'ortu056@bqa.local', password: 'password123', phone: '081234567056' },
-          { id: 'P-057', userId: '', name: 'Ibu Khansa', email: 'ortu057@bqa.local', password: 'password123', phone: '081234567057' },
-          { id: 'P-058', userId: '', name: 'Ibu Nusaybah', email: 'ortu058@bqa.local', password: 'password123', phone: '081234567058' },
-          { id: 'P-059', userId: '', name: 'Ibu Asma', email: 'ortu059@bqa.local', password: 'password123', phone: '081234567059' },
-          { id: 'P-060', userId: '', name: 'Ibu Shifa', email: 'ortu060@bqa.local', password: 'password123', phone: '081234567060' }
+          { id: 'P-001', userId: '', name: 'Bapak Abdullah', email: 'ortu001@bqa.local', password: randomUUID(), phone: '081234567001' },
+          { id: 'P-002', userId: '', name: 'Bapak Muhammad', email: 'ortu002@bqa.local', password: randomUUID(), phone: '081234567002' },
+          { id: 'P-003', userId: '', name: 'Bapak Rayhan', email: 'ortu003@bqa.local', password: randomUUID(), phone: '081234567003' },
+          { id: 'P-004', userId: '', name: 'Bapak Hamzah', email: 'ortu004@bqa.local', password: randomUUID(), phone: '081234567004' },
+          { id: 'P-005', userId: '', name: 'Bapak Salman', email: 'ortu005@bqa.local', password: randomUUID(), phone: '081234567005' },
+          { id: 'P-006', userId: '', name: 'Ibu Kholilah', email: 'ortu006@bqa.local', password: randomUUID(), phone: '081234567006' },
+          { id: 'P-007', userId: '', name: 'Ibu Fayez', email: 'ortu007@bqa.local', password: randomUUID(), phone: '081234567007' },
+          { id: 'P-008', userId: '', name: 'Ibu Zulfa', email: 'ortu008@bqa.local', password: randomUUID(), phone: '081234567008' },
+          { id: 'P-009', userId: '', name: 'Ibu Alika', email: 'ortu009@bqa.local', password: randomUUID(), phone: '081234567009' },
+          { id: 'P-010', userId: '', name: 'Ibu Aisyah', email: 'ortu010@bqa.local', password: randomUUID(), phone: '081234567010' },
+          { id: 'P-011', userId: '', name: 'Bapak Zaid', email: 'ortu011@bqa.local', password: randomUUID(), phone: '081234567011' },
+          { id: 'P-012', userId: '', name: 'Bapak Bilal', email: 'ortu012@bqa.local', password: randomUUID(), phone: '081234567012' },
+          { id: 'P-013', userId: '', name: 'Bapak Mus\'ab', email: 'ortu013@bqa.local', password: randomUUID(), phone: '081234567013' },
+          { id: 'P-014', userId: '', name: 'Bapak Ammar', email: 'ortu014@bqa.local', password: randomUUID(), phone: '081234567014' },
+          { id: 'P-015', userId: '', name: 'Bapak Usamah', email: 'ortu015@bqa.local', password: randomUUID(), phone: '081234567015' },
+          { id: 'P-016', userId: '', name: 'Ibu Nabila', email: 'ortu016@bqa.local', password: randomUUID(), phone: '081234567016' },
+          { id: 'P-017', userId: '', name: 'Ibu Khadijah', email: 'ortu017@bqa.local', password: randomUUID(), phone: '081234567017' },
+          { id: 'P-018', userId: '', name: 'Ibu Fatima', email: 'ortu018@bqa.local', password: randomUUID(), phone: '081234567018' },
+          { id: 'P-019', userId: '', name: 'Ibu Sumayyah', email: 'ortu019@bqa.local', password: randomUUID(), phone: '081234567019' },
+          { id: 'P-020', userId: '', name: 'Ibu Asma', email: 'ortu020@bqa.local', password: randomUUID(), phone: '081234567020' },
+          { id: 'P-021', userId: '', name: 'Bapak Azmi', email: 'ortu021@bqa.local', password: randomUUID(), phone: '081234567021' },
+          { id: 'P-022', userId: '', name: 'Bapak Uwais', email: 'ortu022@bqa.local', password: randomUUID(), phone: '081234567022' },
+          { id: 'P-023', userId: '', name: 'Bapak Hasan', email: 'ortu023@bqa.local', password: randomUUID(), phone: '081234567023' },
+          { id: 'P-024', userId: '', name: 'Bapak Husain', email: 'ortu024@bqa.local', password: randomUUID(), phone: '081234567024' },
+          { id: 'P-025', userId: '', name: 'Bapak Ahmad', email: 'ortu025@bqa.local', password: randomUUID(), phone: '081234567025' },
+          { id: 'P-026', userId: '', name: 'Ibu Sofi', email: 'ortu026@bqa.local', password: randomUUID(), phone: '081234567026' },
+          { id: 'P-027', userId: '', name: 'Ibu Zulfa', email: 'ortu027@bqa.local', password: randomUUID(), phone: '081234567027' },
+          { id: 'P-028', userId: '', name: 'Ibu Hajar', email: 'ortu028@bqa.local', password: randomUUID(), phone: '081234567028' },
+          { id: 'P-029', userId: '', name: 'Ibu Maryam', email: 'ortu029@bqa.local', password: randomUUID(), phone: '081234567029' },
+          { id: 'P-030', userId: '', name: 'Ibu Ruqayyah', email: 'ortu030@bqa.local', password: randomUUID(), phone: '081234567030' },
+          { id: 'P-031', userId: '', name: 'Bapak Muadz', email: 'ortu031@bqa.local', password: randomUUID(), phone: '081234567031' },
+          { id: 'P-032', userId: '', name: 'Bapak Abdullah', email: 'ortu032@bqa.local', password: randomUUID(), phone: '081234567032' },
+          { id: 'P-033', userId: '', name: 'Bapak Sa\'ad', email: 'ortu033@bqa.local', password: randomUUID(), phone: '081234567033' },
+          { id: 'P-034', userId: '', name: 'Bapak Abu', email: 'ortu034@bqa.local', password: randomUUID(), phone: '081234567034' },
+          { id: 'P-035', userId: '', name: 'Bapak Talhah', email: 'ortu035@bqa.local', password: randomUUID(), phone: '081234567035' },
+          { id: 'P-036', userId: '', name: 'Ibu Ummu', email: 'ortu036@bqa.local', password: randomUUID(), phone: '081234567036' },
+          { id: 'P-037', userId: '', name: 'Ibu Safiyyah', email: 'ortu037@bqa.local', password: randomUUID(), phone: '081234567037' },
+          { id: 'P-038', userId: '', name: 'Ibu Juwairiyah', email: 'ortu038@bqa.local', password: randomUUID(), phone: '081234567038' },
+          { id: 'P-039', userId: '', name: 'Ibu Zainab', email: 'ortu039@bqa.local', password: randomUUID(), phone: '081234567039' },
+          { id: 'P-040', userId: '', name: 'Ibu Hafsah', email: 'ortu040@bqa.local', password: randomUUID(), phone: '081234567040' },
+          { id: 'P-041', userId: '', name: 'Bapak Umar', email: 'ortu041@bqa.local', password: randomUUID(), phone: '081234567041' },
+          { id: 'P-042', userId: '', name: 'Bapak Khalid', email: 'ortu042@bqa.local', password: randomUUID(), phone: '081234567042' },
+          { id: 'P-043', userId: '', name: 'Bapak Zubair', email: 'ortu043@bqa.local', password: randomUUID(), phone: '081234567043' },
+          { id: 'P-044', userId: '', name: 'Bapak Abdurrahman', email: 'ortu044@bqa.local', password: randomUUID(), phone: '081234567044' },
+          { id: 'P-045', userId: '', name: 'Bapak Said', email: 'ortu045@bqa.local', password: randomUUID(), phone: '081234567045' },
+          { id: 'P-046', userId: '', name: 'Ibu Ummu', email: 'ortu046@bqa.local', password: randomUUID(), phone: '081234567046' },
+          { id: 'P-047', userId: '', name: 'Ibu Maimunah', email: 'ortu047@bqa.local', password: randomUUID(), phone: '081234567047' },
+          { id: 'P-048', userId: '', name: 'Ibu Saudah', email: 'ortu048@bqa.local', password: randomUUID(), phone: '081234567048' },
+          { id: 'P-049', userId: '', name: 'Ibu Ummu', email: 'ortu049@bqa.local', password: randomUUID(), phone: '081234567049' },
+          { id: 'P-050', userId: '', name: 'Ibu Atikah', email: 'ortu050@bqa.local', password: randomUUID(), phone: '081234567050' },
+          { id: 'P-051', userId: '', name: 'Bapak Muhammad', email: 'ortu051@bqa.local', password: randomUUID(), phone: '081234567051' },
+          { id: 'P-052', userId: '', name: 'Bapak Luqman', email: 'ortu052@bqa.local', password: randomUUID(), phone: '081234567052' },
+          { id: 'P-053', userId: '', name: 'Bapak Yahya', email: 'ortu053@bqa.local', password: randomUUID(), phone: '081234567053' },
+          { id: 'P-054', userId: '', name: 'Bapak Tariq', email: 'ortu054@bqa.local', password: randomUUID(), phone: '081234567054' },
+          { id: 'P-055', userId: '', name: 'Bapak Salahuddin', email: 'ortu055@bqa.local', password: randomUUID(), phone: '081234567055' },
+          { id: 'P-056', userId: '', name: 'Ibu Qonita', email: 'ortu056@bqa.local', password: randomUUID(), phone: '081234567056' },
+          { id: 'P-057', userId: '', name: 'Ibu Khansa', email: 'ortu057@bqa.local', password: randomUUID(), phone: '081234567057' },
+          { id: 'P-058', userId: '', name: 'Ibu Nusaybah', email: 'ortu058@bqa.local', password: randomUUID(), phone: '081234567058' },
+          { id: 'P-059', userId: '', name: 'Ibu Asma', email: 'ortu059@bqa.local', password: randomUUID(), phone: '081234567059' },
+          { id: 'P-060', userId: '', name: 'Ibu Shifa', email: 'ortu060@bqa.local', password: randomUUID(), phone: '081234567060' }
         ];
 
         for (const p of dummyParents) {
@@ -2714,7 +2590,7 @@ async function startServer() {
           await auth.api.signUpEmail({
             body: {
                 email: 'walidemo@bqa.local',
-                password: 'password123',
+                password: randomUUID(),
                 name: 'Bapak Fulan (Demo Wali Santri)',
             },
             headers: new Headers()
@@ -2884,7 +2760,7 @@ async function startServer() {
       await db.delete(schema.schedules);
       await db.delete(schema.teachers);
       
-      await db.insert(schema.teachers).values(INITIAL_TEACHERS);
+      await db.insert(schema.teachers).values(INITIAL_TEACHERS.map(teacher => ({ ...teacher, password: null })));
       await db.insert(schema.schedules).values(INITIAL_SCHEDULES);
       await db.insert(schema.attendances).values(INITIAL_ATTENDANCES.map(a => {
         const { journal, ...rest } = a;
@@ -3181,10 +3057,13 @@ async function startServer() {
   // Helper to obtain admin token from Tahfidz API if needed
   async function getTahfidzToken(): Promise<string | null> {
     try {
+      const { TAHFIDZ_API_USERNAME, TAHFIDZ_API_PASSWORD } = process.env;
+      if (!TAHFIDZ_API_USERNAME || !TAHFIDZ_API_PASSWORD) return null;
       const res = await fetch(`${TAHFIDZ_API_URL}/auth/login`, {
+        signal: AbortSignal.timeout(2500),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usernameOrEmail: 'admin', password: 'password123' })
+        body: JSON.stringify({ usernameOrEmail: TAHFIDZ_API_USERNAME, password: TAHFIDZ_API_PASSWORD })
       });
       if (res.ok) {
         const data = await res.json();
@@ -3656,8 +3535,10 @@ async function startServer() {
             addressNotes: "Jl. Marunda I, Kaliabang, Rorotan / Tarumajaya",
             updatedAt: new Date(),
             updatedBy: "Administrator"
-          }).returning();
-          settings = created[0];
+          }).onConflictDoNothing().returning();
+          settings = created[0] ?? await db.query.geofenceSettings.findFirst({
+            where: eq(schema.geofenceSettings.id, 'default_geofence'),
+          });
         }
       }
 
@@ -3671,7 +3552,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/settings/geofence', async (req, res) => {
+  app.post('/api/settings/geofence', requireStaff, requireAdmin, async (req, res) => {
     try {
       const {
         id = 'default_geofence',
@@ -3680,7 +3561,7 @@ async function startServer() {
         longitude,
         radiusMeters = 150,
         strictMode = true,
-        enableMockBypass = true,
+        enableMockBypass = false,
         addressNotes = '',
         updatedBy = 'Administrator'
       } = req.body;
@@ -3689,7 +3570,7 @@ async function startServer() {
       const numLng = typeof longitude === 'string' ? parseFloat(longitude) : Number(longitude);
       const numRadius = typeof radiusMeters === 'string' ? parseInt(radiusMeters, 10) : Number(radiusMeters);
 
-      if (isNaN(numLat) || isNaN(numLng) || isNaN(numRadius)) {
+      if (!Number.isFinite(numLat) || !Number.isFinite(numLng) || !Number.isFinite(numRadius) || Math.abs(numLat) > 90 || Math.abs(numLng) > 180 || numRadius <= 0) {
         return res.status(400).json({ error: 'Koordinat atau radius tidak valid' });
       }
 
@@ -4232,9 +4113,10 @@ async function startServer() {
   });
 
   // Clock In for Exam Proctor (GPS + 5 Min Punctuality Tolerance)
-  app.post('/api/exam-attendances/clock-in', async (req, res) => {
+  app.post('/api/exam-attendances/clock-in', requireStaff, async (req: any, res) => {
     try {
-      const { sessionId, proctorId, teacherId, clockInTime, location, photoUrl } = req.body;
+      const { sessionId, proctorId, clockInTime, location, photoUrl } = req.body;
+      const teacherId = req.staff.id;
       if (!sessionId || !teacherId) {
         return res.status(400).json({ error: 'Missing sessionId or teacherId' });
       }
@@ -5422,8 +5304,9 @@ async function startServer() {
   }
 
     const keuanganEmail = 'keuangan@bqa.local';
+    const financeBootstrapPassword = process.env.HRIS_FINANCE_BOOTSTRAP_PASSWORD;
     const keuanganExists = await db.select().from(schema.user).where(eq(schema.user.email, keuanganEmail));
-    if (keuanganExists.length === 0) {
+    if (keuanganExists.length === 0 && financeBootstrapPassword && financeBootstrapPassword.length >= 12) {
       console.log('Creating admin keuangan user...');
       const authReq = new Request('http://localhost:3000/api/auth/sign-up/email', {
         method: 'POST',
@@ -5431,7 +5314,7 @@ async function startServer() {
         body: JSON.stringify({
           name: 'Admin Keuangan',
           email: keuanganEmail,
-          password: 'PasswordKuat!2026'
+          password: financeBootstrapPassword
         })
       });
       await auth.handler(authReq);
@@ -5479,7 +5362,7 @@ async function startServer() {
     const existingStaffExpenses = await db.query.staffExpenses.findMany();
     const needsReseed = existingTeachers.length === 0;
 
-    if (needsReseed) {
+    if (needsReseed && process.env.NODE_ENV !== 'production') {
       console.log('Database is empty. Seeding database with initial data...');
       await db.delete(schema.learningNeedRequests);
       await db.delete(schema.auditLogs);
@@ -5498,12 +5381,12 @@ async function startServer() {
 
       await db.delete(schema.teachers);
 
-      await db.insert(schema.teachers).values(INITIAL_TEACHERS);
+      await db.insert(schema.teachers).values(INITIAL_TEACHERS.map(teacher => ({ ...teacher, password: null })));
 
       // Create Better Auth users for all teachers
       for (const teacher of INITIAL_TEACHERS) {
         if (teacher.username) {
-           const mockPassword = teacher.password && teacher.password.length >= 8 ? teacher.password : (teacher.password + '12345').substring(0, 8);
+           const mockPassword = randomUUID();
            try {
               await auth.api.signUpEmail({
                  body: {
@@ -5577,6 +5460,7 @@ async function startServer() {
       // Create admin user 'ujai757@gmail.com' dynamically if they don't exist
       try {
         const adminEmail = 'ujai757@gmail.com';
+        const adminBootstrapPassword = process.env.HRIS_ADMIN_BOOTSTRAP_PASSWORD;
         const adminTeacherId = 'T-ADMIN-SUPER';
 
         // 1. Ensure the teacher record exists in Master Data REGARDLESS of auth status
@@ -5599,7 +5483,7 @@ async function startServer() {
             avatarColor: 'bg-emerald-800',
             isActive: true,
             username: adminEmail,
-            password: 'PasswordKuat!2026',
+            password: null,
           });
           console.log('Inserted Super Admin teacher profile');
         }
@@ -5609,7 +5493,7 @@ async function startServer() {
           where: eq(schema.user.email, adminEmail)
         });
         
-        if (!existingAdminAuth) {
+        if (!existingAdminAuth && adminBootstrapPassword && adminBootstrapPassword.length >= 12) {
 
           // 2. Create the better-auth user
           const appUrl = process.env.BETTER_AUTH_URL || 'http://localhost:3000';
@@ -5617,7 +5501,7 @@ async function startServer() {
           await auth.api.signUpEmail({
              body: {
                  email: adminEmail,
-                 password: 'PasswordKuat!2026',
+                 password: adminBootstrapPassword,
                  name: 'Super Admin Ujai',
                  teacherId: adminTeacherId
              },
@@ -5652,14 +5536,6 @@ async function startServer() {
         }
         console.log('Auto-populated initial staff expenses into database.');
       }
-      // Ensure all registered users have email_verified = 1 so Better Auth can link Google OAuth without errors
-      try {
-        sqliteDb.prepare('UPDATE user SET email_verified = 1 WHERE email_verified = 0').run();
-        console.log('Ensured all user accounts have email_verified = 1 for seamless OAuth linking.');
-      } catch (err) {
-        console.error('Failed to update email_verified:', err);
-      }
-
       // Automatically synchronize ALL teachers to Better-Auth accounts & ensure hashed credentials exist
       try {
         console.log('[AutoSync] Synchronizing all teachers in database with Better-Auth...');

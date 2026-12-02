@@ -79,7 +79,7 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
         '10000',
         'GURU',
         '081234567890',
-        'guru1234'
+        ''
       ],
       [
         'PBQ-2026-031',
@@ -92,7 +92,7 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
         '10000',
         'GURU',
         '082198765432',
-        'guru1234'
+        ''
       ],
       [
         'PBQ-2026-032',
@@ -105,7 +105,7 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
         '15000',
         'GURU',
         '085612345678',
-        'guru1234'
+        ''
       ]
     ];
 
@@ -267,14 +267,7 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
             rawUsername = rawNip.toLowerCase();
           }
 
-          // Otomatis password jika kosong atau kurang dari 6 karakter
-          if (!rawPassword || rawPassword.length < 6) {
-            if (rawRole === 'ADMIN') rawPassword = 'admin123';
-            else if (rawRole === 'KEUANGAN') rawPassword = 'keuangan123';
-            else if (rawRole === 'STAFF') rawPassword = 'staff123';
-            else if (rawRole.startsWith('KEPALA')) rawPassword = 'kepsek123';
-            else rawPassword = 'guru1234';
-          }
+          if (rawPassword.length < 8) rawPassword = '';
 
           parsedData.push({
             rowNum,
@@ -526,7 +519,7 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
                           {row.username || row.nip.toLowerCase()}
                         </td>
                         <td className="py-2 px-3 font-mono text-slate-600 text-[11px]">
-                          {row.password}
+                          {row.password ? 'Disetel' : '—'}
                         </td>
                         <td className="py-2 px-3">
                           <span className="font-semibold text-slate-800">{row.unit}</span> - <span className="text-slate-500">{row.role}</span>

@@ -6,3 +6,8 @@ dist
 Dockerfile
 README.md
 drizzle
+*.db
+*.db-*
+*.db.auth-secret-v2*
+*.sqlite
+*.sqlite-*

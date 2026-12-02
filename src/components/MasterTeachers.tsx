@@ -108,7 +108,7 @@ export const MasterTeachers: React.FC = () => {
       avatarColor: teacher.avatarColor || 'bg-emerald-700',
       isActive: teacher.isActive,
       username: teacher.username || '',
-      password: teacher.password || 'guru1234', // Tampilkan password tersimpan dari CSV / database
+      password: '',
     });
     setBaseSalaryInput(formatCurrencyInput(teacher.baseSalary));
     setHourlyRateInput(formatCurrencyInput(teacher.hourlyRate));
@@ -134,7 +134,7 @@ export const MasterTeachers: React.FC = () => {
       avatarColor: 'bg-teal-700',
       isActive: true,
       username: '',
-      password: 'guru1234', // Default password staf baru
+      password: '',
     });
     setBaseSalaryInput('800.000');
     setHourlyRateInput('40.000');
@@ -151,12 +151,8 @@ export const MasterTeachers: React.FC = () => {
     }
 
     const trimmedPassword = (formData.password || '').trim();
-    if (!trimmedPassword) {
-      toast.error('Password akun wajib diisi');
-      return;
-    }
-    if (trimmedPassword.length < 6) {
-      toast.error('Password akun minimal 6 karakter');
+    if (trimmedPassword && trimmedPassword.length < 8) {
+      toast.error('Password akun minimal 8 karakter');
       return;
     }
 
@@ -324,9 +320,6 @@ export const MasterTeachers: React.FC = () => {
                                   {t.username}
                                 </span>
                               )}
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono bg-slate-100 dark:bg-slate-800/80 px-1 py-0.2 rounded" title="Password Akun Login">
-                                🔑 {t.password || 'guru1234'}
-                              </span>
                             </div>
                           </div>
                         </div>
@@ -485,24 +478,15 @@ export const MasterTeachers: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <label className="text-slate-600 dark:text-emerald-400/70 font-medium block">
-                      Password Akun <span className="text-rose-500 font-bold">*</span>
+                      Kata Sandi Baru
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setFormData({ ...formData, password: 'guru1234' })}
-                      className="text-[10px] text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer font-medium"
-                      title="Setel ke password standar guru1234"
-                    >
-                      Reset Default
-                    </button>
                   </div>
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
                       value={formData.password || ''}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      placeholder="Minimal 6 karakter"
-                      required
+                      placeholder="Minimal 8 karakter"
                       className="w-full pl-2.5 pr-8 py-1.5 bg-slate-50 dark:bg-[#0f1a15] border border-slate-200 dark:border-emerald-800/40 rounded-lg focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500 font-mono text-slate-900 dark:text-emerald-50 text-xs"
                     />
                     <button
@@ -515,7 +499,7 @@ export const MasterTeachers: React.FC = () => {
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-400 dark:text-emerald-500/60">
-                    Wajib diisi (min. 6 karakter). Staf dapat mereset sandi mandiri di profil akun.
+                    Kosongkan untuk mempertahankan kata sandi saat ini. Pegawai baru tanpa kata sandi dapat masuk lewat akun Google terdaftar.
                   </p>
                 </div>
               </div>

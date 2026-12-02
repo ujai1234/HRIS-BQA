@@ -16,7 +16,7 @@ export const INITIAL_TEACHERS: Teacher[] = [{
   avatarColor: 'bg-emerald-800',
   isActive: true,
   username: 'ujai757@gmail.com',
-  password: 'PasswordKuat!2026',
+
 },
 {
   id: 'T-KEPALA-SMP',

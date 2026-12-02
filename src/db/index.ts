@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import * as schema from './schema';
 
-const dbPath = process.env.DATABASE_URL || path.join(process.cwd(), 'sqlite.db');
+export const dbPath = process.env.DATABASE_URL || path.join(process.cwd(), 'sqlite.db');
 
 // Ensure parent folder exists if nested
 const dbDir = path.dirname(dbPath);
@@ -435,6 +435,16 @@ try {
   sqliteDb.exec("UPDATE account SET issuer = 'local:credential' WHERE provider_id = 'credential' AND (issuer IS NULL OR issuer = '');");
   sqliteDb.exec("UPDATE account SET account_id = user_id WHERE provider_id = 'credential' AND (account_id IS NULL OR account_id = '');");
 } catch(e) {}
+
+sqliteDb.exec('CREATE TABLE IF NOT EXISTS hris_security_migrations (id TEXT PRIMARY KEY)');
+sqliteDb.transaction(() => {
+  const migration = 'revoke-exposed-sessions-v1';
+  const applied = sqliteDb.prepare('SELECT 1 FROM hris_security_migrations WHERE id = ?').get(migration);
+  if (!applied) {
+    sqliteDb.prepare('DELETE FROM session').run();
+    sqliteDb.prepare('INSERT INTO hris_security_migrations (id) VALUES (?)').run(migration);
+  }
+}).immediate();
 
 export const db = drizzle(sqliteDb, { schema });
 

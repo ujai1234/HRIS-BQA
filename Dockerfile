@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt
 # Copy package files
 COPY package.json package-lock.json ./
 # Force install devDependencies for building frontend/backend
-RUN npm install --legacy-peer-deps --include=dev
+RUN npm ci --legacy-peer-deps --include=dev
 
 # Copy source code
 COPY . .
@@ -26,6 +26,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV DATABASE_URL=/app/data/sqlite.db
+ARG SOURCE_COMMIT
+ENV SOURCE_COMMIT=$SOURCE_COMMIT
 
 # Install prod dependencies and better-sqlite3 native compilation tools
 RUN apt-get update && apt-get install -y python3 make g++ curl && rm -rf /var/lib/apt/lists/*
@@ -50,7 +52,7 @@ EXPOSE 3000
 
 # Healthcheck: wait 60s before first check (server needs time to start + seed DB)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=5 \
-  CMD curl -f http://localhost:3000/api/health || exit 1
+  CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
 
 # Start HRIS application
 CMD ["npm", "run", "start"]

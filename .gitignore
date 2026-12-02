@@ -17,3 +17,8 @@ coverage/
 ~$*.xlsx
 ~$*.docx
 ~$*.csv
+*.db
+*.db-*
+*.db.auth-secret-v2*
+*.sqlite
+*.sqlite-*

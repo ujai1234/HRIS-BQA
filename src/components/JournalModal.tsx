@@ -29,13 +29,13 @@ export const JournalModal: React.FC<JournalModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { attendances, currentUser, clockIn, submitJournal, teachers, badalAssignments } = useHRIS();
+  const { attendances, currentUser, submitJournal, teachers, badalAssignments } = useHRIS();
 
   const resolvedAttendance = attendance || attendances.find(
-    (a) => a.scheduleId === schedule.id && a.date === new Date().toISOString().split('T')[0]
+    (a) => a.scheduleId === schedule.id && a.date === new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date())
   );
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
   const isPastShift = resolvedAttendance?.date ? resolvedAttendance.date < todayStr : false;
   const existingJournal = resolvedAttendance?.journal;
   const isAlreadyFinished = resolvedAttendance?.status === 'SELESAI' || !!existingJournal;
@@ -60,9 +60,9 @@ export const JournalModal: React.FC<JournalModalProps> = ({
 
   const [studentAttendance, setStudentAttendance] = useState<StudentAttendance>(
     existingJournal?.studentAttendance || {
-      totalStudents: 28,
-      presentCount: 27,
-      sickCount: 1,
+      totalStudents: 0,
+      presentCount: 0,
+      sickCount: 0,
       permittedCount: 0,
       absentCount: 0,
     }
@@ -76,7 +76,10 @@ export const JournalModal: React.FC<JournalModalProps> = ({
   useEffect(() => {
     if (isReadOnly) return;
     fetch('/api/students')
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error('Daftar santri gagal dimuat.');
+        return res.json();
+      })
       .then(data => {
         const rawList = Array.isArray(data) ? data : (data.data || []);
         const schedClass = (schedule.className || '').trim().toLowerCase();
@@ -88,8 +91,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
           }
           return cName === schedClass || cPes === schedClass;
         });
-        // Fallback to all students if no match, just for demo robustness
-        const finalStudents = filtered.length > 0 ? filtered : rawList.slice(0, 15);
+        const finalStudents = filtered;
         setStudents(finalStudents);
         
         if (!existingJournal) {
@@ -106,8 +108,8 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             sickCount: 0, permittedCount: 0, absentCount: 0
           }));
         }
-      });
-  }, [schedule.className, schedule.id, existingJournal, isReadOnly]);
+      }).catch(() => toast.error('Daftar santri gagal dimuat. Buka ulang jurnal untuk mencoba lagi.'));
+  }, [schedule.className, schedule.id, schedule.unit, existingJournal, isReadOnly]);
 
   const handleDetailedStatusChange = (studentId: string, status: string) => {
     if (isReadOnly) return;
@@ -180,12 +182,11 @@ export const JournalModal: React.FC<JournalModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      let targetAttId = resolvedAttendance?.id;
-      if (!targetAttId) {
-        const now = new Date();
-        const autoTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        const newAtt = clockIn(schedule.id, autoTime, 'Auto-Presensi bersamaan dengan pengisian jurnal');
-        targetAttId = newAtt?.id || `ATT-${Date.now()}`;
+      const targetAttId = resolvedAttendance?.id;
+      if (!targetAttId || !resolvedAttendance?.clockInTime) {
+        toast.error('Lakukan presensi GPS pada jadwal ini sebelum menyimpan jurnal.');
+        setIsSubmitting(false);
+        return;
       }
 
       const success = await submitJournal(targetAttId, {

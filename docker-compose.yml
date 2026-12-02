@@ -5,12 +5,19 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
     container_name: hris_bqa_app
     ports:
       - "3000:3000"
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-}
+      - HRIS_ADMIN_BOOTSTRAP_PASSWORD=${HRIS_ADMIN_BOOTSTRAP_PASSWORD:-}
+      - HRIS_FINANCE_BOOTSTRAP_PASSWORD=${HRIS_FINANCE_BOOTSTRAP_PASSWORD:-}
+      - TAHFIDZ_API_USERNAME=${TAHFIDZ_API_USERNAME:-}
+      - TAHFIDZ_API_PASSWORD=${TAHFIDZ_API_PASSWORD:-}
       - DATABASE_URL=/app/data/sqlite.db
       - APP_URL=${APP_URL:-https://hris.baitulquranalikhwan.cloud}
       - BETTER_AUTH_URL=${BETTER_AUTH_URL:-https://hris.baitulquranalikhwan.cloud}
@@ -19,7 +26,7 @@ services:
     restart: unless-stopped
     # Healthcheck: start_period gives server 60s to boot before first check
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 5

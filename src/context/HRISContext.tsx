@@ -67,7 +67,7 @@ interface HRISContextType {
   setSelectedPeriod: (period: string) => void;
   
   // Attendance & Teaching Journal
-  clockIn: (scheduleId: string, timeString?: string, notes?: string) => AttendanceRecord;
+  clockIn: (scheduleId: string, timeString?: string, notes?: string, location?: { latitude: number; longitude: number; accuracy?: number }) => Promise<AttendanceRecord>;
   submitJournal: (
     attendanceId: string, 
     journalInput: Partial<TeachingJournal> & { topic: string; studentAttendance: StudentAttendance; studentAttendancesList?: { studentId: string, status: string, notes?: string }[] }
@@ -312,11 +312,6 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (Array.isArray(ee)) setExamEvents(ee);
       if (Array.isArray(es)) setExamSessions(es);
       if (p) setPayrollSummary(p);
-
-      if (t.length === 0) {
-        await fetch('/api/seed', { method: 'POST' });
-        return fetchAllData();
-      }
 
       setTeachers(Array.isArray(t) ? t : []);
       setSchedules(Array.isArray(s) ? s : []);
@@ -939,11 +934,11 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Clock In Action
-  const clockIn = (scheduleId: string, timeString?: string, notes?: string): AttendanceRecord => {
+  const clockIn = async (scheduleId: string, timeString?: string, notes?: string, location?: { latitude: number; longitude: number; accuracy?: number }): Promise<AttendanceRecord> => {
     const schedule = schedules.find((s) => s.id === scheduleId);
     if (!schedule) throw new Error('Jadwal tidak ditemukan');
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
     const existingAtt = attendances.find(a => a.scheduleId === scheduleId && a.date === todayStr);
 
     // Prevent duplicate clock-in if already completed or has recorded leave
@@ -994,30 +989,18 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       notes: notes || (isBadal ? `Clock-in sebagai Guru Badal menggantikan ${teachers.find(t => t.id === schedule.teacherId)?.name || 'Guru Asal'}` : undefined),
     };
 
-    // Optimistically update attendance in state
-    setAttendances((prev) => {
-      const idx = prev.findIndex(a => a.scheduleId === scheduleId && a.date === todayStr);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], ...newRecord };
-        return copy;
-      }
-      return [newRecord, ...prev];
-    });
-
-    fetch('/api/attendances', {
+    const response = await fetch('/api/attendances', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newRecord)
-    }).then(res => res.json()).then((savedAtt) => {
-      if (savedAtt && savedAtt.id) {
-        setAttendances((prev) => prev.map(a => (a.scheduleId === scheduleId && a.date === todayStr) ? { ...a, id: savedAtt.id } : a));
-      }
-      refreshAttendances();
-      toast.success(`Presensi Berhasil: ${schedule.subject} (${schedule.className})`);
-    }).catch(err => {
-      console.error('Error clocking in:', err);
+      body: JSON.stringify({ ...newRecord, location }),
     });
+    const saved = await response.json().catch(() => null);
+    if (!response.ok || !saved?.id) throw new Error(saved?.error || 'Presensi gagal disimpan. Coba lagi.');
+    setAttendances(prev => [
+      saved,
+      ...prev.filter(a => a.scheduleId !== scheduleId || a.date !== todayStr),
+    ]);
+    toast.success(`Presensi Berhasil: ${schedule.subject} (${schedule.className})`);
 
     logActivity(
       'CLOCK_IN',
@@ -1026,7 +1009,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       category === 'TEPAT_WAKTU' ? 'INFO' : 'WARNING'
     );
 
-    return newRecord;
+    return saved;
   };
 
   // Submit Jurnal Mengajar
@@ -1034,7 +1017,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     attendanceId: string,
     journalInput: Partial<TeachingJournal> & { topic: string; studentAttendance: StudentAttendance; studentAttendancesList?: { studentId: string, status: string, notes?: string }[] }
   ) => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
     const targetAtt = attendances.find(a => a.id === attendanceId || (journalInput.scheduleId && a.scheduleId === journalInput.scheduleId && a.date === todayStr));
     
     // Prevent re-submission if already completed
@@ -1059,42 +1042,6 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       filledAt: new Date().toISOString(),
     };
 
-    // Optimistically update attendance in state
-    setAttendances((prev) => {
-      let matched = false;
-      const updated = prev.map((att) => {
-        if (att.id === attendanceId || (att.scheduleId === scheduleId && att.date === date)) {
-          matched = true;
-          return {
-            ...att,
-            status: 'SELESAI' as const,
-            journal: newJournal,
-          };
-        }
-        return att;
-      });
-
-      if (!matched) {
-        const fallbackAtt: AttendanceRecord = {
-          id: attendanceId,
-          scheduleId,
-          teacherId,
-          actualTeacherId: teacherId,
-          isBadal: false,
-          date,
-          clockInTime: `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`,
-          lateMinutes: 0,
-          lateCategory: 'TEPAT_WAKTU',
-          latePenalty: 0,
-          status: 'SELESAI',
-          journal: newJournal,
-        };
-        return [fallbackAtt, ...prev];
-      }
-
-      return updated;
-    });
-
     try {
       const res = await fetch('/api/journals', {
         method: 'POST',
@@ -1102,9 +1049,9 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify({
           ...newJournal,
           studentAttendancesList: journalInput.studentAttendancesList,
-          totalStudents: journalInput.studentAttendance?.totalStudents ?? 28,
-          presentCount: journalInput.studentAttendance?.presentCount ?? 27,
-          sickCount: journalInput.studentAttendance?.sickCount ?? 1,
+          totalStudents: journalInput.studentAttendance?.totalStudents ?? 0,
+          presentCount: journalInput.studentAttendance?.presentCount ?? 0,
+          sickCount: journalInput.studentAttendance?.sickCount ?? 0,
           permittedCount: journalInput.studentAttendance?.permittedCount ?? 0,
           absentCount: journalInput.studentAttendance?.absentCount ?? 0,
         })
@@ -1123,7 +1070,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         const errJson = await res.json().catch(() => ({}));
         console.error('Failed to submit journal to server:', errJson);
-        toast.error('Gagal menyimpan jurnal ke server');
+        toast.error(errJson.error || 'Gagal menyimpan jurnal ke server');
         return false;
       }
     } catch (err) {
@@ -1140,7 +1087,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     status: AttendanceRecord['status'],
     notes?: string
   ) => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
     const newRecord: AttendanceRecord = {
       id: `ATT-${Date.now()}`,
       scheduleId,
@@ -1333,7 +1280,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...input,
         id: `T-${Date.now()}-${idx}`,
         username: cleanUsername,
-        password: input.password || 'guru1234',
+        password: input.password || undefined,
         avatarColor: input.avatarColor || colors[nextIdx % colors.length],
         isActive: input.isActive ?? true,
       };

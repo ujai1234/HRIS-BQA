@@ -175,7 +175,7 @@ export const LoginPage: React.FC = () => {
       if (authError) {
         let msg = authError.message || 'Identitas asatidz atau kata sandi salah';
         if (msg.toLowerCase().includes('invalid email or password')) {
-          msg = 'Email/Username atau Kata Sandi salah. Pastikan akun sudah disinkronkan oleh Administrator atau gunakan kata sandi default (misal: guru1234 / admin123).';
+          msg = 'Email/Username atau Kata Sandi salah. Hubungi Administrator jika Anda perlu mengatur ulang kata sandi.';
         }
         setError(msg);
       } else if (data?.user) {

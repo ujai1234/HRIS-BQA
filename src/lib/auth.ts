@@ -1,7 +1,10 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { db } from "../db/index.js"; // Note: explicitly use relative path correctly
+import { db, dbPath } from "../db/index.js"; // Note: explicitly use relative path correctly
 import * as schema from "../db/schema.js";
+
+import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 
 const productionUrl = "https://hris.baitulquranalikhwan.cloud";
 
@@ -20,9 +23,29 @@ function sanitizeUrl(raw: string | undefined): string | undefined {
 
 const baseUrl = sanitizeUrl(process.env.BETTER_AUTH_URL)
   || sanitizeUrl(process.env.APP_URL)
-  || "http://localhost:3000";
+  || (process.env.NODE_ENV === "production" ? productionUrl : "http://localhost:3000");
+
+function authSecret() {
+    const configured = process.env.BETTER_AUTH_SECRET?.trim();
+    if (configured && configured.length >= 32) return configured;
+    if (configured) console.warn('BETTER_AUTH_SECRET terlalu pendek. Menggunakan rahasia yang dibuat server.');
+    const file = dbPath + '.auth-secret-v2';
+    if (!fs.existsSync(file)) {
+        const temporary = file + '.' + randomBytes(12).toString('hex');
+        fs.writeFileSync(temporary, randomBytes(48).toString('hex'), { mode: 0o600, flag: 'wx' });
+        try {
+            fs.linkSync(temporary, file);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        } finally {
+            fs.unlinkSync(temporary);
+        }
+    }
+    return fs.readFileSync(file, 'utf8').trim();
+}
 
 export const auth = betterAuth({
+    secret: authSecret(),
     baseURL: baseUrl,
     database: drizzleAdapter(db, {
         provider: "sqlite",
@@ -45,6 +68,7 @@ export const auth = betterAuth({
             teacherId: {
                 type: "string",
                 required: false,
+                input: false,
             }
         }
     },
@@ -56,43 +80,6 @@ export const auth = betterAuth({
             requireLocalEmailVerified: false,
             // @ts-ignore
             updateUserInfoOnLink: true
-        }
-    },
-    databaseHooks: {
-        user: {
-            create: {
-                before: async (user) => {
-                    let teacherId = (user as any).teacherId;
-                    if (!teacherId && user.email) {
-                        try {
-                            const emailLower = user.email.toLowerCase().trim();
-                            const prefix = emailLower.split('@')[0];
-                            const allTeachers = await db.query.teachers.findMany();
-                            const matched = allTeachers.find((t: any) => {
-                                const tUser = (t.username || '').toLowerCase().trim();
-                                const tNip = (t.nip || '').toLowerCase().trim();
-                                const tId = (t.id || '').toLowerCase().trim();
-                                if (tUser && (tUser === emailLower || tUser === prefix)) return true;
-                                if (tNip && (tNip === prefix || tNip === emailLower)) return true;
-                                if (tId && tId === prefix) return true;
-                                return false;
-                            });
-                            if (matched) {
-                                teacherId = matched.id;
-                            }
-                        } catch (e) {
-                            console.error('[auth.ts] Error resolving teacherId in user create hook:', e);
-                        }
-                    }
-                    return {
-                        data: {
-                            ...user,
-                            teacherId,
-                            emailVerified: true
-                        }
-                    };
-                }
-            }
         }
     },
     trustedOrigins: [
