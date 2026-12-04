@@ -770,7 +770,11 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     const bNum = monthNamesIndo[parts[0]?.toLowerCase()] || 8;
     const yNum = parseInt(parts[1]) || 2026;
-    fetchTahfidzPayroll(bNum, yNum);
+    if (currentRole === "ADMIN" || currentRole === "KEUANGAN") {
+      fetchTahfidzPayroll(bNum, yNum);
+    } else {
+      setTahfidzPayroll(null);
+    }
   }, [currentUserId, currentRole, selectedPeriod]);
 
   // Sync to local storage for auth/path only
