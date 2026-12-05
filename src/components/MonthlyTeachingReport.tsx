@@ -1,38 +1,24 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CalendarDays, ChevronLeft, ChevronRight, FileSpreadsheet, LoaderCircle, Search } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
 import { parsePeriodPrefix } from '../utils/formatters';
+import {
+  downloadTeachingWorkbook, reportMonthLabel, summarizeTeachingReport, teachingStatusLabel, unitLabel,
+  type TeachingReport,
+} from '../lib/monthly-teaching-report';
 
-type Entry = {
-  id: string;
-  date: string;
-  unit: string;
-  teacherId: string;
-  teacherName: string | null;
-  subject: string;
-  className: string;
-  clockInTime: string | null;
-  status: string;
-  isBadal: number;
-  attendanceCounted: boolean;
-  journalCounted: boolean;
-  attendanceVerified: boolean;
-  journalVerified: boolean;
-  journalId: string | null;
-  topic: string | null;
-  learningObjectives: string | null;
-  classNotes: string | null;
-  assignmentGiven: string | null;
-};
+const field = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100';
+const panel = 'overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
+const th = 'px-4 py-3 text-xs font-semibold whitespace-nowrap';
+const td = 'px-4 py-3 align-top';
+const secondary = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:hover:bg-slate-800';
+const pageSize = 20;
+const number = new Intl.NumberFormat('id-ID');
+const formattedDay = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-type Report = { entries: Entry[]; legacyAttendance: number; legacyJournals: number };
-
-const inputClass = 'rounded-lg border border-slate-300 bg-white p-2 dark:bg-slate-900';
-const cellClass = 'border-b border-slate-200 p-2 align-top dark:border-slate-700';
-
-function csvCell(value: unknown) {
-  let text = String(value ?? '');
-  if (/^\s*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
-  return '"' + text.replaceAll('"', '""') + '"';
+function dateLabel(date: string) {
+  const parsed = new Date(date + 'T00:00:00Z');
+  return Number.isNaN(parsed.getTime()) ? date : formattedDay.format(parsed);
 }
 
 export function MonthlyTeachingReport() {
@@ -40,128 +26,196 @@ export function MonthlyTeachingReport() {
   const month = parsePeriodPrefix(selectedPeriod);
   const [unit, setUnit] = useState('ALL');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const query = new URLSearchParams({ month, unit, includeLegacy: String(!verifiedOnly) }).toString();
-  const [result, setResult] = useState<{ query: string; report: Report } | null>(null);
-  const report = result?.query === query ? result.report : null;
-  const [error, setError] = useState('');
+  const [view, setView] = useState<'summary' | 'detail'>('summary');
+  const [search, setSearch] = useState('');
+  const [pageState, setPageState] = useState({ scope: '', page: 1 });
   const [attempt, setAttempt] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const query = new URLSearchParams({ month, unit, includeLegacy: String(!verifiedOnly) }).toString();
+  const requestKey = `${query}:${attempt}`;
+  const [result, setResult] = useState<{ key: string; report?: TeachingReport; error?: string } | null>(null);
+  const current = result?.key === requestKey ? result : null;
+  const report = current?.report;
 
   useEffect(() => {
     const request = new AbortController();
-    setResult(null);
-    setError('');
     fetch('/api/reports/teaching?' + query, { signal: request.signal })
       .then(async response => {
         const body = await response.json().catch(() => null);
-        if (!response.ok || !body) throw new Error(body?.error || 'Laporan gagal dimuat.');
-        return body as Report;
+        if (response.status === 401) throw new Error('Sesi telah berakhir. Masuk kembali untuk membuka laporan.');
+        if (!response.ok || !Array.isArray(body?.entries)) throw new Error(body?.error || 'Laporan gagal dimuat.');
+        return body as TeachingReport;
       })
-      .then(body => { if (!request.signal.aborted) setResult({ query, report: body }); })
-      .catch(err => { if (!request.signal.aborted) setError(err.message); });
+      .then(data => { if (!request.signal.aborted) setResult({ key: requestKey, report: data }); })
+      .catch(err => { if (!request.signal.aborted) setResult({ key: requestKey, error: err instanceof Error ? err.message : 'Laporan gagal dimuat.' }); });
     return () => request.abort();
-  }, [query, attempt]);
+  }, [query, requestKey]);
 
-  const summary = useMemo(() => {
-    const groups = new Map<string, {unit: string; teacher: string; attendance: number; journals: number}>();
-    for (const row of report?.entries ?? []) {
-      const key = row.unit + '/' + row.teacherId;
-      const group = groups.get(key) ?? {unit: row.unit, teacher: row.teacherName ?? row.teacherId, attendance: 0, journals: 0};
-      if (row.attendanceCounted) group.attendance++;
-      if (row.journalCounted) group.journals++;
-      groups.set(key, group);
+  const summary = useMemo(() => summarizeTeachingReport(report?.entries ?? []), [report]);
+  const normalized = search.trim().toLocaleLowerCase('id-ID');
+  const matching = useMemo(() => (report?.entries ?? []).filter(row =>
+    !normalized || [row.teacherName ?? row.teacherId, row.subject, row.className, unitLabel(row.unit), row.date, row.topic ?? '']
+      .some(value => String(value ?? '').toLocaleLowerCase('id-ID').includes(normalized))), [normalized, report]);
+  const detailScope = `${requestKey}:${normalized}`;
+  const pageCount = Math.max(1, Math.ceil(matching.length / pageSize));
+  const page = Math.min(pageCount, pageState.scope === detailScope ? pageState.page : 1);
+  const start = (page - 1) * pageSize;
+  const rows = matching.slice(start, start + pageSize);
+
+  async function exportReport() {
+    if (!report?.entries.length || exporting) return;
+    setExportError('');
+    setExporting(true);
+    try {
+      await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+      downloadTeachingWorkbook(report, { month, unit, verifiedOnly });
+    } catch {
+      setExportError('Excel gagal dibuat. Coba unduh lagi.');
+    } finally {
+      setExporting(false);
     }
-    return [...groups].map(([key, group]) => ({ key, ...group }));
-  }, [report]);
-
-  function changeMonth(value: string) {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return;
-    const date = new Date(value + '-01T00:00:00Z');
-    const period = new Intl.DateTimeFormat('id-ID', {
-      month: 'long', year: 'numeric', timeZone: 'UTC',
-    }).format(date);
-    setSelectedPeriod(period);
-  }
-
-  function downloadCsv() {
-    if (!report) return;
-    const rows = [
-      ['Tanggal', 'Unit', 'Guru', 'Kelas', 'Mapel', 'Jam masuk', 'Status', 'Badal', 'Presensi dihitung', 'Jurnal dihitung', 'Materi', 'Tujuan pembelajaran', 'Catatan kelas', 'Tugas', 'Sumber presensi', 'Sumber jurnal'],
-      ...report.entries.map(row => [row.date, row.unit, row.teacherName ?? row.teacherId, row.className, row.subject,
-        row.clockInTime, row.status, row.isBadal ? 'Ya' : 'Tidak', row.attendanceCounted ? 1 : 0, row.journalCounted ? 1 : 0,
-        row.topic, row.learningObjectives, row.classNotes, row.assignmentGiven,
-        row.attendanceVerified ? 'Tercatat oleh guru' : 'Atribusi belum lengkap',
-        row.journalId ? row.journalVerified ? 'Tercatat oleh guru' : 'Belum terverifikasi' : '']),
-    ];
-    const blob = new Blob(['\uFEFF', rows.map(row => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'laporan-kbm-' + month + '-' + unit + '.csv';
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-      <div>
-        <h2 className="text-xl font-bold">Laporan KBM Bulanan</h2>
-        <p className="text-sm">Rekap per guru dan unit. Presensi dihitung per sesi KBM dengan jam masuk. Guru badal dicatat atas namanya sendiri.</p>
+    <section aria-labelledby="kbm-heading" className="space-y-5 text-slate-900 dark:text-slate-100">
+      <header className={panel + ' flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-6'}>
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Administrasi akademik</p>
+          <h2 id="kbm-heading" className="text-2xl font-bold tracking-tight">Laporan KBM Bulanan</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Rekap presensi mengajar dan jurnal pembelajaran per guru dan unit.</p>
+        </div>
+        <button type="button" disabled={exporting || !report?.entries.length} onClick={() => void exportReport()}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50">
+          {exporting ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <FileSpreadsheet aria-hidden="true" className="size-4" />}
+          {exporting ? 'Menyiapkan Excel…' : 'Unduh Excel'}
+        </button>
+      </header>
+      {exportError && <p role="alert" className="rounded-lg border border-red-200 p-3 text-sm text-red-700 dark:border-red-800 dark:text-red-300">{exportError}</p>}
+
+      <div className={panel + ' space-y-4 p-4 sm:p-5'}>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="grid gap-1.5 text-sm font-semibold">Bulan laporan
+            <input type="month" className={field} value={month} onChange={event => {
+              if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) setSelectedPeriod(reportMonthLabel(event.target.value));
+            }} />
+          </label>
+          <label className="grid gap-1.5 text-sm font-semibold">Unit
+            <select className={field} value={unit} onChange={event => setUnit(event.target.value)}>
+              {['ALL', 'SMP', 'MA', 'PESANTREN'].map(value => <option key={value} value={value}>{unitLabel(value)}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1.5 text-sm font-semibold">Sumber catatan
+            <select className={field} value={verifiedOnly ? 'verified' : 'all'} onChange={event => setVerifiedOnly(event.target.value === 'verified')}>
+              <option value="all">Semua catatan</option><option value="verified">Terverifikasi saja</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-slate-200 pt-3 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
+          <CalendarDays aria-hidden="true" className="size-4" />
+          <span className="font-semibold">{reportMonthLabel(month)}</span><span aria-hidden="true">·</span>
+          <span>{unitLabel(unit)}</span><span aria-hidden="true">·</span><span>{verifiedOnly ? 'Terverifikasi saja' : 'Semua catatan'}</span>
+        </div>
       </div>
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="grid gap-1 text-sm">Bulan<input type="month" className={inputClass} value={month} onChange={event => changeMonth(event.target.value)} /></label>
-        <label className="grid gap-1 text-sm">Unit<select className={inputClass} value={unit} onChange={event => setUnit(event.target.value)}>
-          <option value="ALL">Semua unit</option><option>SMP</option><option>MA</option><option value="PESANTREN">Pesantren</option>
-        </select></label>
-        <label className="grid gap-1 text-sm">Sumber catatan
-          <select className={inputClass} value={verifiedOnly ? 'verified' : 'all'} onChange={event => setVerifiedOnly(event.target.value === 'verified')}>
-            <option value="all">Semua catatan</option>
-            <option value="verified">Terverifikasi saja</option>
-          </select>
-        </label>
-        <button type="button" className={inputClass} disabled={!report?.entries.length} onClick={downloadCsv}>Unduh CSV</button>
-      </div>
-      {!report && !error && <p role="status">Memuat laporan…</p>}
-      {error && <div role="alert" className="space-x-2"><span>{error}</span><button className={inputClass} type="button" onClick={() => setAttempt(value => value + 1)}>Coba lagi</button></div>}
+
+      {!current && <div role="status" className={panel + ' p-5 text-sm text-slate-600 dark:text-slate-300'}>Memuat laporan…</div>}
+      {current?.error && <div role="alert" className={panel + ' flex flex-wrap items-center justify-between gap-3 p-5 text-sm'}>
+        <span className="text-red-700 dark:text-red-300">{current.error}</span>
+        <button className={secondary} type="button" onClick={() => setAttempt(value => value + 1)}>Coba lagi</button>
+      </div>}
+
       {report && <>
-        {report.entries.length > 0 && (
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"><dt className="text-sm">Guru tercatat</dt><dd className="text-2xl font-semibold tabular-nums">{new Set(report.entries.map(row => row.teacherId)).size}</dd></div>
-            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"><dt className="text-sm">Sesi presensi</dt><dd className="text-2xl font-semibold tabular-nums">{report.entries.filter(row => row.attendanceCounted).length}</dd></div>
-            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"><dt className="text-sm">Jurnal tercatat</dt><dd className="text-2xl font-semibold tabular-nums">{report.entries.filter(row => row.journalCounted).length}</dd></div>
-          </dl>
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {([
+            ['Guru tercatat', summary.teacherCount],
+            ['Sesi presensi dihitung', summary.totals.attendance],
+            ['Jurnal tercatat', summary.totals.journals],
+            ['Sesi guru badal¹', summary.totals.substitutes],
+          ] as const).map(([label, value]) => <div key={label} className={panel + ' p-4'}>
+            <dt className="text-sm font-medium text-slate-600 dark:text-slate-300">{label}</dt>
+            <dd className="mt-1 text-2xl font-bold tabular-nums">{number.format(value)}</dd>
+          </div>)}
+        </dl>
+        <p className="text-xs text-slate-600 dark:text-slate-300">¹ Sesi guru badal merupakan bagian dari total presensi, bukan tambahan.</p>
+        {(report.legacyAttendance > 0 || report.legacyJournals > 0) && (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+            <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <p><strong>Atribusi belum lengkap:</strong> {number.format(report.legacyAttendance)} catatan presensi dan {number.format(report.legacyJournals)} jurnal pada bulan dan unit ini.
+              {verifiedOnly ? ' Komponen yang belum terverifikasi tidak masuk ke total.' : ' Sumbernya ditandai pada rincian dan berkas Excel.'}</p>
+          </div>
         )}
-        {(report.legacyAttendance > 0 || report.legacyJournals > 0) && <p className="text-sm text-slate-600 dark:text-slate-300">
-          Ada {report.legacyAttendance} catatan presensi dan {report.legacyJournals} jurnal dengan atribusi penyimpan yang belum lengkap.
-          {verifiedOnly ? ' Pilih Semua catatan untuk melihatnya.' : ' Sumbernya ditandai di tabel dan CSV.'}
-        </p>}
-        {!report.entries.length ? <p role="status">{verifiedOnly ? 'Tidak ada catatan terverifikasi untuk periode dan unit ini.' : 'Tidak ada catatan untuk periode dan unit ini.'}</p> : <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="p-2 text-left font-semibold">Rekap per guru</caption>
-              <thead><tr><th className={cellClass}>Unit</th><th className={cellClass}>Guru</th><th className={cellClass}>Presensi</th><th className={cellClass}>Jurnal</th></tr></thead>
-              <tbody>{summary.map(row => <tr key={row.key}><td className={cellClass}>{row.unit}</td><td className={cellClass}>{row.teacher}</td><td className={cellClass}>{row.attendance}</td><td className={cellClass}>{row.journals}</td></tr>)}</tbody>
-            </table>
+        {!report.entries.length ? <p role="status" className={panel + ' p-5 text-sm'}>
+          {verifiedOnly ? 'Tidak ada catatan terverifikasi untuk bulan dan unit ini.' : 'Tidak ada catatan untuk bulan dan unit ini.'}
+        </p> : <div className={panel}>
+          <div role="group" aria-label="Tampilan laporan" className="flex flex-wrap gap-2 border-b border-slate-200 p-4 dark:border-slate-700">
+            {(['summary', 'detail'] as const).map(tab => <button key={tab} type="button" aria-pressed={view === tab}
+              onClick={() => setView(tab)}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === tab ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
+              {tab === 'summary' ? 'Ringkasan per guru' : 'Rincian presensi dan jurnal'}
+            </button>)}
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="p-2 text-left font-semibold">Detail presensi dan jurnal</caption>
-              <thead><tr><th className={cellClass}>Tanggal / Jam</th><th className={cellClass}>Unit / Guru</th><th className={cellClass}>Kelas / Mapel</th><th className={cellClass}>Presensi</th><th className={cellClass}>Jurnal</th></tr></thead>
-              <tbody>{report.entries.map(row => <tr key={row.id}>
-                <td className={cellClass}>{row.date}<br />{row.clockInTime ?? '—'}</td>
-                <td className={cellClass}>{row.unit}<br />{row.teacherName ?? row.teacherId}{row.isBadal ? ' (Badal)' : ''}</td>
-                <td className={cellClass}>{row.className}<br />{row.subject}</td>
-                <td className={cellClass}>{row.status.replaceAll('_', ' ')}{!row.attendanceVerified && <div>Belum terverifikasi</div>}</td>
-                <td className={cellClass}>{row.journalId ? <details><summary>{row.topic || 'Lihat jurnal'}{!row.journalVerified ? ' (atribusi belum lengkap)' : ''}</summary>
-                  {row.learningObjectives && <p>Tujuan: {row.learningObjectives}</p>}
-                  {row.classNotes && <p>Catatan: {row.classNotes}</p>}
-                  {row.assignmentGiven && <p>Tugas: {row.assignmentGiven}</p>}
-                </details> : '—'}</td>
+
+          {view === 'summary' ? <div tabIndex={0} aria-label="Tabel ringkasan per guru" className="overflow-x-auto">
+            <table className="w-full min-w-[36rem] text-left text-sm">
+              <caption className="sr-only">Ringkasan per guru dan unit</caption>
+              <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800 dark:text-slate-200">
+                <tr><th scope="col" className={th}>Unit</th><th scope="col" className={th}>Nama guru</th>
+                  <th scope="col" className={th + ' text-right'}>Sesi presensi</th><th scope="col" className={th + ' text-right'}>Jurnal</th>
+                  <th scope="col" className={th + ' text-right'}>Sesi badal</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-700">{summary.rows.map(row => <tr key={row.key} className="hover:bg-slate-50 dark:hover:bg-slate-800">
+                <td className={td}>{unitLabel(row.unit)}</td><th scope="row" className={td + ' font-medium'}>{row.teacher}</th>
+                <td className={td + ' text-right tabular-nums'}>{number.format(row.attendance)}</td>
+                <td className={td + ' text-right tabular-nums'}>{number.format(row.journals)}</td>
+                <td className={td + ' text-right tabular-nums'}>{number.format(row.substitutes)}</td>
               </tr>)}</tbody>
+              <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold dark:border-slate-700 dark:bg-slate-800">
+                <tr><th scope="row" colSpan={2} className={td}>Total</th><td className={td + ' text-right'}>{number.format(summary.totals.attendance)}</td>
+                  <td className={td + ' text-right'}>{number.format(summary.totals.journals)}</td><td className={td + ' text-right'}>{number.format(summary.totals.substitutes)}</td></tr>
+              </tfoot>
             </table>
-          </div>
-        </>}
+          </div> : <>
+            <div className="space-y-2 p-4">
+              <label htmlFor="kbm-search" className="text-sm font-semibold">Cari di rincian</label>
+              <div className="relative max-w-md"><Search aria-hidden="true" className="absolute inset-y-0 left-3 my-auto size-4 text-slate-500" />
+                <input id="kbm-search" type="search" className={field + ' pl-9'} value={search} onChange={event => setSearch(event.target.value)}
+                  placeholder="Guru, kelas, mata pelajaran, atau materi" /></div>
+              <p className="text-xs text-slate-600 dark:text-slate-300">Excel memuat semua catatan berdasarkan filter di atas, bukan hasil pencarian rincian ini.</p>
+            </div>
+            {rows.length === 0 ? <p role="status" className="p-4 text-sm">Tidak ada catatan yang cocok dengan pencarian.</p> : <div tabIndex={0} aria-label="Tabel rincian presensi dan jurnal" className="overflow-x-auto">
+              <table className="w-full min-w-[46rem] text-left text-sm">
+                <caption className="sr-only">Rincian presensi dan jurnal</caption>
+                <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800 dark:text-slate-200"><tr>
+                  <th scope="col" className={th}>Tanggal / Jam masuk</th><th scope="col" className={th}>Guru / Unit</th><th scope="col" className={th}>Kelas / Mata pelajaran</th>
+                  <th scope="col" className={th}>Presensi</th><th scope="col" className={th}>Jurnal</th>
+                </tr></thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-700">{rows.map(row => <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800">
+                  <td className={td}><strong>{dateLabel(row.date)}</strong><span className="block text-slate-600 dark:text-slate-300">{row.clockInTime ?? '—'}</span></td>
+                  <td className={td}><strong>{row.teacherName ?? row.teacherId}</strong><span className="block text-slate-600 dark:text-slate-300">{unitLabel(row.unit)}{row.isBadal ? ' · Badal' : ''}</span></td>
+                  <td className={td}><strong>{row.className}</strong><span className="block text-slate-600 dark:text-slate-300">{row.subject}</span></td>
+                  <td className={td}>{teachingStatusLabel(row.status)}
+                    <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{row.attendanceVerified ? 'Terverifikasi' : 'Atribusi belum lengkap'} · {row.attendanceCounted ? 'Dihitung' : 'Tidak dihitung'}</span></td>
+                  <td className={td}>{row.journalId ? <details className="space-y-1">
+                    <summary className="cursor-pointer font-medium text-emerald-800 dark:text-emerald-300">{row.topic || 'Lihat jurnal'}</summary>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">{row.journalVerified ? 'Terverifikasi' : 'Atribusi belum lengkap'} · {row.journalCounted ? 'Dihitung' : 'Tidak dihitung'}</p>
+                    {row.learningObjectives && <p><strong>Tujuan:</strong> {row.learningObjectives}</p>}
+                    {row.classNotes && <p><strong>Catatan:</strong> {row.classNotes}</p>}
+                    {row.assignmentGiven && <p><strong>Tugas:</strong> {row.assignmentGiven}</p>}
+                  </details> : <span className="text-slate-600 dark:text-slate-300">{verifiedOnly ? 'Tidak ada jurnal terverifikasi' : 'Belum ada jurnal'}</span>}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>}
+            {matching.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4 text-sm dark:border-slate-700">
+              <p aria-live="polite">{number.format(start + 1)}–{number.format(start + rows.length)} dari {number.format(matching.length)} catatan</p>
+              {pageCount > 1 && <div className="flex items-center gap-2">
+                <button type="button" aria-label="Halaman sebelumnya" className={secondary} disabled={page === 1} onClick={() => setPageState({ scope: detailScope, page: page - 1 })}><ChevronLeft aria-hidden="true" className="size-4" /></button>
+                <span className="tabular-nums">{page} / {pageCount}</span>
+                <button type="button" aria-label="Halaman berikutnya" className={secondary} disabled={page === pageCount} onClick={() => setPageState({ scope: detailScope, page: page + 1 })}><ChevronRight aria-hidden="true" className="size-4" /></button>
+              </div>}
+            </div>}
+          </>}
+        </div>}
       </>}
     </section>
   );
 }
-
