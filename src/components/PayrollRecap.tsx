@@ -346,7 +346,8 @@ export const PayrollRecap: React.FC = () => {
       {/* Official PDF Report Modal */}
       {showOfficialPdfModal && (
         <AdminOfficialReportModal
-          initialType="payroll_recap"
+          initialType="payroll"
+          initialUnit={unitFilter}
           onClose={() => setShowOfficialPdfModal(false)}
         />
       )}

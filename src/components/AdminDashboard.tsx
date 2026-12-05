@@ -1179,6 +1179,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
       {showOfficialReportModal && (
         <AdminOfficialReportModal
           initialType={officialReportType}
+          initialUnit={unitFilter}
           onClose={() => setShowOfficialReportModal(false)}
         />
       )}

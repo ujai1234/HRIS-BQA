@@ -1,0 +1,97 @@
+import { jsPDF } from 'jspdf';
+import { autoTable } from 'jspdf-autotable';
+import { schoolName, signatoryRoles, type OfficialReport } from './admin-official-report';
+
+export type PrintOptions = { number: string; issuedOn: string; signatures: boolean };
+const ink: [number, number, number] = [15, 34, 33];
+const accent: [number, number, number] = [19, 84, 65];
+const muted: [number, number, number] = [70, 85, 92];
+
+function pdfText(value: string) {
+  return value.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-');
+}
+
+export function createOfficialPdf(report: OfficialReport, options: PrintOptions) {
+  const doc = new jsPDF({ orientation: report.tables.some(t => t.wide) ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+  doc.setProperties({ title: pdfText(report.title), author: pdfText(schoolName), subject: report.rangeLabel });
+  const w = doc.internal.pageSize.getWidth();
+  const h = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentWidth = w - margin * 2;
+  const bottom = h - 16;
+  const paragraph = (value: string, y: number, size: number, bold: boolean, color = ink) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+    const lines: string[] = doc.splitTextToSize(pdfText(value), contentWidth);
+    const lineHeight = size * 0.42;
+    for (const line of lines) {
+      if (y > bottom) { doc.addPage(); y = 20; }
+      doc.text(line, margin, y);
+      y += lineHeight;
+    }
+    return y;
+  };
+
+  doc.setFillColor(...accent);
+  doc.rect(margin, 12, 12, 2, 'F');
+  let y = paragraph(schoolName, 22, 15, true, accent);
+  y = paragraph('Sistem Informasi SDM dan Kegiatan Belajar Mengajar', y + 2, 9, false, muted);
+  y = paragraph(report.title, y + 7, 16, true);
+  y = paragraph(`Periode: ${report.rangeLabel} | Unit: ${report.unit}`, y + 3, 9.5, false);
+  if (options.number.trim()) y = paragraph(`Nomor dokumen: ${options.number.trim()}`, y + 1, 9.5, false);
+  y += 7;
+
+  for (const table of report.tables) {
+    if (y > bottom - 24) { doc.addPage(); y = 20; }
+    const columnStyles = Object.fromEntries((table.numeric || []).map(i => [i, { halign: 'right' as const }]));
+    const merged = { content: table.title, colSpan: table.head.length,
+      styles: { fillColor: [234, 244, 240] as [number, number, number], textColor: accent, fontSize: 10 } };
+    autoTable(doc, {
+      startY: y, margin: { top: 16, left: margin, right: margin, bottom: 16 },
+      head: [[merged], table.head.map(pdfText)],
+      body: table.rows.length ? table.rows.map(r => r.map(pdfText)) :
+        [[{ content: 'Tidak ada data untuk pilihan ini.', colSpan: table.head.length }]],
+      showHead: 'everyPage', theme: 'striped',
+      headStyles: { fillColor: accent, textColor: 255, fontSize: 9 },
+      styles: { font: 'helvetica', cellPadding: 2.5, fontSize: 9, overflow: 'linebreak', textColor: ink, valign: 'top' },
+      alternateRowStyles: { fillColor: [245, 249, 248] }, columnStyles, rowPageBreak: 'avoid',
+    });
+    y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+  }
+
+  if (report.notes.length) {
+    if (y > bottom - 13) { doc.addPage(); y = 20; }
+    y = paragraph('Catatan pembacaan', y, 10, true, accent) + 1.5;
+    for (const note of report.notes) y = paragraph(note, y, 9, false, muted) + 2.5;
+  }
+
+  if (options.signatures) {
+    y += 8;
+    if (y > bottom - 42) { doc.addPage(); y = 20; }
+    y = paragraph(`Jakarta, ${options.issuedOn}`, y, 9.5, false) + 5;
+    const slot = contentWidth / signatoryRoles.length;
+    signatoryRoles.forEach((role, i) => {
+      const left = margin + i * slot;
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...ink);
+      doc.text(role, left + slot / 2, y, { align: 'center', maxWidth: slot - 6 });
+      doc.setDrawColor(...muted);
+      doc.setLineWidth(0.2);
+      doc.line(left + 4, y + 23, left + slot - 4, y + 23);
+    });
+  }
+  const total = doc.getNumberOfPages();
+  for (let page = 1; page <= total; page++) {
+    doc.setPage(page);
+    doc.setDrawColor(210, 222, 216);
+    doc.setLineWidth(0.2);
+    doc.line(margin, h - 12, w - margin, h - 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...muted);
+    doc.text('HRIS Baitul Qur’an Al-Ikhwan'.replace('’', "'"), margin, h - 7.5);
+    doc.text(`Halaman ${page} dari ${total}`, w - margin, h - 7.5, { align: 'right' });
+  }
+  return doc;
+}
