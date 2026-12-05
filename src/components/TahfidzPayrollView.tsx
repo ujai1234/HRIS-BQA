@@ -41,7 +41,7 @@ export const TahfidzPayrollView: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState<number>(initMonth);
   const [selectedYear, setSelectedYear] = useState<number>(initYear);
   const [isFetching, setIsFetching] = useState(false);
-  const [isConnected, setIsConnected] = useState(true);
+  const [isConnected, setIsConnected] = useState(false);
 
   // Sync state if selectedPeriod in context changes externally
   useEffect(() => {
@@ -73,7 +73,8 @@ export const TahfidzPayrollView: React.FC = () => {
     try {
       const connected = await checkTahfidzConnection();
       setIsConnected(connected);
-      await fetchTahfidzPayroll(selectedMonth, selectedYear);
+      const report = await fetchTahfidzPayroll(selectedMonth, selectedYear);
+      setIsConnected(connected && report.apiStatus === "connected");
     } catch (error) {
       console.error(error);
     } finally {
@@ -87,11 +88,11 @@ export const TahfidzPayrollView: React.FC = () => {
   }, [selectedMonth, selectedYear]);
 
   const handleExportCSV = () => {
-    if (!tahfidzPayroll || tahfidzPayroll.items.length === 0) return;
+    if (!isConnected || isFetching || !tahfidzPayroll || tahfidzPayroll.items.length === 0) return;
     
     const headers = [
       'No', 'Nama Ustadz', 'Halqah', 'Hadir Subuh', 'Hadir Maghrib', 
-      'Total JP', 'Tarif per JP', 'Total Honor'
+      'Sesi Hadir', 'Sesi Berbayar', 'Murojaah Rutin', 'Perlu Ditinjau', 'Total Honor'
     ];
     
     const rows = tahfidzPayroll.items.map((item, idx) => [
@@ -101,13 +102,19 @@ export const TahfidzPayrollView: React.FC = () => {
       item.totalSubuhHadir,
       item.totalMaghribHadir,
       item.totalJP,
-      item.ratePerJP,
+      item.paidSessions ?? item.totalJP,
+      item.routineSessions ?? 0,
+      item.needsReview ?? 0,
       item.totalHonor
     ]);
 
     const csvContent = [
       headers.join(','),
-      ...rows.map(r => r.join(','))
+      ...rows.map(row => row.map(value => {
+        const str = String(value);
+        const safe = typeof value === 'string' && /^[\s]*[=+@-]/.test(str) ? "'" + str : str;
+        return '"' + safe.replace(/"/g, '""') + '"';
+      }).join(','))
     ].join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -122,7 +129,7 @@ export const TahfidzPayrollView: React.FC = () => {
   };
 
   const handlePrintPDF = () => {
-    if (!tahfidzPayroll || tahfidzPayroll.items.length === 0) return;
+    if (!isConnected || isFetching || !tahfidzPayroll || tahfidzPayroll.items.length === 0) return;
 
     const doc = new jsPDF();
     doc.setFontSize(16);
@@ -130,7 +137,9 @@ export const TahfidzPayrollView: React.FC = () => {
     doc.setFontSize(10);
     doc.text(`Periode: ${tahfidzPayroll.period} | Tanggal Cetak: ${new Date().toLocaleDateString('id-ID')}`, 14, 27);
 
-    const tableColumn = ["No", "Nama Ustadz", "Halqah", "Subuh", "Maghrib", "Total JP", "Honor (Rp)"];
+    const needsReview = (tahfidzPayroll.needsReview ?? 0) + (tahfidzPayroll.unmappedTeachers ?? 0);
+    if (needsReview) doc.text('Belum final: tinjau sesi atau akun yang belum terpetakan sebelum membayar.', 14, 33);
+    const tableColumn = ["No", "Nama Ustadz", "Halqah", "Subuh", "Maghrib", "Hadir", "Berbayar", "Murojaah", "Honor (Rp)"];
     
     const tableRows = tahfidzPayroll.items.map((item, idx) => [
       idx + 1,
@@ -139,6 +148,8 @@ export const TahfidzPayrollView: React.FC = () => {
       item.totalSubuhHadir,
       item.totalMaghribHadir,
       item.totalJP,
+      item.paidSessions ?? item.totalJP,
+      item.routineSessions ?? 0,
       item.totalHonor.toLocaleString('id-ID')
     ]);
 
@@ -146,14 +157,16 @@ export const TahfidzPayrollView: React.FC = () => {
       '', 'TOTAL KESELURUHAN', '', 
       tahfidzPayroll.totalSubuhJP.toString(), 
       tahfidzPayroll.totalMaghribJP.toString(), 
-      tahfidzPayroll.totalJP.toString(), 
+      tahfidzPayroll.totalJP.toString(),
+      (tahfidzPayroll.paidSessions ?? tahfidzPayroll.totalJP).toString(),
+      (tahfidzPayroll.routineSessions ?? 0).toString(),
       tahfidzPayroll.totalHonor.toLocaleString('id-ID')
     ]);
 
     (doc as any).autoTable({
       head: [tableColumn],
       body: tableRows,
-      startY: 35,
+      startY: needsReview ? 39 : 35,
       theme: 'grid',
       headStyles: { fillColor: [6, 95, 70] }
     });
@@ -174,10 +187,10 @@ export const TahfidzPayrollView: React.FC = () => {
               <h1 className="text-lg font-bold text-[#051F20] tracking-tight">Payroll Tahfidz</h1>
               <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider ${isConnected ? 'bg-[#DAF1DE] text-[#051F20]' : 'bg-rose-100 text-rose-700'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-[#163832] animate-pulse' : 'bg-rose-500'}`} />
-                {isConnected ? 'Terhubung API' : 'Mode Sinkron'}
+                {isFetching ? 'Memeriksa' : isConnected ? 'Terhubung API' : 'API tidak tersedia'}
               </span>
             </div>
-            <p className="text-[11px] font-semibold text-[#8EB69B] mt-0.5">Rp 40.000 / JP (Subuh & Maghrib) • Periode {selectedPeriod}</p>
+            <p className="text-[11px] font-semibold text-[#8EB69B] mt-0.5">Honor berdasarkan sesi berbayar • Periode {selectedPeriod}</p>
           </div>
         </div>
 
@@ -261,7 +274,7 @@ export const TahfidzPayrollView: React.FC = () => {
           <div>
             <span className="text-[11px] font-bold text-[#163832] block uppercase tracking-wider">Total Honor</span>
             <div className="text-base sm:text-lg font-bold text-[#163832] tracking-tight mt-1 font-sans truncate">
-              Rp {(tahfidzPayroll?.totalHonor || 0).toLocaleString('id-ID')}
+              {!isFetching && isConnected && tahfidzPayroll ? `Rp ${tahfidzPayroll.totalHonor.toLocaleString('id-ID')}` : 'Belum tersedia'}
             </div>
           </div>
           <div className="w-9 h-9 rounded-[12px] bg-[#DAF1DE] flex items-center justify-center text-[#163832]">
@@ -276,11 +289,16 @@ export const TahfidzPayrollView: React.FC = () => {
           <h2 className="text-xs font-bold tracking-wider text-[#051F20] uppercase">
             Rincian Honor Ustadz — {tahfidzPayroll?.period}
           </h2>
+          {((tahfidzPayroll?.needsReview ?? 0) > 0 || (tahfidzPayroll?.unmappedTeachers ?? 0) > 0) && (
+            <p role="alert" className="text-sm text-amber-800">
+              Periksa {tahfidzPayroll?.needsReview ?? 0} sesi tanpa klasifikasi dan {tahfidzPayroll?.unmappedTeachers ?? 0} akun belum cocok sebelum membayar.
+            </p>
+          )}
 
           <div className="flex items-center gap-2">
             <button 
               onClick={handleExportCSV}
-              disabled={!tahfidzPayroll || tahfidzPayroll.items.length === 0}
+              disabled={!isConnected || isFetching || !tahfidzPayroll || tahfidzPayroll.items.length === 0}
               className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-[#051F20] px-3 py-1.5 rounded-[8px] text-[10px] font-bold border border-slate-200 transition-all cursor-pointer shadow-xs uppercase tracking-wider disabled:opacity-40"
               title="Export CSV"
             >
@@ -288,7 +306,7 @@ export const TahfidzPayrollView: React.FC = () => {
             </button>
             <button 
               onClick={handlePrintPDF}
-              disabled={!tahfidzPayroll || tahfidzPayroll.items.length === 0}
+              disabled={!isConnected || isFetching || !tahfidzPayroll || tahfidzPayroll.items.length === 0}
               className="inline-flex items-center justify-center gap-1.5 bg-[#051F20] hover:bg-[#163832] text-white px-3 py-1.5 rounded-[8px] text-[10px] font-bold shadow-xs transition-all cursor-pointer uppercase tracking-wider disabled:opacity-40"
               title="Cetak PDF"
             >
@@ -304,7 +322,9 @@ export const TahfidzPayrollView: React.FC = () => {
                 <th className="px-5 py-3">Nama Ustadz</th>
                 <th className="px-5 py-3 text-center">Subuh</th>
                 <th className="px-5 py-3 text-center">Maghrib</th>
-                <th className="px-5 py-3 text-center">Total JP</th>
+                <th className="px-5 py-3 text-center">Sesi Hadir</th>
+                <th className="px-5 py-3 text-center">Berbayar</th>
+                <th className="px-5 py-3 text-center">Murojaah Rutin</th>
                 <th className="px-5 py-3 text-right">Honor (Rp)</th>
               </tr>
             </thead>
@@ -326,8 +346,10 @@ export const TahfidzPayrollView: React.FC = () => {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-center font-bold font-mono text-[#163832]">
-                    {item.totalJP} JP
+                    {item.totalJP}
                   </td>
+                  <td className="px-5 py-3.5 text-center">{item.paidSessions ?? item.totalJP}</td>
+                  <td className="px-5 py-3.5 text-center">{item.routineSessions ?? 0}</td>
                   <td className="px-5 py-3.5 text-right font-bold font-mono text-[#163832]">
                     Rp {item.totalHonor.toLocaleString('id-ID')}
                   </td>
@@ -340,7 +362,9 @@ export const TahfidzPayrollView: React.FC = () => {
                   <td className="px-5 py-4 font-bold uppercase text-[11px] text-[#8EB69B] tracking-wider">Total Keseluruhan</td>
                   <td className="px-5 py-4 text-center font-mono">{tahfidzPayroll.totalSubuhJP}</td>
                   <td className="px-5 py-4 text-center font-mono">{tahfidzPayroll.totalMaghribJP}</td>
-                  <td className="px-5 py-4 text-center font-bold text-[#163832] font-mono">{tahfidzPayroll.totalJP} JP</td>
+                  <td className="px-5 py-4 text-center font-bold text-[#163832] font-mono">{tahfidzPayroll.totalJP}</td>
+                  <td className="px-5 py-4 text-center">{tahfidzPayroll.paidSessions ?? tahfidzPayroll.totalJP}</td>
+                  <td className="px-5 py-4 text-center">{tahfidzPayroll.routineSessions ?? 0}</td>
                   <td className="px-5 py-4 text-right font-bold text-[#051F20] text-sm font-mono">
                     Rp {tahfidzPayroll.totalHonor.toLocaleString('id-ID')}
                   </td>
