@@ -31,13 +31,14 @@ import {
   ExamReport,
   DayOfWeek
 } from '../types';
-import { calculateLatePenalty, validateScheduleTimeWindow, getCurrentIndonesianPeriod, parsePeriodPrefix } from '../utils/formatters';
+import { calculateLatePenalty, validateScheduleTimeWindow, getCurrentIndonesianPeriod, getWibClock, parsePeriodPrefix } from '../utils/formatters';
 import { authClient } from '../lib/auth-client';
 
 interface HRISContextType {
   teachers: Teacher[];
   schedules: ClassSchedule[];
   attendances: AttendanceRecord[];
+  dashboardDataError: boolean;
   badalAssignments: BadalAssignment[];
   auditLogs: AuditLog[];
   learningNeedRequests: LearningNeedRequest[];
@@ -171,7 +172,7 @@ interface HRISContextType {
   checkTahfidzConnection: () => Promise<boolean>;
 
   // Reset & Sync
-  refreshData: () => Promise<void>;
+  refreshData: (options?: { keepView?: boolean }) => Promise<void>;
   isLoading: boolean;
 }
 
@@ -191,6 +192,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [schedules, setSchedules] = useState<ClassSchedule[]>([]);
   const [attendances, setAttendances] = useState<AttendanceRecord[]>([]);
+  const [dashboardDataError, setDashboardDataError] = useState(false);
   const [badalAssignments, setBadalAssignments] = useState<BadalAssignment[]>([]);
   const [learningNeedRequests, setLearningNeedRequests] = useState<LearningNeedRequest[]>([]);
   const [expenses, setExpenses] = useState<import('../types').ExpenseRecord[]>([]);
@@ -260,8 +262,9 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     baseSalary: 0, hourlyRate: 0, dailyTransport: 0, role: currentRole, isActive: false,
   };
 
-  const fetchAllData = async () => {
-    setIsLoading(true);
+  const fetchAllData = async (keepView = false) => {
+    if (!keepView) setIsLoading(true);
+    let loaded = false;
     try {
       const [tRes, sRes, aRes, bRes, lRes, lnRes, gRes, acRes, stRes, seRes, saRes, pRes, eeRes, esRes] = await Promise.all([
         fetch('/api/teachers'),
@@ -297,6 +300,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         esRes.ok ? esRes.json() : []
       ]);
 
+      loaded = [tRes, sRes, aRes].every(res => res.ok) && [t, s, a].every(Array.isArray);
+      setDashboardDataError(!loaded);
       setStaffJournals(Array.isArray(st) ? st : []);
       setExpenses(Array.isArray(se) ? se : []);
       setStaffAssignments(Array.isArray(sa) ? sa : []);
@@ -337,10 +342,12 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
     } catch (error) {
+      setDashboardDataError(true);
       console.error('Failed to fetch data', error);
     } finally {
-      setIsLoading(false);
+      if (!keepView) setIsLoading(false);
     }
+    return loaded;
   };
 
   const refreshAttendances = async () => {
@@ -533,7 +540,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
           sessionId,
           proctorId,
           teacherId: currentUser.id,
-          clockInTime: new Date().toTimeString().slice(0, 5),
+          clockInTime: getWibClock().time,
           location,
           photoUrl
         })
@@ -748,16 +755,13 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const refreshData = async () => {
-    setIsLoading(true);
+  const refreshData: HRISContextType['refreshData'] = async ({ keepView = false } = {}) => {
     try {
-      await fetchAllData();
+      if (!await fetchAllData(keepView)) throw new Error('Dashboard data unavailable');
       toast.success('Data sistem berhasil diperbarui dari server');
     } catch (error) {
       console.error('Failed to refresh data', error);
       toast.error('Gagal memperbarui data dari server');
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -939,7 +943,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const now = new Date();
-    const actualClockIn = timeString || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const actualClockIn = timeString || getWibClock(now).time;
 
     // Validate that attendance is strictly within designated schedule day and time window
     const timeValidation = validateScheduleTimeWindow(schedule, actualClockIn, now);
@@ -1054,7 +1058,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logActivity(
           'SUBMIT_JOURNAL',
           'KBM',
-          `Jurnal KBM terisi: "${journalInput.topic}" (Kehadiran: ${journalInput.studentAttendance?.presentCount ?? 27}/${journalInput.studentAttendance?.totalStudents ?? 28} santri)`,
+          `Jurnal KBM terisi: "${journalInput.topic}" (Kehadiran: ${journalInput.studentAttendance.presentCount}/${journalInput.studentAttendance.totalStudents} santri)`,
           'INFO'
         );
         return true;
@@ -1967,6 +1971,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         teachers,
         schedules,
         attendances,
+        dashboardDataError,
         badalAssignments,
         auditLogs,
         learningNeedRequests,

@@ -158,18 +158,25 @@ export interface ScheduleTimeValidation {
   minutesDiff?: number;
 }
 
+const wibDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' });
+const wibTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+const indonesianDays = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+export function getWibClock(dateObj: Date = new Date()) {
+  const date = wibDate.format(dateObj);
+  const timeWithSeconds = wibTime.format(dateObj);
+  const weekday = indonesianDays[new Date(`${date}T00:00:00Z`).getUTCDay()];
+  return { date, time: timeWithSeconds.slice(0, 5), timeWithSeconds, weekday };
+}
+
 export function getTodayIndonesianDayName(dateObj: Date = new Date()): string {
-  const dayIndex = dateObj.getDay();
-  const map: Record<number, string> = {
-    0: 'Ahad',
-    1: 'Senin',
-    2: 'Selasa',
-    3: 'Rabu',
-    4: 'Kamis',
-    5: 'Jumat',
-    6: 'Sabtu',
-  };
-  return map[dayIndex] || 'Senin';
+  return getWibClock(dateObj).weekday;
 }
 
 /**
@@ -181,7 +188,8 @@ export function validateScheduleTimeWindow(
   currentTimeStr?: string,
   referenceDate: Date = new Date()
 ): ScheduleTimeValidation {
-  const currentDayName = getTodayIndonesianDayName(referenceDate);
+  const clock = getWibClock(referenceDate);
+  const currentDayName = clock.weekday;
 
   // Normalize comparison for Ahad / Minggu
   const schedDay = schedule.dayOfWeek === 'Minggu' ? 'Ahad' : schedule.dayOfWeek;
@@ -214,13 +222,8 @@ export function validateScheduleTimeWindow(
   const allowedStartTimeStr = `${String(allowedStartH).padStart(2, '0')}:${String(allowedStartM).padStart(2, '0')}`;
 
   // 3. Parse current time
-  let currentTotalMinutes: number;
-  if (currentTimeStr) {
-    const [curH, curM] = currentTimeStr.split(':').map(Number);
-    currentTotalMinutes = curH * 60 + curM;
-  } else {
-    currentTotalMinutes = referenceDate.getHours() * 60 + referenceDate.getMinutes();
-  }
+  const [curH, curM] = (currentTimeStr || clock.time).split(':').map(Number);
+  const currentTotalMinutes = curH * 60 + curM;
 
   // Check if too early
   if (currentTotalMinutes < allowedStartMinutes) {

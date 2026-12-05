@@ -10,9 +10,9 @@ import {
   UserCheck
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { ClassSchedule, Teacher } from '../types';
+import { AttendanceRecord, ClassSchedule, Teacher } from '../types';
 import { useHRIS } from '../context/HRISContext';
-import { calculateLatePenalty, getLateCategoryLabel, validateScheduleTimeWindow } from '../utils/formatters';
+import { calculateLatePenalty, getLateCategoryLabel, getWibClock, validateScheduleTimeWindow } from '../utils/formatters';
 import { validateAttendanceLocation, LocationValidationResult, getTwoStepGeolocationPosition } from '../utils/geoUtils';
 
 interface ClockInModalProps {
@@ -20,7 +20,7 @@ interface ClockInModalProps {
   teacher?: Teacher | null;
   initialCoordinates?: { latitude: number; longitude: number; accuracy?: number } | null;
   onClose: () => void;
-  onSuccess: (schedule: ClassSchedule) => void;
+  onSuccess: (schedule: ClassSchedule, attendance: AttendanceRecord) => void;
 }
 
 export const ClockInModal: React.FC<ClockInModalProps> = ({
@@ -33,25 +33,22 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
   const { clockIn, currentUser, teachers, badalAssignments, geofenceSettings, attendances } = useHRIS();
   const effectiveTeacher = teacher || currentUser;
 
-  const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const todayStr = getWibClock().date;
   const existingAtt = attendances.find(a => a.scheduleId === schedule.id && a.date === todayStr);
-  const isAlreadyClockedIn = !!existingAtt && (existingAtt.status === 'SELESAI' || existingAtt.status === 'HADIR_JURNAL_KOSONG' || existingAtt.status === 'IZIN' || existingAtt.status === 'SAKIT');
+  const isAlreadyClockedIn = !!existingAtt && (
+    existingAtt.status === 'SELESAI' || existingAtt.status === 'IZIN' || existingAtt.status === 'SAKIT' ||
+    ((existingAtt.actualTeacherId || existingAtt.teacherId) === effectiveTeacher?.id &&
+      (existingAtt.status === 'HADIR_JURNAL_KOSONG' || !!existingAtt.clockInTime))
+  );
 
   const activeBadal = badalAssignments.find(
-    (b) => b.scheduleId === schedule.id && (b.date === todayStr || !b.date) && (b.status === 'APPROVED' || b.status === 'COMPLETED')
+    (b) => b.scheduleId === schedule.id && b.date === todayStr && (b.status === 'APPROVED' || b.status === 'COMPLETED')
   );
   const isBadalForMe = activeBadal && activeBadal.badalTeacherId === effectiveTeacher?.id;
   const originalTeacher = activeBadal ? teachers.find((t) => t.id === activeBadal.originalTeacherId) : (schedule.teacherId !== effectiveTeacher?.id ? teachers.find((t) => t.id === schedule.teacherId) : null);
 
-  const getRealTimeString = () => {
-    const now = new Date();
-    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  };
-
-  const getFullTimeWithSeconds = () => {
-    const now = new Date();
-    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-  };
+  const getRealTimeString = () => getWibClock().time;
+  const getFullTimeWithSeconds = () => getWibClock().timeWithSeconds;
 
   const [currentTime, setCurrentTime] = useState<string>(getRealTimeString());
   const [liveSecondsTime, setLiveSecondsTime] = useState<string>(getFullTimeWithSeconds());
@@ -186,7 +183,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
       const finalNotes = (notes ? `${notes}${locDetail}` : locDetail).trim();
 
       if (userLat == null || userLng == null) throw new Error('Lokasi GPS belum tersedia.');
-      await clockIn(schedule.id, recordedTime, finalNotes, {
+      const saved = await clockIn(schedule.id, recordedTime, finalNotes, {
         latitude: userLat,
         longitude: userLng,
         accuracy: userAccuracy ?? undefined,
@@ -205,7 +202,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
 
       setTimeout(() => {
         setIsSubmitting(false);
-        onSuccess(schedule);
+        onSuccess(schedule, saved);
         onClose();
       }, 200);
     } catch (err) {

@@ -10,6 +10,7 @@ import { eq, and, or, inArray, desc, like, ne } from 'drizzle-orm';
 import { calculateLatePenalty } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./src/lib/auth";
+import { makeAttendanceJournalLookup } from './src/lib/attendance-journal-join';
 import { hashPassword } from "better-auth/crypto";
 
 
@@ -1686,10 +1687,29 @@ async function startServer() {
   });
 
   // Attendances
+  const formatStoredJournal = (journal: typeof schema.journals.$inferSelect) => {
+    const stamp = journal.filledAt ? new Date(journal.filledAt) : null;
+    const studentAttendance = {
+      totalStudents: journal.totalStudents, presentCount: journal.presentCount,
+      sickCount: journal.sickCount, permittedCount: journal.permittedCount, absentCount: journal.absentCount,
+    };
+    return {
+      id: journal.id, attendanceId: journal.attendanceId, scheduleId: journal.scheduleId,
+      date: journal.date, teacherId: journal.teacherId, topic: journal.topic,
+      learningObjectives: journal.learningObjectives || undefined, classNotes: journal.classNotes || undefined,
+      assignmentGiven: journal.assignmentGiven || undefined,
+      filledAt: stamp && Number.isFinite(stamp.getTime()) ? stamp.toISOString() : '',
+      studentAttendance: Object.values(studentAttendance).every(
+        value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ) ? studentAttendance : undefined,
+    };
+  };
+
   app.get('/api/attendances', async (req, res) => {
     try {
       const { teacherId, unit } = req.query;
-      let attendancesList = await db.query.attendances.findMany();
+      let attendancesList = await db.query.attendances.findMany() as (typeof schema.attendances.$inferSelect)[];
+      const attendanceIds = new Set(attendancesList.map(row => row.id));
 
       if (teacherId && teacherId !== 'ALL' && teacherId !== 'undefined' && teacherId !== '') {
         attendancesList = attendancesList.filter(a => a.teacherId === teacherId || a.actualTeacherId === teacherId);
@@ -1704,15 +1724,12 @@ async function startServer() {
         attendancesList = attendancesList.filter(a => unitScheduleIds.has(a.scheduleId as string));
       }
 
-      const allJournals = await db.query.journals.findMany();
+      const allJournals = await db.query.journals.findMany() as (typeof schema.journals.$inferSelect)[];
       const allExamReports = await db.query.examReports.findMany();
 
+      const lookupJournal = makeAttendanceJournalLookup(allJournals, attendanceIds);
       const records = attendancesList.map((att) => {
-        const journal = allJournals.find(j => 
-          j.attendanceId === att.id || 
-          (j.scheduleId === att.scheduleId && j.date === att.date)
-        );
-
+        const journal = att.attendanceType === 'PENGAWAS_UJIAN' || att.examSessionId ? undefined : lookupJournal(att);
         const examReport = allExamReports.find(r =>
           r.attendanceId === att.id ||
           (att.examSessionId && r.sessionId === att.examSessionId)
@@ -1723,25 +1740,7 @@ async function startServer() {
 
         if (journal) {
           effectiveStatus = 'SELESAI';
-          formattedJournal = {
-            id: journal.id,
-            attendanceId: journal.attendanceId,
-            scheduleId: journal.scheduleId,
-            date: journal.date,
-            teacherId: journal.teacherId,
-            topic: journal.topic,
-            learningObjectives: journal.learningObjectives || undefined,
-            classNotes: journal.classNotes || undefined,
-            assignmentGiven: journal.assignmentGiven || undefined,
-            filledAt: journal.filledAt ? new Date(journal.filledAt as string).toISOString() : new Date().toISOString(),
-            studentAttendance: {
-              totalStudents: journal.totalStudents ?? 28,
-              presentCount: journal.presentCount ?? 27,
-              sickCount: journal.sickCount ?? 1,
-              permittedCount: journal.permittedCount ?? 0,
-              absentCount: journal.absentCount ?? 0,
-            }
-          };
+          formattedJournal = formatStoredJournal(journal);
         } else if (examReport) {
           effectiveStatus = 'SELESAI';
         }
@@ -1840,25 +1839,7 @@ async function startServer() {
   app.get('/api/journals', async (req, res) => {
     try {
       const journalsList = await db.query.journals.findMany();
-      const formatted = journalsList.map(j => ({
-        id: j.id,
-        attendanceId: j.attendanceId,
-        scheduleId: j.scheduleId,
-        date: j.date,
-        teacherId: j.teacherId,
-        topic: j.topic,
-        learningObjectives: j.learningObjectives || undefined,
-        classNotes: j.classNotes || undefined,
-        assignmentGiven: j.assignmentGiven || undefined,
-        filledAt: j.filledAt ? new Date(j.filledAt as string).toISOString() : new Date().toISOString(),
-        studentAttendance: {
-          totalStudents: j.totalStudents ?? 28,
-          presentCount: j.presentCount ?? 27,
-          sickCount: j.sickCount ?? 1,
-          permittedCount: j.permittedCount ?? 0,
-          absentCount: j.absentCount ?? 0,
-        }
-      }));
+      const formatted = (journalsList as (typeof schema.journals.$inferSelect)[]).map(formatStoredJournal);
       res.json(formatted);
     } catch (error) {
       console.error('Failed to fetch journals:', error);

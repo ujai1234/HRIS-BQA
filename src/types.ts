@@ -148,7 +148,7 @@ export interface TeachingJournal {
   topic: string; // Uraian PBM / Materi Pembelajaran
   learningObjectives?: string; // Capaian Pembelajaran
   classNotes?: string; // Catatan Kendala / Keaktifan Kelas
-  studentAttendance: StudentAttendance;
+  studentAttendance?: StudentAttendance;
   assignmentGiven?: string; // Tugas Rumah / Hafalan
   filledAt: string; // ISO Timestamp
 }

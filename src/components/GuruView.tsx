@@ -39,9 +39,9 @@ export const GuruView: React.FC<GuruViewProps> = ({ initialTab = 'clockin_journa
     <AnimatePresence mode="wait">
       <motion.div
         key={activeSubTab}
-        initial={{ opacity: 0, x: 8 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: -8 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
         transition={{ duration: 0.2, ease: "easeOut" }}
       >
         {renderContent()}

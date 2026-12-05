@@ -54,7 +54,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ initialTab = 'dashboard' }
           transition={{ duration: 0.2, ease: "easeOut" }}
         >
           {/* Render Selected SubTab */}
-          {activeSubTab === 'dashboard' && <AdminDashboard onNavigateTab={handleTabChange} />}
+          {activeSubTab === 'dashboard' && <AdminDashboard />}
           {activeSubTab === 'guru_gaji' && <MasterTeachers />}
           {activeSubTab === 'master_jadwal' && <MasterSchedules />}
           {activeSubTab === 'guru_badal' && <BadalManagement />}

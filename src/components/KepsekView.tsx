@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { useHRIS } from '../context/HRISContext';
 import { motion, AnimatePresence } from 'motion/react';
 import { KepsekAnalyticsDashboard } from './KepsekAnalyticsDashboard';
 import { KepsekAuditView } from './KepsekAuditView';
@@ -9,7 +10,8 @@ interface KepsekViewProps {
 }
 
 export const KepsekView: React.FC<KepsekViewProps> = ({ initialTab = 'ringkasan_kehadiran' }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'ringkasan_kehadiran' | 'ketaatan_jurnal' | 'guru_badal'>(initialTab);
+  const { setCurrentPath } = useHRIS();
+  const activeSubTab = initialTab;
 
   return (
     <div className="space-y-6">
@@ -24,8 +26,8 @@ export const KepsekView: React.FC<KepsekViewProps> = ({ initialTab = 'ringkasan_
           {/* Render Selected SubTab */}
           {activeSubTab === 'ringkasan_kehadiran' && (
             <KepsekAnalyticsDashboard 
-              onNavigateToAudit={() => setActiveSubTab('ketaatan_jurnal')}
-              onNavigateToBadal={() => setActiveSubTab('guru_badal')}
+              onNavigateToAudit={() => setCurrentPath('/dashboard/kepsek/audit')}
+              onNavigateToBadal={() => setCurrentPath('/dashboard/kepsek/badal')}
             />
           )}
           {activeSubTab === 'ketaatan_jurnal' && <KepsekAuditView />}
