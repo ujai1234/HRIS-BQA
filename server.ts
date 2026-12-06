@@ -12,6 +12,7 @@ import { toNodeHandler } from "better-auth/node";
 import { auth } from "./src/lib/auth";
 import { makeAttendanceJournalLookup } from './src/lib/attendance-journal-join';
 import { hashPassword } from "better-auth/crypto";
+import { calculateScheduleCompliance } from "./src/lib/teaching-schedule-compliance";
 
 
 async function startServer() {
@@ -1171,14 +1172,15 @@ async function startServer() {
   }
 
   app.get('/api/reports/teaching', requireStaff, requireAdmin, (req, res) => {
-    const { month, unit = 'ALL', includeLegacy } = req.query;
+    const { month, unit = 'ALL', includeLegacy, scheduleMetrics } = req.query;
     if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
-        typeof unit !== 'string' || !['ALL', 'SMP', 'MA', 'PESANTREN'].includes(unit)) {
+        typeof unit !== 'string' || !['ALL', 'SMP', 'MA', 'PESANTREN', 'UMUM'].includes(unit)) {
       return res.status(400).json({ error: 'Pilih bulan dan unit yang valid.' });
     }
     try {
       const rows = sqliteDb.prepare(`
         SELECT a.id, a.date, a.clock_in_time AS clockInTime, a.status,
+          a.schedule_id AS scheduleId, a.teacher_id AS assignedTeacherId,
           a.actual_teacher_id AS teacherId, t.name AS teacherName, s.unit,
           s.subject, s.class_name AS className, a.is_badal AS isBadal,
           a.recorded_by_teacher_id AS attendanceAuthor,
@@ -1193,21 +1195,24 @@ async function startServer() {
           ORDER BY filled_at DESC, id DESC LIMIT 1
         )
         WHERE a.date >= ? || '-01' AND a.date < date(? || '-01', '+1 month')
-          AND s.unit IN ('SMP', 'MA', 'PESANTREN')
+          AND (s.unit IN ('SMP', 'MA', 'PESANTREN') OR (? = 'true' AND s.unit = 'UMUM'))
           AND (? = 'ALL' OR s.unit = ?)
           AND COALESCE(a.attendance_type, 'KBM_REGULER') = 'KBM_REGULER'
+          AND a.exam_session_id IS NULL
         ORDER BY s.unit, t.name, a.date, a.clock_in_time, a.id
-      `).all(month, month, unit, unit);
+      `).all(month, month, scheduleMetrics === 'true' ? 'true' : 'false', unit, unit);
       const entries = rows.map((row: any) => {
-        const attendanceVerified = row.attendanceAuthor === row.teacherId;
+        const attendanceVerified = !!row.teacherId && row.attendanceAuthor === row.teacherId;
         const journalVerified = !!row.journalId && row.journalAuthor === row.teacherId;
         const showLegacy = includeLegacy === 'true';
+        const hasPresence = !!row.clockInTime && ['HADIR_JURNAL_KOSONG', 'SELESAI', 'HADIR'].includes(row.status);
         return {
           ...row,
           attendanceVerified,
           journalVerified,
-          attendanceCounted: (attendanceVerified || showLegacy) && !!row.clockInTime &&
-            ['HADIR_JURNAL_KOSONG', 'SELESAI', 'HADIR'].includes(row.status),
+          hasPresence,
+          hasJournal: !!row.journalId,
+          attendanceCounted: (attendanceVerified || showLegacy) && hasPresence,
           hasLegacyJournal: !!row.journalId && !journalVerified,
           journalCounted: journalVerified || (showLegacy && !!row.journalId),
           journalId: journalVerified || showLegacy ? row.journalId : null,
@@ -1217,10 +1222,31 @@ async function startServer() {
           assignmentGiven: journalVerified || showLegacy ? row.assignmentGiven : null,
         };
       });
+      const compliance = scheduleMetrics === 'true' ? calculateScheduleCompliance({
+        month, now: new Date(), records: entries,
+        schedules: sqliteDb.prepare(`
+          SELECT s.id, s.day_of_week AS day, s.start_time AS start, s.end_time AS end,
+            s.teacher_id AS teacherId, t.name AS teacherName, s.unit, s.subject, s.class_name AS className
+          FROM schedules s LEFT JOIN teachers t ON t.id = s.teacher_id
+          WHERE s.unit IN ('SMP', 'MA', 'PESANTREN', 'UMUM') AND (? = 'ALL' OR s.unit = ?)
+            AND COALESCE(s.schedule_type, 'REGULER') = 'REGULER'
+        `).all(unit, unit) as Parameters<typeof calculateScheduleCompliance>[0]['schedules'],
+        badal: sqliteDb.prepare(`
+          SELECT b.schedule_id AS scheduleId, b.date, b.badal_teacher_id AS teacherId
+          FROM badal_assignments b
+          WHERE b.date >= ? || '-01' AND b.date < date(? || '-01', '+1 month')
+            AND b.status IN ('APPROVED', 'COMPLETED') AND COALESCE(b.badal_teacher_id, '') <> ''
+          ORDER BY CASE b.status WHEN 'COMPLETED' THEN 0 ELSE 1 END, b.created_at DESC, b.id
+        `).all(month, month) as Parameters<typeof calculateScheduleCompliance>[0]['badal'],
+        teacherNames: new Map((sqliteDb.prepare('SELECT id, name FROM teachers').all() as { id: string; name: string }[])
+          .map(t => [t.id, t.name])),
+      }) : undefined;
       res.setHeader('Cache-Control', 'no-store');
       res.json({
-        entries: entries.filter(row => includeLegacy === 'true' || row.attendanceVerified || row.journalVerified),
-        legacyAttendance: entries.filter(row => !row.attendanceVerified).length,
+        entries: entries.filter(row => includeLegacy === 'true' || row.attendanceVerified || row.journalVerified)
+          .map(({ hasPresence: _hasPresence, hasJournal: _hasJournal, scheduleId: _scheduleId, assignedTeacherId: _assignedTeacherId, ...row }) => row),
+        compliance,
+        legacyAttendance: entries.filter(row => row.hasPresence && !row.attendanceVerified).length,
         legacyJournals: entries.filter(row => row.hasLegacyJournal).length,
       });
     } catch (error) {

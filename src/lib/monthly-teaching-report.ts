@@ -1,4 +1,5 @@
 import { utils, writeFile, type WorkBook, type WorkSheet } from 'xlsx';
+import { complianceColumns, complianceNotes, complianceOutcome, complianceValues, type ScheduleCompliance } from './teaching-schedule-compliance';
 
 export type TeachingEntry = {
   id: string;
@@ -22,10 +23,10 @@ export type TeachingEntry = {
   assignmentGiven: string | null;
 };
 
-export type TeachingReport = { entries: TeachingEntry[]; legacyAttendance: number; legacyJournals: number };
+export type TeachingReport = { entries: TeachingEntry[]; legacyAttendance: number; legacyJournals: number; compliance?: ScheduleCompliance };
 export type TeachingReportFilters = { month: string; unit: string; verifiedOnly: boolean };
 
-const UNIT_LABELS: Record<string, string> = { ALL: 'Semua unit', PESANTREN: 'Pesantren', SMP: 'SMP', MA: 'MA' };
+const UNIT_LABELS: Record<string, string> = { ALL: 'Semua unit', PESANTREN: 'Pesantren', SMP: 'SMP', MA: 'MA', UMUM: 'Umum' };
 const STATUS_LABELS: Record<string, string> = {
   HADIR_JURNAL_KOSONG: 'Hadir, jurnal belum diisi',
   SELESAI: 'Selesai',
@@ -102,28 +103,57 @@ export function buildTeachingWorkbook(report: TeachingReport, filters: TeachingR
   const school = 'BAITUL QUR’AN AL-IKHWAN';
   const book = utils.book_new();
   book.Props = { Title: filenameTitle, Subject: scope, Company: school, Author: school };
-  const recap = utils.aoa_to_sheet([
-    [school],
-    [filenameTitle],
-    [scope],
-    [],
-    ['Guru unik', summary.teacherCount, 'Sesi presensi', summary.totals.attendance, 'Jurnal', summary.totals.journals],
-    ['Sesi oleh guru badal', summary.totals.substitutes, 'Presensi: atribusi belum lengkap', report.legacyAttendance,
-      'Jurnal: atribusi belum lengkap', report.legacyJournals],
-    [],
-    ['No.', 'Unit', 'Nama guru', 'Sesi presensi', 'Jurnal tercatat', 'Sesi badal*'],
-    ...summary.rows.map((row, i) => [i + 1, unitLabel(row.unit), row.teacher, row.attendance, row.journals, row.substitutes]),
-    ['', '', 'TOTAL', summary.totals.attendance, summary.totals.journals, summary.totals.substitutes],
-    [],
-    ['* Sesi badal merupakan bagian dari sesi presensi, bukan tambahan.'],
-    ['Verifikasi presensi dan jurnal dinilai terpisah; angka rekap mengikuti pilihan sumber catatan.'],
-    ['Jumlah atribusi belum lengkap merujuk pada seluruh catatan di periode/unit, termasuk yang tidak masuk mode terverifikasi.'],
-  ]);
-  const footer = 10 + summary.rows.length;
-  applySheetLayout(recap, [23, 18, 41, 19, 32, 16], [0, 1, 2, footer, footer + 1, footer + 2]);
-  recap['!rows'] = [{ hpt: 21 }, { hpt: 25 }, { hpt: 19 }];
-  recap['!autofilter'] = { ref: `A8:F${8 + summary.rows.length}` };
-  utils.book_append_sheet(book, recap, 'Ringkasan KBM');
+  if (report.compliance) {
+    const data = report.compliance;
+    const cutoff = `Dihitung sampai ${data.asOfDate} ${data.asOfTime} WIB • Hanya sesi terjadwal yang sudah selesai`;
+    const notes = [...complianceNotes, '¹ Bagian dari Tidak presensi. ² Bagian dari Presensi tercatat.'];
+    if (data.beforeReportingStart) notes.push('Rekap berbasis jadwal tersedia mulai Oktober 2026.');
+    const headers = ['No.', 'Nama guru', 'Unit jadwal', ...complianceColumns.map(column => column.label), 'Catatan jadwal'];
+    const recap = utils.aoa_to_sheet([
+      [school], [filenameTitle], [scope], [cutoff], [],
+      headers,
+      ...data.rows.map((row, i) => [i + 1, row.teacher, row.units.map(unitLabel).join(', '), ...complianceValues(row), row.partialSchedule ? 'Jadwal historis tidak lengkap' : '']),
+      ['', 'TOTAL', '', ...complianceValues(data.totals), data.totals.partialSchedule ? 'Jadwal historis tidak lengkap' : ''],
+      [],
+      ...notes.map(note => [note]),
+    ]);
+    const footerStart = 8 + data.rows.length;
+    applySheetLayout(recap, [7, 30, 24, ...complianceColumns.map(col => Math.max(16, col.label.length + 1)), 32],
+      [0, 1, 2, 3, ...notes.map((_, index) => footerStart + index)]);
+    recap['!autofilter'] = { ref: `A6:${utils.encode_col(headers.length - 1)}${6 + data.rows.length}` };
+    recap['!rows'] = [{ hpt: 21 }, { hpt: 25 }, { hpt: 19 }];
+    for (let r = 6; r <= 6 + data.rows.length; r++) {
+      complianceColumns.forEach((col, i) => {
+        if (!('percent' in col)) return;
+        const cell = recap[utils.encode_cell({ r, c: i + 3 })];
+        if (cell?.t === 'n') cell.z = '0.0%';
+      });
+    }
+    utils.book_append_sheet(book, recap, 'Ringkasan KBM');
+  } else {
+    const recap = utils.aoa_to_sheet([
+      [school],
+      [filenameTitle],
+      [scope],
+      [],
+      ['Guru unik', summary.teacherCount, 'Sesi presensi', summary.totals.attendance, 'Jurnal', summary.totals.journals],
+      ['Sesi oleh guru badal', summary.totals.substitutes, 'Presensi: atribusi belum lengkap', report.legacyAttendance,
+        'Jurnal: atribusi belum lengkap', report.legacyJournals],
+      [],
+      ['No.', 'Unit', 'Nama guru', 'Sesi presensi', 'Jurnal tercatat', 'Sesi badal*'],
+      ...summary.rows.map((row, i) => [i + 1, unitLabel(row.unit), row.teacher, row.attendance, row.journals, row.substitutes]),
+      ['', '', 'TOTAL', summary.totals.attendance, summary.totals.journals, summary.totals.substitutes],
+      [],
+      ['* Sesi badal merupakan bagian dari sesi presensi, bukan tambahan.'],
+      ['Verifikasi presensi dan jurnal dinilai terpisah; angka rekap mengikuti pilihan sumber catatan.'],
+      ['Jumlah atribusi belum lengkap merujuk pada seluruh catatan di periode/unit, termasuk yang tidak masuk mode terverifikasi.'],
+    ]);
+    const footer = 10 + summary.rows.length;
+    applySheetLayout(recap, [23, 18, 41, 19, 32, 16], [0, 1, 2, footer, footer + 1, footer + 2]);
+    recap['!rows'] = [{ hpt: 21 }, { hpt: 25 }, { hpt: 19 }];
+    recap['!autofilter'] = { ref: `A8:F${8 + summary.rows.length}` };
+    utils.book_append_sheet(book, recap, 'Ringkasan KBM');
+  }
 
   const details = utils.aoa_to_sheet([
     [school],
@@ -150,6 +180,25 @@ export function buildTeachingWorkbook(report: TeachingReport, filters: TeachingR
   details['!rows'] = [{ hpt: 21 }, { hpt: 25 }, { hpt: 19 }];
   details['!autofilter'] = { ref: `A5:Q${5 + report.entries.length}` };
   utils.book_append_sheet(book, details, 'Rincian KBM');
+  if (report.compliance) {
+    const { slots } = report.compliance;
+    const sheet = utils.aoa_to_sheet([
+      [school], ['RINCIAN SESI TERJADWAL'], [scope], [],
+      ['Tanggal', 'Mulai (WIB)', 'Selesai (WIB)', 'Unit', 'Kelas', 'Mata pelajaran', 'Guru bertugas', 'Badal',
+        'Presensi', 'Izin/Sakit', 'Jurnal', 'Dasar tanggal'],
+      ...slots.map(row => [
+        excelDate(row.date), row.start, row.end, unitLabel(row.unit), row.className, row.subject, row.teacherName,
+        row.badal ? 'Ya' : 'Tidak', complianceOutcome(row.attendance), row.leave ? teachingStatusLabel(row.leave) : '', complianceOutcome(row.journal),
+        row.historicalOnly ? 'Bukti bertanggal / Badal' : 'Jadwal tersedia / Badal',
+      ]),
+    ]);
+    for (let r = 6; r <= 5 + slots.length; r++) {
+      if (sheet['A' + r]?.t === 'n') sheet['A' + r].z = 'dd/mm/yyyy';
+    }
+    applySheetLayout(sheet, [15, 16, 16, 16, 17, 28, 38, 10, 25, 14, 25, 27], [0, 1, 2]);
+    sheet['!autofilter'] = { ref: `A5:L${5 + slots.length}` };
+    utils.book_append_sheet(book, sheet, 'Rincian Jadwal');
+  }
   return book;
 }
 
