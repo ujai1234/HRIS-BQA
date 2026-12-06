@@ -148,7 +148,7 @@ export function MonthlyTeachingReport() {
             <dd className="mt-1 text-2xl font-bold tabular-nums">{number.format(value)}</dd>
           </div>)}
         </dl>
-        <p className="text-xs text-slate-600 dark:text-slate-300">Patokan: jadwal reguler yang tersimpan. Perubahan jadwal lama, hari libur, atau pembatalan yang tidak tercatat dapat memengaruhi angka.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-300">Satu sesi pelajaran dihitung sekali dari jadwal reguler setiap guru, bukan per hari atau jumlah JP. Presensi staf tidak masuk laporan ini. Hari libur atau perubahan jadwal tanpa catatan bisa memengaruhi angka.</p>
         {compliance.totals.partialSchedule && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           Ada catatan di luar hari jadwal saat ini. Catatan tetap tampil, tetapi persentase guru terdampak dan total dikosongkan karena jadwal lama tidak lengkap.
         </p>}

@@ -5,6 +5,7 @@ import type { AttendanceRecord } from '../types';
 import { buildAdminDashboard, dashboardUnits, hasDashboardPresence, percent, unitLabel, type DashboardGrouping, type DashboardUnit } from '../lib/admin-dashboard-data';
 import { formatRupiah, formatIndonesianDate, parsePeriodPrefix } from '../utils/formatters';
 import { AdminOfficialReportModal } from './AdminOfficialReportModal';
+import { isStaffAttendanceSchedule } from '../utils/teachingActivity';
 import { TeacherNotes } from './TeacherNotes';
 
 const card = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:bg-slate-900';
@@ -106,7 +107,7 @@ export const AdminDashboard: React.FC = () => {
       label: total.label, base: total.base + Number(item.baseSalary || 0), honor: total.honor + item.teachingHonorarium,
       transport: total.transport + item.totalTransport, other: total.other + (item.monthlyMealAllowance ?? 0) + (item.tahfidzHonorarium ?? 0),
     }), { label: unitLabel(u), base: 0, honor: 0, transport: 0, other: 0 }));
-  const regularSchedules = schedules.filter(s => (!s.scheduleType || s.scheduleType === 'REGULER') && (unit === 'ALL' || s.unit === unit));
+  const regularSchedules = schedules.filter(s => !isStaffAttendanceSchedule(s.id) && (!s.scheduleType || s.scheduleType === 'REGULER') && (unit === 'ALL' || s.unit === unit));
   const pendingLearning = learningNeedRequests.filter(r => r.status === 'PENDING').length;
   const pendingExpenses = expenses.filter(e => e.status === 'PENDING').length;
   const pendingBadal = badalAssignments.filter(b => b.status === 'PENDING').length;
@@ -148,6 +149,7 @@ export const AdminDashboard: React.FC = () => {
           <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/badal')}>Badal{dashboardDataError ? '' : ': ' + pendingBadal}</button>
           <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/laporan-staff')}>Pengeluaran staf{dashboardDataError ? '' : ': ' + pendingExpenses}</button>
           <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/laporan-kbm')}>Buka Laporan KBM bulanan</button>
+          <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/laporan-staff')}>Presensi staf</button>
         </div>
       </section>
 

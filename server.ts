@@ -7,7 +7,7 @@ import cors from 'cors';
 import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
 import { eq, and, or, inArray, desc, like, ne } from 'drizzle-orm';
-import { calculateLatePenalty } from './src/utils/formatters';
+import { calculateLatePenalty, getWibClock } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./src/lib/auth";
 import { makeAttendanceJournalLookup } from './src/lib/attendance-journal-join';
@@ -964,8 +964,9 @@ async function startServer() {
         return res.status(404).json({ error: 'Staff member not found' });
       }
 
-      const todayStr = date || new Date().toISOString().split('T')[0];
-      const timeStr = clockInTime || `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+      const clock = getWibClock();
+      const todayStr = date || clock.date;
+      const timeStr = clockInTime || clock.time;
       const schedId = `SCHED-STAFF-${staffId}`;
 
       // Pastikan jadwal operasional staff terdaftar agar foreign key tidak error
@@ -992,6 +993,7 @@ async function startServer() {
       const existingAtt = await db.query.attendances.findFirst({
         where: and(
           eq(schema.attendances.teacherId, staffId),
+          eq(schema.attendances.scheduleId, schedId),
           eq(schema.attendances.date, todayStr)
         )
       });
@@ -1196,6 +1198,7 @@ async function startServer() {
         )
         WHERE a.date >= ? || '-01' AND a.date < date(? || '-01', '+1 month')
           AND (s.unit IN ('SMP', 'MA', 'PESANTREN') OR (? = 'true' AND s.unit = 'UMUM'))
+          AND s.id NOT LIKE 'SCHED-STAFF-%'
           AND (? = 'ALL' OR s.unit = ?)
           AND COALESCE(a.attendance_type, 'KBM_REGULER') = 'KBM_REGULER'
           AND a.exam_session_id IS NULL
@@ -1229,6 +1232,7 @@ async function startServer() {
             s.teacher_id AS teacherId, t.name AS teacherName, s.unit, s.subject, s.class_name AS className
           FROM schedules s LEFT JOIN teachers t ON t.id = s.teacher_id
           WHERE s.unit IN ('SMP', 'MA', 'PESANTREN', 'UMUM') AND (? = 'ALL' OR s.unit = ?)
+            AND s.id NOT LIKE 'SCHED-STAFF-%'
             AND COALESCE(s.schedule_type, 'REGULER') = 'REGULER'
         `).all(unit, unit) as Parameters<typeof calculateScheduleCompliance>[0]['schedules'],
         badal: sqliteDb.prepare(`

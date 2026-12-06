@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { getWibClock } from '../utils/formatters';
 import { useHRIS } from '../context/HRISContext';
 import { InventoryModule } from './StaffModules/InventoryModule';
 import { KitchenModule } from './StaffModules/KitchenModule';
@@ -81,7 +82,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ initialTab = 'presensi' })
               <span>•</span>
               <span>{currentUser?.position || 'Staff'}</span>
               <span>•</span>
-              <span className="font-mono text-[11px]">{new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
+              <span className="font-mono text-[11px]">{new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })}</span>
             </div>
           </div>
         </div>
@@ -97,6 +98,10 @@ export const StaffView: React.FC<StaffViewProps> = ({ initialTab = 'presensi' })
           </span>
         </div>
       </div>
+
+      {activeTab === 'presensi' && <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">
+        {getWibClock().weekday === 'Ahad' ? 'Ahad bukan hari wajib presensi. Presensi tambahan tidak masuk target bulanan.' : 'Presensi wajib Senin–Sabtu, satu kali per hari kerja (WIB).'}
+      </p>}
 
       {/* ========================================================= */}
       {/* SECTION KHUSUS: DAFTAR TUGAS LANGSUNG DARI KETUA SARPRAS  */}
