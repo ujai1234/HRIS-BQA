@@ -319,9 +319,12 @@ export interface TahfidzPayrollItem {
   totalMaghribIzin: number;
   totalSubuhSakit: number;
   totalMaghribSakit: number;
-  totalJP: number; // totalSubuhHadir + totalMaghribHadir
-  ratePerJP: number; // Rp 40.000
-  totalHonor: number; // totalJP × ratePerJP
+  totalJP: number; // Semua sesi Hadir, termasuk tugas rutin
+  ratePerJP: number | null; // null jika tarif beragam atau tidak ada honornya
+  paidSessions?: number;
+  routineSessions?: number;
+  needsReview?: number;
+  totalHonor: number;
   presentDates: string[];
 }
 
@@ -331,6 +334,10 @@ export interface TahfidzPayrollSummary {
   totalJP: number;
   totalSubuhJP: number;
   totalMaghribJP: number;
+  paidSessions?: number;
+  routineSessions?: number;
+  needsReview?: number;
+  unmappedTeachers?: number;
   totalHonor: number;
   generatedDate: string;
   items: TahfidzPayrollItem[];
