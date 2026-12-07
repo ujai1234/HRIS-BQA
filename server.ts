@@ -1,3 +1,4 @@
+import { isPortalImage, verifySppPayment } from './src/lib/portal-payment';
 import { canSubmitKitchenMenu, kitchenMenuValues, listKitchenMenus, saveKitchenMenu } from './src/lib/kitchen-menu-store';
 import { isStaffDay, isStaffMonth } from './src/lib/staff-report-filter';
 import express from 'express';
@@ -9,7 +10,7 @@ import cors from 'cors';
 
 import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
-import { eq, and, or, inArray, desc, like, ne } from 'drizzle-orm';
+import { eq, and, or, inArray, desc, like, ne, getTableColumns } from 'drizzle-orm';
 import { calculateLatePenalty, getWibClock } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./src/lib/auth";
@@ -38,7 +39,7 @@ async function startServer() {
   app.use(cors({
     origin: (origin, callback) => {
       // Allow requests with no origin (mobile apps, curl, Postman)
-      if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.baitulquranalikhwan.cloud') || origin.startsWith('http://keuangan.baitulquranalikhwan.cloud') || origin.startsWith('https://www.keuangan.baitulquranalikhwan.cloud')) {
+      if (!origin || allowedOrigins.includes(origin) || origin === 'https://www.keuangan.baitulquranalikhwan.cloud') {
         callback(null, true);
       } else {
         callback(new Error(`CORS: origin ${origin} not allowed`));
@@ -47,6 +48,10 @@ async function startServer() {
     credentials: true
   }));
   app.use(express.json({ limit: '10mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
 
   // Health check for Cloud Run and monitoring
   app.get('/api/health', (_req, res) => {
@@ -110,7 +115,7 @@ async function startServer() {
       const teacher = await db.query.teachers.findFirst({
         where: eq(schema.teachers.id, userRecord.teacherId)
       });
-      if (!teacher || (teacher.role !== 'ADMIN' && teacher.role !== 'KEUANGAN')) {
+      if (!teacher?.isActive || (teacher.role !== 'ADMIN' && teacher.role !== 'KEUANGAN')) {
          res.status(403).json({ error: 'Akses ditolak. Hanya bagian keuangan dan admin yang diizinkan.' });
          return;
       }
@@ -306,33 +311,13 @@ async function startServer() {
     }
   });
 
-  financeRouter.post('/spp/verify/:id', async (req, res) => {
+  financeRouter.post('/spp/verify/:id', (req, res) => {
     try {
-      const { id } = req.params;
-      const payment = await db.query.payments.findFirst({ where: eq(schema.payments.id, id) });
-      if (!payment) return res.status(404).json({ error: 'Not found' });
-      
-      await db.update(schema.payments).set({ status: 'LUNAS' }).where(eq(schema.payments.id, id));
-      
-      // Auto insert transaction
-      let cat = await db.query.financeCategories.findFirst({ where: eq(schema.financeCategories.name, 'Pemasukan SPP') });
-      if (!cat) {
-        const ins = await db.insert(schema.financeCategories).values({ name: 'Pemasukan SPP', type: 'INCOME' }).returning();
-        cat = ins[0];
-      }
-      
-      await db.insert(schema.financeTransactions).values({
-        categoryId: cat.id,
-        amount: payment.amount,
-        date: new Date().toISOString().split('T')[0],
-        description: `Pembayaran SPP ${payment.billingMonth} (${payment.studentId})`,
-        referenceType: 'SANTRI',
-        referenceId: payment.id
-      });
-
-      res.json({ success: true });
-    } catch (e) {
-      res.status(500).json({ error: 'Server error' });
+      const result = verifySppPayment(sqliteDb, req.params.id, todayWib());
+      res.status(result.status).json(result.status === 200 ? { success: true } : { error: result.error });
+    } catch (error) {
+      console.error('Failed to verify SPP:', error);
+      res.status(500).json({ error: 'Verifikasi belum disimpan. Silakan coba lagi.' });
     }
   });
 
@@ -340,6 +325,7 @@ async function startServer() {
     try {
       const { id } = req.params;
       const data = req.body;
+      if (data.status === 'LUNAS') return res.status(409).json({ error: 'Gunakan verifikasi untuk pelunasan.' });
       const updated = await db.update(schema.payments)
         .set({
           amount: data.amount,
@@ -347,9 +333,9 @@ async function startServer() {
           billingMonth: data.billingMonth,
           paymentDate: data.paymentDate,
         })
-        .where(eq(schema.payments.id, id))
+        .where(and(eq(schema.payments.id, id), ne(schema.payments.status, 'LUNAS')))
         .returning();
-      if (updated.length === 0) return res.status(404).json({ error: 'Not found' });
+      if (updated.length === 0) return res.status(409).json({ error: 'Tagihan tidak ditemukan atau sudah lunas. Gunakan koreksi bendahara.' });
       res.json(updated[0]);
     } catch (e) {
       console.error(e);
@@ -361,9 +347,9 @@ async function startServer() {
     try {
       const { id } = req.params;
       const deleted = await db.delete(schema.payments)
-        .where(eq(schema.payments.id, id))
+        .where(and(eq(schema.payments.id, id), ne(schema.payments.status, 'LUNAS')))
         .returning();
-      if (deleted.length === 0) return res.status(404).json({ error: 'Not found' });
+      if (deleted.length === 0) return res.status(409).json({ error: 'Tagihan tidak ditemukan atau sudah lunas. Gunakan koreksi bendahara.' });
       res.json({ success: true });
     } catch (e) {
       console.error(e);
@@ -445,13 +431,19 @@ async function startServer() {
 
 
 
+  function portalStudentSummary(student: typeof schema.students.$inferSelect) {
+    const { id, nis, name, gender, className, classPesantren, status, halqah, tingkatan } = student;
+    return { id, nis, name, gender, className, classPesantren, status, halqah, tingkatan };
+  }
+
   // Portal Santri Integration Endpoints
   
   // 1. Get Linked Students for a Parent
-  app.get('/api/parents/:userId/students', async (req, res) => {
+  app.get('/api/parents/:userId/students', requireParentAuth, async (req, res) => {
     try {
       const { userId } = req.params;
-      
+      if (userId !== (req as any).authenticatedUserId) return res.status(403).json({ error: 'Akses ditolak.' });
+
       const parentRecord = await db.query.parents.findFirst({
         where: eq(schema.parents.userId, userId)
       });
@@ -465,7 +457,7 @@ async function startServer() {
       });
 
       if (linkRecords.length === 0) {
-        return res.json({ success: true, data: [], message: "Belum ada santri yang dihubungkan." });
+        return res.json({ success: true, data: [], pending: Boolean(parentRecord.portalLinkNis), message: "Belum ada santri yang dihubungkan." });
       }
 
       const studentsData = [];
@@ -474,108 +466,68 @@ async function startServer() {
           where: eq(schema.students.id, link.studentId)
         });
         if (studentData) {
-          studentsData.push(studentData);
+          studentsData.push(portalStudentSummary(studentData));
         }
       }
 
-      res.json({ success: true, data: studentsData });
+      res.json({ success: true, data: studentsData, pending: Boolean(parentRecord.portalLinkNis) });
     } catch (error) {
       console.error('Error fetching parent student:', error);
       res.status(500).json({ error: 'Terjadi kesalahan pada server.' });
     }
   });
 
-  // 2. Link Student via NIS and No KK
-  app.post('/api/portal/link-student', async (req, res) => {
+  // A self-service request never grants access. Staff verifies identity and links
+  // the account in Master Wali, independently of the NIS supplied here.
+  app.post('/api/portal/link-student', requireParentAuth, async (req, res) => {
     try {
-      const { userId, nis, kkNumber } = req.body;
-      
-      if (!userId || !nis || !kkNumber) {
-        return res.status(400).json({ error: 'Data tidak lengkap. Mohon isi NIS dan Nomor Kartu Keluarga.' });
+      const userId = (req as any).authenticatedUserId as string;
+      const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+      if (!nis || nis.length > 40 || !/^[A-Za-z0-9. /_-]+$/.test(nis)) {
+        return res.status(400).json({ error: 'Masukkan NIS yang valid.' });
       }
-
-      const validatingStudent = await db.query.students.findFirst({
-        where: and(
-          eq(schema.students.nis, nis),
-          eq(schema.students.kkNumber, kkNumber)
-        )
-      });
-
-      if (!validatingStudent) {
-        return res.status(404).json({ error: 'Data santri dengan NIS dan No KK tersebut tidak ditemukan. Mohon periksa kembali data Anda.' });
-      }
-
-      const siblings = await db.query.students.findMany({
-        where: eq(schema.students.kkNumber, kkNumber)
-      });
-
-      let parentRecord = await db.query.parents.findFirst({
-        where: eq(schema.parents.userId, userId)
-      });
-
-      if (!parentRecord) {
-        const newParent = await db.insert(schema.parents).values({
-          id: `PRT-${Date.now()}`,
-          userId: userId,
-          kkNumber: kkNumber,
-        }).returning();
-        parentRecord = newParent[0];
-      }
-
-      for (const sibling of siblings) {
-        const existingLink = await db.query.studentParents.findFirst({
-          where: and(
-            eq(schema.studentParents.studentId, sibling.id),
-            eq(schema.studentParents.parentId, parentRecord.id)
-          )
-        });
-
-        if (!existingLink) {
-          await db.insert(schema.studentParents).values({
-            id: `SP-${Date.now()}-${sibling.id.substring(0,4)}`,
-            studentId: sibling.id,
-            parentId: parentRecord.id,
-            relation: 'ORANG_TUA'
-          });
+      db.transaction(tx => {
+        const parent = tx.select({id: schema.parents.id}).from(schema.parents)
+          .where(eq(schema.parents.userId, userId)).get();
+        if (parent) {
+          tx.update(schema.parents).set({ portalLinkNis: nis }).where(eq(schema.parents.id, parent.id)).run();
+        } else {
+          tx.insert(schema.parents).values({ id: randomUUID(), userId, portalLinkNis: nis }).run();
         }
-      }
-
-      res.json({ success: true, data: validatingStudent, message: `Berhasil menghubungkan akun dengan data santri. Ditemukan ${siblings.length} data keluarga.` });
+      }, { behavior: 'immediate' });
+      res.status(202).json({ success: true, pending: true, message: 'Permintaan dikirim. Hubungi TU untuk verifikasi dan aktivasi akses santri.' });
     } catch (error) {
-      console.error('Error linking student:', error);
-      res.status(500).json({ error: 'Terjadi kesalahan pada server.' });
+      console.error('Error creating guardian access request:', error);
+      res.status(500).json({ error: 'Permintaan belum tersimpan. Coba lagi.' });
     }
   });
 
   // Tahfidz App Integration - Progress
-  app.get('/api/tahfidz/student-progress/:studentId', async (req, res) => {
+  app.get('/api/tahfidz/student-progress/:studentId', requireParentAuth, requireLinkedStudent, async (req, res) => {
     try {
       const { studentId } = req.params;
       
       const evaluations = await db.query.tahfidzEvaluations.findMany({
         where: eq(schema.tahfidzEvaluations.studentId, studentId),
-        orderBy: (t, { desc }) => [desc(t.createdAt)],
+        orderBy: (t, { desc }) => [desc(t.date), desc(t.createdAt)],
         limit: 1
       });
       
       const tasmiList = await db.query.tahfidzTasmi.findMany({
         where: eq(schema.tahfidzTasmi.studentId, studentId),
-        orderBy: (t, { desc }) => [desc(t.createdAt)],
+        orderBy: (t, { desc }) => [desc(t.date), desc(t.createdAt)],
         limit: 1
       });
 
       const lastEval = evaluations.length > 0 ? evaluations[0] : null;
       const lastTasmi = tasmiList.length > 0 ? tasmiList[0] : null;
 
-      const fallbackJuzCompleted = lastEval?.juzCompleted || 2;
-      const fallbackTasmi = lastTasmi || { score: 85, predicate: 'Mumtaz', juz: 30 };
-
       res.json({
         success: true,
         data: {
-          juzCompleted: lastEval?.juzCompleted || fallbackJuzCompleted,
+          juzCompleted: lastEval?.juzCompleted ?? null,
           lastEvaluation: lastEval,
-          lastTasmi: fallbackTasmi
+          lastTasmi
         }
       });
     } catch (error) {
@@ -585,12 +537,12 @@ async function startServer() {
   });
 
   // GET /api/tahfidz/evaluations/:studentId — Riwayat Evaluasi Harian Tahfidz
-  app.get('/api/tahfidz/evaluations/:studentId', async (req, res) => {
+  app.get('/api/tahfidz/evaluations/:studentId', requireParentAuth, requireLinkedStudent, async (req, res) => {
     try {
       const { studentId } = req.params;
       const list = await db.query.tahfidzEvaluations.findMany({
         where: eq(schema.tahfidzEvaluations.studentId, studentId),
-        orderBy: (t, { desc }) => [desc(t.createdAt)],
+        orderBy: (t, { desc }) => [desc(t.date), desc(t.createdAt)],
         limit: 30
       });
       res.json({ success: true, data: list });
@@ -601,12 +553,15 @@ async function startServer() {
   });
 
   // POST /api/tahfidz/evaluations — Input Evaluasi Harian Tahfidz baru
-  app.post('/api/tahfidz/evaluations', async (req, res) => {
+  app.post('/api/tahfidz/evaluations', requireStaff, requireAdmin, async (req, res) => {
     try {
-      const { studentId, date, session: evalSession, juzCompleted, status, notes, teacherName } = req.body;
-      if (!studentId || !date || !evalSession || !status) {
+      const { studentId, date, session: evalSession, juzCompleted, status, notes } = req.body;
+      const teacherName = (req as any).staff.name;
+      if (typeof studentId !== 'string' || typeof date !== 'string' || !isStaffDay(date) || !['Subuh', 'Maghrib'].includes(evalSession) || typeof status !== 'string' || !status.trim() || !Number.isInteger(juzCompleted) || juzCompleted < 0 || juzCompleted > 30) {
         return res.status(400).json({ error: 'Data evaluasi tidak lengkap' });
       }
+      const student = await db.query.students.findFirst({ where: eq(schema.students.id, studentId) });
+      if (!student) return res.status(404).json({ error: 'Santri tidak ditemukan.' });
       const newEval = await db.insert(schema.tahfidzEvaluations).values({
         id: `EVAL-${Date.now()}`,
         studentId,
@@ -625,7 +580,7 @@ async function startServer() {
   });
 
   // GET /api/parent-feedbacks — Ambil semua masukan wali untuk Admin
-  app.get('/api/parent-feedbacks', async (_req, res) => {
+  app.get('/api/parent-feedbacks', requireStaff, requireAdmin, async (_req, res) => {
     try {
       // Manual join via two queries or simply fetch users to map names
       const feedbacks = await db.query.parentFeedbacks.findMany({
@@ -651,7 +606,7 @@ async function startServer() {
   });
 
   // PUT /api/parent-feedbacks/:id/reply — Admin membalas masukan
-  app.put('/api/parent-feedbacks/:id/reply', async (req, res) => {
+  app.put('/api/parent-feedbacks/:id/reply', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { id } = req.params;
       const { adminResponse } = req.body;
@@ -690,7 +645,11 @@ async function startServer() {
     try {
       const parent = (req as any).authenticatedParent;
       const { studentId, category, message } = req.body;
-      if (!message || message.trim() === '') {
+      if (parent.isNew) return res.status(403).json({ error: 'Akun wali belum terdaftar.' });
+      if (studentId && (typeof studentId !== 'string' || !await verifyStudentOwnership(parent.id, studentId))) {
+        return res.status(403).json({ error: 'Akses ditolak: bukan santri Anda.' });
+      }
+      if (typeof message !== 'string' || !message.trim() || message.length > 4000) {
         return res.status(400).json({ error: 'Pesan masukan tidak boleh kosong.' });
       }
       const newFeedback = await db.insert(schema.parentFeedbacks).values({
@@ -746,7 +705,7 @@ async function startServer() {
    * Proxy yang mengambil rekap honor Ustadz Tahfidz, lalu mencocokkan
    * teacherId berdasarkan username/nama ke data guru HRIS.
    */
-  app.get('/api/tahfidz/payroll', async (req, res) => {
+  app.get('/api/tahfidz/payroll', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { bulan, tahun } = req.query;
       if (!bulan || !tahun) {
@@ -2266,92 +2225,16 @@ async function startServer() {
     return !!relation;
   };
 
-  // ====== PORTAL SANTRI (SIS) APIS ======
-  app.get('/api/students', async (req, res) => {
-    try {
-      const allStudents = await db.query.students.findMany();
-      res.json(allStudents);
-    } catch (err) {
-      res.status(500).json({ error: 'Failed to fetch students' });
+  async function requireLinkedStudent(req: any, res: any, next: any) {
+    const parent = req.authenticatedParent;
+    if (!parent || parent.isNew || !await verifyStudentOwnership(parent.id, req.params.studentId)) {
+      return res.status(403).json({ error: 'Akses ditolak: bukan santri Anda.' });
     }
-  });
+    next();
+  }
 
-  app.get('/api/parents', async (req, res) => {
-    try {
-      const allParents = await db.query.parents.findMany();
-      res.json(allParents);
-    } catch (err) {
-      res.status(500).json({ error: 'Failed to fetch parents' });
-    }
-  });
-
-  app.post('/api/parents/auth', async (req, res) => {
-    try {
-      const { email, password } = req.body;
-      const lowerEmail = email.toLowerCase();
-      // Simple case-insensitive auth logic
-      const authUser = await db.query.user.findFirst({
-        where: eq(schema.user.email, lowerEmail)
-      });
-      
-      if (!authUser) return res.status(401).json({ error: 'Email tidak terdaftar' });
-      
-      // Check demo password - in production use bcrypt/Better Auth properly
-      if (password !== 'password123' && password !== 'admin') {
-         return res.status(401).json({ error: 'Password salah' });
-      }
-
-      // Find parent record
-      const parent = await db.query.parents.findFirst({
-        where: eq(schema.parents.userId, authUser.id)
-      });
-      
-      if (!parent) return res.status(404).json({ error: 'Data wali tidak ditemukan' });
-
-      // Find linked students
-      const relations = await db.query.studentParents.findMany({
-        where: eq(schema.studentParents.parentId, parent.id)
-      });
-      
-      let studentId = null;
-      let studentName = null;
-      if (relations.length > 0) {
-        studentId = relations[0].studentId;
-        const student = await db.query.students.findFirst({
-          where: eq(schema.students.id, studentId)
-        });
-        if (student) studentName = student.name;
-      }
-
-      res.json({
-        id: parent.id,
-        name: authUser.name,
-        role: 'WALI_SANTRI',
-        studentId: studentId,
-        studentName: studentName
-      });
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Login failed' });
-    }
-  });
-  // [PROTECTED] GET /api/payments — hanya data santri milik wali yang login
-  app.get('/api/payments', requireParentAuth, async (req, res) => {
-    try {
-      const parent = (req as any).authenticatedParent;
-      const relations = await db.query.studentParents.findMany({
-        where: eq(schema.studentParents.parentId, parent.id)
-      });
-      const studentIds = relations.map((r: any) => r.studentId);
-      if (studentIds.length === 0) return res.json({ data: [] });
-      const payments = await db.query.payments.findMany({
-        where: inArray(schema.payments.studentId, studentIds)
-      });
-      res.json({ data: payments });
-    } catch (err) {
-      res.status(500).json({ error: 'Failed to fetch payments' });
-    }
-  });
+  // Login wali lama dinonaktifkan. Gunakan sesi Better Auth.
+  app.post('/api/parents/auth', (_req, res) => res.status(410).json({ error: 'Gunakan halaman login Portal Santri.' }));
 
   // [PROTECTED] POST /api/students/:studentId/payments/:payId/upload
   app.post('/api/students/:studentId/payments/:payId/upload', requireParentAuth, async (req, res) => {
@@ -2360,12 +2243,16 @@ async function startServer() {
       const parent = (req as any).authenticatedParent;
       const isOwner = await verifyStudentOwnership(parent.id, studentId);
       if (!isOwner) return res.status(403).json({ error: 'Akses ditolak: bukan santri Anda.' });
-      const { receiptUrl } = req.body;
-      const updated = await db.update(schema.payments)
-        .set({ status: 'MENUNGGU_VERIFIKASI', receiptUrl })
-        .where(eq(schema.payments.id, payId))
-        .returning();
-      res.json({ success: true, data: updated[0] });
+      const { receiptUrl } = req.body ?? {};
+      if (receiptUrl !== 'BAYAR_CASH' && !isPortalImage(receiptUrl)) {
+        return res.status(400).json({ error: 'Bukti bayar harus berupa gambar JPEG, PNG, atau WebP.' });
+      }
+      const updated = db.update(schema.payments).set({ status: 'MENUNGGU_VERIFIKASI', receiptUrl })
+        .where(and(eq(schema.payments.id, payId), eq(schema.payments.studentId, studentId),
+          inArray(schema.payments.status, ['BELUM_LUNAS', 'BELUM_BAYAR'])))
+        .returning({ id: schema.payments.id, status: schema.payments.status }).get();
+      if (!updated) return res.status(409).json({ error: 'Tagihan tidak ditemukan atau statusnya sudah berubah.' });
+      res.json({ success: true, data: updated });
     } catch (err) {
       res.status(500).json({ error: 'Failed to upload receipt' });
     }
@@ -2498,7 +2385,7 @@ async function startServer() {
   }
 
   // Fetch & calculate Tahfidz payroll for a given month/year
-  app.get('/api/tahfidz/payroll', async (req, res) => {
+  app.get('/api/tahfidz/payroll', requireStaff, requireAdmin, async (req, res) => {
     try {
       const bulan = parseInt(req.query.bulan as string) || (new Date().getMonth() + 1);
       const tahun = parseInt(req.query.tahun as string) || new Date().getFullYear();
@@ -3681,38 +3568,20 @@ async function startServer() {
   // ==========================================
 
   // --- STUDENTS ---
-  app.get('/api/students', async (req, res) => {
+  app.get('/api/students', requireStaff, async (req, res) => {
     try {
-      const allStudents = await db.query.students.findMany({
-        orderBy: (students, { asc }) => [asc(students.name)]
-      });
-      res.json(allStudents);
+      const rows = await db.query.students.findMany({ orderBy: (students, { asc }) => [asc(students.name)] });
+      res.json((req as any).staff.role === 'ADMIN' ? rows : rows.map(portalStudentSummary));
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to fetch students' });
     }
   });
 
-  app.get('/api/students/:id/attendances', async (req, res) => {
-    try {
-      const studentId = req.params.id;
-      const attendances = await db.query.studentAttendances.findMany({
-        where: eq(schema.studentAttendances.studentId, studentId),
-        with: {
-          journal: true
-        }
-      });
-      res.json(attendances);
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({ error: 'Failed to fetch student attendances' });
-    }
-  });
-
-  app.post('/api/students', async (req, res) => {
+  app.post('/api/students', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { nis, nik, kkNumber, name, gender, className, classPesantren, status, halqah, tingkatan } = req.body;
-      const id = require('crypto').randomUUID();
+      const id = randomUUID();
       const newStudent = await db.insert(schema.students).values({
         id, nis, nik, kkNumber, name, gender, className, classPesantren: classPesantren || className, status: status || 'AKTIF', halqah, tingkatan
       }).returning();
@@ -3724,9 +3593,11 @@ async function startServer() {
   });
 
   // --- PARENTS ---
-  app.get('/api/parents', async (req, res) => {
+  app.get('/api/parents', requireStaff, requireAdmin, async (req, res) => {
     try {
-      const allParents = await db.query.parents.findMany();
+      const allParents = await db.select({
+        ...getTableColumns(schema.parents), accountEmail: schema.user.email, accountName: schema.user.name,
+      }).from(schema.parents).leftJoin(schema.user, eq(schema.parents.userId, schema.user.id));
       res.json(allParents);
     } catch (error) {
       res.status(500).json({ error: 'Failed to fetch parents' });
@@ -3734,7 +3605,7 @@ async function startServer() {
   });
 
   // --- CURRICULUMS & ASSIGNMENTS (ACADEMICS) ---
-  app.get('/api/schedules/:id/curriculums', async (req, res) => {
+  app.get('/api/schedules/:id/curriculums', requireStaff, async (req, res) => {
     try {
       const scheduleId = req.params.id;
       const curr = await db.query.curriculums.findMany({
@@ -3747,7 +3618,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/schedules/:id/curriculums', async (req, res) => {
+  app.post('/api/schedules/:id/curriculums', requireStaff, async (req, res) => {
     try {
       const scheduleId = req.params.id;
       const { title, description, weekNumber } = req.body;
@@ -3764,7 +3635,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/schedules/:id/assignments', async (req, res) => {
+  app.get('/api/schedules/:id/assignments', requireStaff, async (req, res) => {
     try {
       const scheduleId = req.params.id;
       const asg = await db.query.assignments.findMany({
@@ -3776,7 +3647,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/schedules/:id/assignments', async (req, res) => {
+  app.post('/api/schedules/:id/assignments', requireStaff, async (req, res) => {
     try {
       const scheduleId = req.params.id;
       const { title, deadline } = req.body;
@@ -3792,7 +3663,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/assignments/:id/grades', async (req, res) => {
+  app.get('/api/assignments/:id/grades', requireStaff, async (req, res) => {
     try {
       const assignmentId = req.params.id;
       const grades = await db.query.studentGrades.findMany({
@@ -3804,7 +3675,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/assignments/:id/grades', async (req, res) => {
+  app.post('/api/assignments/:id/grades', requireStaff, async (req, res) => {
     try {
       const assignmentId = req.params.id;
       const { grades } = req.body; // Array of { studentId, score, feedback }
@@ -3828,38 +3699,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/students/:id/academics', async (req, res) => {
-    try {
-      const studentId = req.params.id;
-      // Get all grades for student
-      const grades = await db.query.studentGrades.findMany({
-        where: eq(schema.studentGrades.studentId, studentId),
-        with: { assignment: true }
-      });
-      // Get all attendances
-      const attendances = await db.query.studentAttendances.findMany({
-        where: eq(schema.studentAttendances.studentId, studentId),
-        with: { journal: true }
-      });
-      res.json({ grades, attendances });
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to fetch academic record' });
-    }
-  });
-
-  // Removed duplicate requireParentAuth and verifyStudentOwnership
-
-  // ====== PORTAL SANTRI (SIS) APIS ======
-  app.get('/api/students', async (req, res) => {
-    try {
-      const allStudents = await db.query.students.findMany();
-      res.json({ data: allStudents });
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to fetch students' });
-    }
-  });
-
-  app.post('/api/students/bulk', async (req, res) => {
+  app.post('/api/students/bulk', requireStaff, requireAdmin, async (req, res) => {
     try {
       const list = req.body;
       if (!Array.isArray(list)) return res.status(400).json({ error: 'Invalid data' });
@@ -3984,78 +3824,50 @@ async function startServer() {
       const student = await db.query.students.findFirst({
         where: eq(schema.students.id, relations[0].studentId)
       });
-      res.json({ data: student });
+      res.json({ data: student ? portalStudentSummary(student) : null });
     } catch (error) {
       res.status(500).json({ error: 'Failed to fetch student' });
     }
   });
 
-  // [PROTECTED] PUT /api/parents/:id — edit/create profil sendiri
+  function parentProfileFields(body: any) {
+    const limits = { nik: 32, kkNumber: 32, phone: 50, address: 1000, job: 120, income: 120,
+      vehicle: 120, homeOwnership: 120, scholarshipType: 120, ktpUrl: 1800000, kkUrl: 1800000, scholarshipDocUrl: 1800000 };
+    const entries = Object.entries(limits).filter(([key]) => body?.[key] !== undefined);
+    for (const [key, limit] of entries) {
+      const value = body[key];
+      if (typeof value !== 'string' || value.length > limit ||
+          (key.endsWith('Url') && value && !isPortalImage(value))) return null;
+    }
+    return Object.fromEntries(entries.map(([key]) => [key, body[key]]));
+  }
+
   app.put('/api/parents/:id', requireParentAuth, async (req, res) => {
     try {
       const parent = (req as any).authenticatedParent;
-      const authenticatedUserId = (req as any).authenticatedUserId as string;
-
-      // If parent record does not exist yet in DB or has isNew flag, create it now
-      let existing = await db.query.parents.findFirst({
-        where: eq(schema.parents.userId, authenticatedUserId)
-      });
-
-      if (!existing) {
-        const inserted = await db.insert(schema.parents).values({
-          id: `PRT-${Date.now()}`,
-          userId: authenticatedUserId,
-          nik: req.body.nik,
-          kkNumber: req.body.kkNumber,
-          phone: req.body.phone,
-          address: req.body.address,
-          job: req.body.job,
-          income: req.body.income,
-          vehicle: req.body.vehicle,
-          homeOwnership: req.body.homeOwnership,
-          ktpUrl: req.body.ktpUrl,
-          kkUrl: req.body.kkUrl,
-          scholarshipDocUrl: req.body.scholarshipDocUrl,
-          scholarshipType: req.body.scholarshipType
-        }).returning();
-        return res.json({ data: inserted[0] });
-      }
-
-      let parentIdToUpdate = existing.id;
-
-
-      if (req.params.id !== parentIdToUpdate && req.params.id !== authenticatedUserId) {
+      if (req.params.id !== parent.id && req.params.id !== parent.userId) {
         return res.status(403).json({ error: 'Akses ditolak: bukan profil Anda.' });
       }
-
-      const result = await db.update(schema.parents)
-        .set({
-          nik: req.body.nik,
-          kkNumber: req.body.kkNumber,
-          phone: req.body.phone,
-          address: req.body.address,
-          job: req.body.job,
-          income: req.body.income,
-          vehicle: req.body.vehicle,
-          homeOwnership: req.body.homeOwnership,
-          ktpUrl: req.body.ktpUrl,
-          kkUrl: req.body.kkUrl,
-          scholarshipDocUrl: req.body.scholarshipDocUrl,
-          scholarshipType: req.body.scholarshipType
-        })
-        .where(eq(schema.parents.id, parentIdToUpdate))
-        .returning();
-      res.json({ data: result[0] });
+      const input = parentProfileFields(req.body);
+      if (!input) return res.status(400).json({ error: 'Data profil atau lampiran tidak valid.' });
+      if (parent.isNew) return res.status(409).json({ error: 'Ajukan akses santri melalui TU terlebih dahulu.' });
+      const row = db.update(schema.parents).set(input).where(eq(schema.parents.id, parent.id)).returning().get();
+      res.json({ data: row });
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to update parent' });
     }
   });
 
+  app.put('/api/admin/parents/:id', requireStaff, requireAdmin, async (req, res) => {
+    const input = parentProfileFields(req.body);
+    if (!input) return res.status(400).json({ error: 'Data profil atau lampiran tidak valid.' });
+    const row = db.update(schema.parents).set(input).where(eq(schema.parents.id, req.params.id)).returning().get();
+    if (!row) return res.status(404).json({ error: 'Wali tidak ditemukan.' });
+    res.json({ data: row });
+  });
 
-
-
-  app.put('/api/students/:id', async (req, res) => {
+  app.put('/api/students/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const result = await db.update(schema.students)
         .set({
@@ -4079,9 +3891,11 @@ async function startServer() {
     }
   });
 
-  app.get('/api/teachers/:id/students', async (req, res) => {
+  app.get('/api/teachers/:id/students', requireStaff, async (req, res) => {
     try {
       const teacherId = req.params.id;
+      const staff = (req as any).staff;
+      if (staff.role !== 'ADMIN' && teacherId !== staff.id) return res.status(403).json({ error: 'Akses ditolak.' });
       const teacherSchedules = await db.query.schedules.findMany({
         where: eq(schema.schedules.teacherId, teacherId)
       });
@@ -4095,14 +3909,14 @@ async function startServer() {
         where: inArray(schema.students.className, classNames)
       });
       
-      res.json({ data: teacherStudents });
+      res.json({ data: teacherStudents.map(portalStudentSummary) });
     } catch (error) {
       res.status(500).json({ error: 'Failed to fetch teacher students' });
     }
   });
 
   // --- Academics / Assignments ---
-  app.get('/api/academics/assignments', async (req, res) => {
+  app.get('/api/academics/assignments', requireStaff, async (req, res) => {
     try {
       const assignmentsList = await db.query.assignments.findMany();
       res.json({ data: assignmentsList });
@@ -4111,7 +3925,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/academics/assignments', async (req, res) => {
+  app.post('/api/academics/assignments', requireStaff, async (req, res) => {
     try {
       const { scheduleId, title, deadline } = req.body;
       const result = await db.insert(schema.assignments).values({
@@ -4126,7 +3940,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/academics/grades/:assignmentId', async (req, res) => {
+  app.get('/api/academics/grades/:assignmentId', requireStaff, async (req, res) => {
     try {
       const grades = await db.query.studentGrades.findMany({
         where: eq(schema.studentGrades.assignmentId, req.params.assignmentId)
@@ -4137,7 +3951,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/academics/grades/batch', async (req, res) => {
+  app.post('/api/academics/grades/batch', requireStaff, async (req, res) => {
     try {
       const { grades } = req.body;
       if (!grades || grades.length === 0) return res.json({ success: true });
@@ -4170,9 +3984,11 @@ async function startServer() {
   });
 
   // --- Student Notes ---
-  app.get('/api/notes', async (req, res) => {
+  app.get('/api/notes', requireStaff, async (req, res) => {
     try {
+      const staff = (req as any).staff;
       const notes = await db.query.studentNotes.findMany({
+        where: staff.role === 'ADMIN' ? undefined : eq(schema.studentNotes.teacherId, staff.id),
         orderBy: (notes, { desc }) => [desc(notes.createdAt)]
       });
       res.json({ data: notes });
@@ -4181,9 +3997,17 @@ async function startServer() {
     }
   });
 
-  app.post('/api/notes', async (req, res) => {
+  app.post('/api/notes', requireStaff, async (req, res) => {
     try {
-      const { studentId, teacherId, type, note } = req.body;
+      const { studentId, type, note } = req.body;
+      const staff = (req as any).staff;
+      const teacherId = staff.id;
+      if (staff.role !== 'ADMIN') {
+        const assigned = db.select({id: schema.schedules.id}).from(schema.schedules)
+          .innerJoin(schema.students, or(eq(schema.students.className, schema.schedules.className), eq(schema.students.classPesantren, schema.schedules.className)))
+          .where(and(eq(schema.students.id, studentId), eq(schema.schedules.teacherId, teacherId))).get();
+        if (!assigned) return res.status(403).json({ error: 'Santri tidak termasuk kelas yang diampu.' });
+      }
       const result = await db.insert(schema.studentNotes).values({
         id: `NOTE-${Date.now()}`,
         studentId,
@@ -4263,54 +4087,6 @@ async function startServer() {
     }
   });
 
-  app.get('/api/finance/spp/pending', requireFinanceAuth, async (req, res) => {
-    try {
-      const { month, status } = req.query;
-      const filters = [];
-      
-      if (month && typeof month === 'string') {
-        filters.push(eq(schema.payments.billingMonth, month));
-      }
-      
-      if (status && typeof status === 'string' && status !== 'ALL') {
-        filters.push(eq(schema.payments.status, status as any));
-      } else if (!month && !status) {
-        filters.push(eq(schema.payments.status, 'MENUNGGU_VERIFIKASI'));
-      }
-
-      const pending = await db.query.payments.findMany({
-        where: filters.length > 0 ? and(...filters) : undefined
-      });
-      // Fetch student details
-      const result = [];
-      for (const p of pending) {
-        const student = await db.query.students.findFirst({
-          where: eq(schema.students.id, p.studentId)
-        });
-        result.push({
-          ...p,
-          studentName: student ? student.name : 'Unknown'
-        });
-      }
-      res.json(result);
-    } catch (e) {
-      res.status(500).json({ error: 'Failed to fetch pending spp' });
-    }
-  });
-
-  app.post('/api/finance/spp/verify/:id', requireFinanceAuth, async (req, res) => {
-    try {
-      const { id } = req.params;
-      const updated = await db.update(schema.payments)
-        .set({ status: 'LUNAS' })
-        .where(eq(schema.payments.id, id))
-        .returning();
-      res.json({ success: true, data: updated[0] });
-    } catch (e) {
-      res.status(500).json({ error: 'Failed to verify spp' });
-    }
-  });
-
   app.get('/api/finance/payroll-preview', requireFinanceAuth, async (req, res) => {
     try {
       const teachers = await db.query.teachers.findMany({
@@ -4329,7 +4105,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/parents/:id/linked-students', async (req, res) => {
+  app.get('/api/parents/:id/linked-students', requireStaff, requireAdmin, async (req, res) => {
     try {
       const parentId = req.params.id;
       const relations = await db.query.studentParents.findMany({
@@ -4351,7 +4127,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/parents/:id/link-student', async (req, res) => {
+  app.post('/api/parents/:id/link-student', requireStaff, requireAdmin, async (req, res) => {
     try {
       const parentId = req.params.id;
       const { studentId, relation } = req.body;
@@ -4368,12 +4144,17 @@ async function startServer() {
         return res.status(400).json({ error: 'Santri sudah terhubung dengan wali ini.' });
       }
 
-      await db.insert(schema.studentParents).values({
-        id: `SP-${Date.now()}-${Math.floor(Math.random()*1000)}`,
-        parentId,
-        studentId,
-        relation: relation || 'AYAH'
-      });
+      const parent = db.select().from(schema.parents).where(eq(schema.parents.id, parentId)).get();
+      const student = db.select().from(schema.students).where(eq(schema.students.id, studentId)).get();
+      if (!parent || !student) return res.status(404).json({ error: 'Wali atau santri tidak ditemukan.' });
+      db.transaction(tx => {
+        const exists = tx.select({id: schema.studentParents.id}).from(schema.studentParents)
+          .where(and(eq(schema.studentParents.parentId, parentId), eq(schema.studentParents.studentId, studentId))).get();
+        if (!exists) tx.insert(schema.studentParents).values({id: randomUUID(), parentId, studentId, relation: relation || 'WALI'}).run();
+        if (parent.portalLinkNis === student.nis) {
+          tx.update(schema.parents).set({ portalLinkNis: null }).where(eq(schema.parents.id, parentId)).run();
+        }
+      }, { behavior: 'immediate' });
       
       res.json({ success: true, message: 'Berhasil menghubungkan santri.' });
     } catch (error) {
@@ -4382,7 +4163,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/parents/:id/link-student/:studentId', async (req, res) => {
+  app.delete('/api/parents/:id/link-student/:studentId', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { id, studentId } = req.params;
       await db.delete(schema.studentParents).where(
@@ -4663,36 +4444,6 @@ async function startServer() {
     }
   });
 
-  // --- FASE 5 API ENDPOINTS ---
-
-  app.get('/api/students/:studentId/notes', async (req, res) => {
-    try {
-      const notes = await db.query.studentNotes.findMany({
-        where: eq(schema.studentNotes.studentId, req.params.studentId)
-      });
-      res.json({ data: notes });
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to fetch student notes' });
-    }
-  });
-
-  app.post('/api/notes', async (req, res) => {
-    try {
-      const { studentId, teacherId, type, note } = req.body;
-      const result = await db.insert(schema.studentNotes).values({
-        id: `NOTE-${Date.now()}`,
-        studentId,
-        teacherId,
-        type,
-        note
-      }).returning();
-      res.json({ data: result[0] });
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to add student note' });
-    }
-  });
-
-  // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

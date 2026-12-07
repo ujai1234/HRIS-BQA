@@ -270,6 +270,22 @@ sqliteDb.exec(`
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS students (
+    id TEXT PRIMARY KEY, nis TEXT NOT NULL UNIQUE, nik TEXT, kk_number TEXT,
+    name TEXT NOT NULL, gender TEXT NOT NULL, class_name TEXT NOT NULL,
+    class_pesantren TEXT, halqah TEXT, tingkatan INTEGER, jalur TEXT DEFAULT 'Reguler',
+    status TEXT NOT NULL DEFAULT 'AKTIF', created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS tahfidz_evaluations (
+    id TEXT PRIMARY KEY, student_id TEXT NOT NULL REFERENCES students(id),
+    date TEXT NOT NULL, session TEXT NOT NULL, juz_completed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL, notes TEXT, teacher_name TEXT, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS tahfidz_tasmi (
+    id TEXT PRIMARY KEY, student_id TEXT NOT NULL REFERENCES students(id),
+    date TEXT NOT NULL, type TEXT NOT NULL, score INTEGER NOT NULL, predicate TEXT NOT NULL,
+    passed INTEGER NOT NULL, examiner_name TEXT, created_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS parents (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -466,6 +482,22 @@ sqliteDb.transaction(() => {
   sqliteDb.exec('CREATE INDEX IF NOT EXISTS hris_report_attendances_date ON attendances(date)');
   sqliteDb.exec('CREATE INDEX IF NOT EXISTS hris_report_journals_attendance ON journals(attendance_id, filled_at)');
 }).immediate();
+
+// Add missing columns without overwriting or deleting existing profiles.
+sqliteDb.transaction(() => {
+  for (const [table, definitions] of [
+    ['parents', { ktp_url: 'TEXT', kk_url: 'TEXT', scholarship_doc_url: 'TEXT',
+      scholarship_type: 'TEXT', portal_link_nis: 'TEXT' }],
+    ['students', { halqah: 'TEXT', tingkatan: 'INTEGER', jalur: "TEXT DEFAULT 'Reguler'" }],
+  ] as const) {
+    const existing = new Set((sqliteDb.pragma('table_info(' + table + ')') as { name: string }[]).map(row => row.name));
+    for (const [column, definition] of Object.entries(definitions)) {
+      if (!existing.has(column)) sqliteDb.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + definition);
+    }
+  }
+  sqliteDb.exec('CREATE INDEX IF NOT EXISTS portal_link_parent_student ON student_parents(parent_id, student_id)');
+  sqliteDb.exec('CREATE INDEX IF NOT EXISTS portal_parent_user ON parents(user_id)');
+})();
 
 export const db = drizzle(sqliteDb, { schema });
 

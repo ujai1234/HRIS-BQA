@@ -141,7 +141,7 @@ export const MasterParents: React.FC = () => {
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch(`/api/parents/${selectedParent.id}`, {
+      const res = await fetch(`/api/admin/parents/${selectedParent.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(profileData)
@@ -170,6 +170,7 @@ export const MasterParents: React.FC = () => {
         toast.success('Santri berhasil dihubungkan');
         setSearchStudentQuery('');
         fetchLinkedStudents(selectedParent.id);
+        fetchParents();
       } else {
         toast.error(result.error || 'Gagal menghubungkan santri');
       }
@@ -206,7 +207,8 @@ export const MasterParents: React.FC = () => {
 
   const filteredParents = parents.filter(p => 
     p.userId?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    p.phone?.includes(searchTerm)
+    p.phone?.includes(searchTerm) || p.accountEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    p.accountName?.toLowerCase().includes(searchTerm.toLowerCase()) || p.portalLinkNis?.includes(searchTerm)
   );
 
   const searchResults = searchStudentQuery.length > 2 
@@ -222,7 +224,7 @@ export const MasterParents: React.FC = () => {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bqa-card p-5">
         <div>
           <h2 className="text-xl font-bold text-slate-800 dark:text-emerald-50">Master Data Wali & Masukan</h2>
-          <p className="text-sm text-slate-500 dark:text-emerald-400/70 mt-1">Kelola profil wali, relasi santri, dan baca masukan/saran dari wali santri.</p>
+          <p className="text-sm text-slate-500 dark:text-emerald-400/70 mt-1">Kelola profil dan masukan wali. Pastikan identitas wali lewat data resmi TU sebelum menghubungkan santri.</p>
         </div>
 
         {/* Tab Navigation */}
@@ -258,7 +260,7 @@ export const MasterParents: React.FC = () => {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input 
                 type="text" 
-                placeholder="Cari User ID atau No HP..." 
+                placeholder="Cari nama, email, NIS pengajuan, atau No. HP..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-[#121f1a] border border-slate-200 dark:border-emerald-900/40 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 dark:text-emerald-100 outline-none"
@@ -272,7 +274,7 @@ export const MasterParents: React.FC = () => {
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 dark:bg-[#0f1a15] text-slate-500 dark:text-emerald-400/80 border-b border-slate-200 dark:border-emerald-900/40">
                   <tr>
-                    <th className="px-6 py-4 font-semibold">User ID</th>
+                    <th className="px-6 py-4 font-semibold">Akun Wali</th>
                     <th className="px-6 py-4 font-semibold">NIK</th>
                     <th className="px-6 py-4 font-semibold">No. HP</th>
                     <th className="px-6 py-4 font-semibold">Alamat</th>
@@ -291,7 +293,11 @@ export const MasterParents: React.FC = () => {
                   ) : (
                     filteredParents.map((parent) => (
                       <tr key={parent.id} className="hover:bg-slate-50 dark:bg-[#0f1a15] dark:hover:bg-[#162720]/50 transition-colors">
-                        <td className="px-6 py-4 font-medium text-slate-900 dark:text-emerald-50">{parent.userId}</td>
+                        <td className="px-6 py-4 font-medium text-slate-900 dark:text-emerald-50">
+                          <div>{parent.accountName || parent.userId}</div>
+                          {parent.accountEmail && <div className="text-xs">{parent.accountEmail}</div>}
+                          {parent.portalLinkNis && <div className="text-xs font-bold text-amber-700">Verifikasi TU · NIS {parent.portalLinkNis}</div>}
+                        </td>
                         <td className="px-6 py-4 font-mono text-xs text-slate-600 dark:text-emerald-300/80">{parent.nik || '-'}</td>
                         <td className="px-6 py-4 text-slate-600 dark:text-emerald-100">{parent.phone || '-'}</td>
                         <td className="px-6 py-4 text-slate-600 dark:text-emerald-100 truncate max-w-xs">{parent.address || '-'}</td>

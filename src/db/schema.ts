@@ -210,6 +210,7 @@ export const students = sqliteTable('students', {
 export const parents = sqliteTable('parents', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull(), // references user.id (handled in logic/relations)
+  portalLinkNis: text('portal_link_nis'),
   nik: text('nik'), // PII
   kkNumber: text('kk_number'), // PII
   phone: text('phone'),

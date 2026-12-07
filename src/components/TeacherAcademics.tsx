@@ -70,7 +70,7 @@ export const TeacherAcademics: React.FC = () => {
         (s.className && s.className.trim().toLowerCase() === targetClass) ||
         (s.classPesantren && s.classPesantren.trim().toLowerCase() === targetClass)
       );
-      setStudents(filtered.length > 0 ? filtered : allStudents.slice(0, 10)); // fallback if no match
+      setStudents(filtered);
     } catch (err) {
       console.error('Failed to fetch students', err);
     }

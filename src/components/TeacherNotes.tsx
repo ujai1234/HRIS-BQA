@@ -27,7 +27,7 @@ export const TeacherNotes: React.FC<{ readOnly?: boolean }> = ({ readOnly = fals
       const res = await fetch(endpoint);
       if (res.ok) {
         const data = await res.json();
-        setStudents(data.data || []);
+        setStudents(Array.isArray(data) ? data : data.data || []);
       }
       
       const notesRes = await fetch('/api/notes');
