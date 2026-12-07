@@ -1,3 +1,5 @@
+import { initializeAdmin } from './src/lib/initial-admin';
+import { readGuardianTahfidz } from './src/lib/guardian-tahfidz-client';
 import { isPortalImage, verifySppPayment } from './src/lib/portal-payment';
 import { canSubmitKitchenMenu, kitchenMenuValues, listKitchenMenus, saveKitchenMenu } from './src/lib/kitchen-menu-store';
 import { isStaffDay, isStaffMonth } from './src/lib/staff-report-filter';
@@ -502,55 +504,22 @@ async function startServer() {
     }
   });
 
-  // Tahfidz App Integration - Progress
-  app.get('/api/tahfidz/student-progress/:studentId', requireParentAuth, requireLinkedStudent, async (req, res) => {
-    try {
-      const { studentId } = req.params;
-      
-      const evaluations = await db.query.tahfidzEvaluations.findMany({
-        where: eq(schema.tahfidzEvaluations.studentId, studentId),
-        orderBy: (t, { desc }) => [desc(t.date), desc(t.createdAt)],
-        limit: 1
-      });
-      
-      const tasmiList = await db.query.tahfidzTasmi.findMany({
-        where: eq(schema.tahfidzTasmi.studentId, studentId),
-        orderBy: (t, { desc }) => [desc(t.date), desc(t.createdAt)],
-        limit: 1
-      });
-
-      const lastEval = evaluations.length > 0 ? evaluations[0] : null;
-      const lastTasmi = tasmiList.length > 0 ? tasmiList[0] : null;
-
-      res.json({
-        success: true,
-        data: {
-          juzCompleted: lastEval?.juzCompleted ?? null,
-          lastEvaluation: lastEval,
-          lastTasmi
-        }
-      });
-    } catch (error) {
-      console.error('Failed to fetch tahfidz progress:', error);
-      res.status(500).json({ error: 'Failed to fetch tahfidz progress' });
-    }
-  });
-
-  // GET /api/tahfidz/evaluations/:studentId — Riwayat Evaluasi Harian Tahfidz
-  app.get('/api/tahfidz/evaluations/:studentId', requireParentAuth, requireLinkedStudent, async (req, res) => {
-    try {
-      const { studentId } = req.params;
-      const list = await db.query.tahfidzEvaluations.findMany({
-        where: eq(schema.tahfidzEvaluations.studentId, studentId),
-        orderBy: (t, { desc }) => [desc(t.date), desc(t.createdAt)],
-        limit: 30
-      });
-      res.json({ success: true, data: list });
-    } catch (error) {
-      console.error('Failed to fetch tahfidz evaluations:', error);
-      res.status(500).json({ error: 'Failed to fetch tahfidz evaluations' });
-    }
-  });
+  // Wali hanya boleh membaca ringkasan santri miliknya dari sumber Tahfidz.
+  // Identitas pemetaan dibaca dari master HRIS, bukan dari input browser.
+  async function proxyGuardianTahfidz(req: any, res: any, historyOnly = false) {
+    const student = await db.query.students.findFirst({
+      columns: { nis: true, name: true, gender: true },
+      where: eq(schema.students.id, req.params.studentId),
+    });
+    if (!student) return res.status(404).json({ error: 'Santri tidak ditemukan.' });
+    const result = await readGuardianTahfidz(student);
+    if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+    return res.json({ success: true, data: historyOnly ? result.data.evaluations : result.data });
+  }
+  app.get('/api/tahfidz/student-progress/:studentId', requireParentAuth, requireLinkedStudent,
+    (req, res) => proxyGuardianTahfidz(req, res));
+  app.get('/api/tahfidz/evaluations/:studentId', requireParentAuth, requireLinkedStudent,
+    (req, res) => proxyGuardianTahfidz(req, res, true));
 
   // POST /api/tahfidz/evaluations — Input Evaluasi Harian Tahfidz baru
   app.post('/api/tahfidz/evaluations', requireStaff, requireAdmin, async (req, res) => {
@@ -4460,42 +4429,6 @@ async function startServer() {
     });
   }
 
-    const keuanganEmail = 'keuangan@bqa.local';
-    const financeBootstrapPassword = process.env.HRIS_FINANCE_BOOTSTRAP_PASSWORD;
-    const keuanganExists = await db.select().from(schema.user).where(eq(schema.user.email, keuanganEmail));
-    if (keuanganExists.length === 0 && financeBootstrapPassword && financeBootstrapPassword.length >= 12) {
-      console.log('Creating admin keuangan user...');
-      const authReq = new Request('http://localhost:3000/api/auth/sign-up/email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: 'Admin Keuangan',
-          email: keuanganEmail,
-          password: financeBootstrapPassword
-        })
-      });
-      await auth.handler(authReq);
-      
-      const newKeuangan = await db.query.user.findFirst({ where: eq(schema.user.email, keuanganEmail) });
-      if (newKeuangan) {
-        let tIns = await db.select().from(schema.teachers).where(eq(schema.teachers.id, 'TCH-KEUANGAN'));
-        if (tIns.length === 0) {
-          tIns = await db.insert(schema.teachers).values({
-            id: 'TCH-KEUANGAN',
-            nip: 'KEU-01',
-            name: 'Admin Keuangan',
-            position: 'Staff Keuangan',
-            unit: 'Manajemen',
-            baseSalary: 0,
-            role: 'KEUANGAN',
-            isActive: true
-          }).returning();
-        }
-        await db.update(schema.user).set({ teacherId: tIns[0].id }).where(eq(schema.user.id, newKeuangan.id));
-      }
-      console.log('Admin Keuangan created.');
-    }
-
     // Initialize Finance Categories
     const requiredIncomeCategories = ['Pemasukan SPP', 'Shodaqoh', 'Hibah', 'Dana BOS', 'Infaq'];
     for (const catName of requiredIncomeCategories) {
@@ -4506,90 +4439,13 @@ async function startServer() {
       }
     }
 
+  const initialization = await initializeAdmin(sqliteDb);
+  if (initialization === 'created') console.log('[Bootstrap] Administrator pertama dibuat. Hapus konfigurasi bootstrap setelah login.');
+  if (initialization === 'invalid') console.warn('[Bootstrap] Konfigurasi admin awal tidak lengkap atau tidak valid.');
+
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
-
-  // Provision configured accounts and synchronize existing teachers
-  try {
-    console.log('Checking database state...');
-      // Create admin user 'ujai757@gmail.com' dynamically if they don't exist
-      try {
-        const adminEmail = 'ujai757@gmail.com';
-        const adminBootstrapPassword = process.env.HRIS_ADMIN_BOOTSTRAP_PASSWORD;
-        const adminTeacherId = 'T-ADMIN-SUPER';
-
-        // 1. Ensure the teacher record exists in Master Data REGARDLESS of auth status
-        const existingTeacher = await db.query.teachers.findFirst({
-          where: eq(schema.teachers.id, adminTeacherId)
-        });
-        
-        if (!existingTeacher) {
-          await db.insert(schema.teachers).values({
-            id: adminTeacherId,
-            nip: 'ADMIN-SUPER-01',
-            name: 'Super Admin Ujai',
-            position: 'Super Administrator',
-            unit: 'UMUM',
-            baseSalary: 1000000,
-            hourlyRate: 50000,
-            dailyTransport: 20000,
-            role: 'ADMIN',
-            phone: '08123456789',
-            avatarColor: 'bg-emerald-800',
-            isActive: true,
-            username: adminEmail,
-            password: null,
-          });
-          console.log('Inserted Super Admin teacher profile');
-        }
-
-        // 2. Ensure Better Auth user exists
-        const existingAdminAuth = await db.query.user.findFirst({
-          where: eq(schema.user.email, adminEmail)
-        });
-        
-        if (!existingAdminAuth && adminBootstrapPassword && adminBootstrapPassword.length >= 12) {
-
-          // 2. Create the better-auth user
-          const appUrl = process.env.BETTER_AUTH_URL || 'http://localhost:3000';
-          const urlObj = new URL(appUrl);
-          await auth.api.signUpEmail({
-             body: {
-                 email: adminEmail,
-                 password: adminBootstrapPassword,
-                 name: 'Super Admin Ujai',
-                 teacherId: adminTeacherId
-             },
-             headers: new Headers({
-                 'host': urlObj.host,
-                 'origin': appUrl,
-                 'x-forwarded-host': urlObj.host
-             })
-          });
-          console.log(`Successfully created Super Admin auth account for ${adminEmail}`);
-        }
-      } catch (err) {
-        console.error('Failed to create Super Admin user automatically:', err);
-      }
-
-      // Automatically synchronize ALL teachers to Better-Auth accounts & ensure hashed credentials exist
-      try {
-        console.log('[AutoSync] Synchronizing all teachers in database with Better-Auth...');
-        const allTeachersToSync = (await db.query.teachers.findMany()) as any[];
-        let syncedCount = 0;
-        for (const t of allTeachersToSync) {
-          await syncTeacherAuthAccount(t);
-          syncedCount++;
-        }
-        console.log(`[AutoSync] Successfully synced ${syncedCount}/${allTeachersToSync.length} teachers to Better-Auth.`);
-      } catch (err) {
-        console.error('[AutoSync] Startup teacher sync failed:', err);
-      }
-
-  } catch (error) {
-    console.error('Database connection or verification failed on startup:', error);
-  }
 }
 
 startServer();
