@@ -1,4 +1,4 @@
-import { HRIS_FIRST_MONTH } from '../utils/teachingActivity';
+import { HRIS_FIRST_MONTH, isAcademicSchedule } from '../utils/teachingActivity';
 
 type Schedule = {
   id: string; day: string; start: string; end: string; teacherId: string; teacherName: string | null;
@@ -54,7 +54,7 @@ export function complianceOutcome(outcome: Outcome) {
 }
 
 export const complianceColumns = [
-  { label: 'Sesi dihitung', field: 'expected' },
+  { label: 'Sesi dari jadwal', field: 'expected' },
   { label: 'Presensi tercatat', field: 'attendance' },
   { label: '% Presensi', field: 'attendance', percent: true },
   { label: 'Tidak presensi', field: 'missingAttendance' },
@@ -114,6 +114,7 @@ export function calculateScheduleCompliance(input: {
     if (slot.badal && slot.attendance === 'recorded') totals.substitutes++;
   };
   for (const schedule of input.schedules) {
+    if (!isAcademicSchedule(schedule)) continue;
     const weekday = weekdays[schedule.day.trim().toLowerCase().replace(/[’']/g, '')];
     const datedEvidence = recordedDatesBySchedule.get(schedule.id) ?? new Set<string>();
     const historicalOnly = [...datedEvidence].some(iso =>

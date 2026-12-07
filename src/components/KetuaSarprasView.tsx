@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useHRIS } from '../context/HRISContext';
-import { formatRupiah } from '../utils/formatters';
+import { formatRupiah, getWibClock } from '../utils/formatters';
 import { StaffAssignedTask, AttendanceStatus } from '../types';
 import { Search, X, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -30,11 +30,8 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   const [searchExpense, setSearchExpense] = useState('');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const dayNames = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-  const currentDayIndex = new Date().getDay();
-  const currentDayName = dayNames[currentDayIndex];
-  const isTodaySunday = currentDayIndex === 0;
+  const { date: todayStr, weekday: currentDayName } = getWibClock();
+  const isTodaySunday = currentDayName === 'Ahad';
 
   // Staf yang menjadi tanggung jawab langsung Ketua Sarpras (Sarpras, Inventaris, Dapur)
   // Ustdzh Mahkamah, Ust Hariyanto, PPSU, dan Kasinah BUKAN tanggung jawab Ketua Sarpras
@@ -62,7 +59,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
 
   const handleMySelfAttendance = async () => {
     if (!currentUser?.id) return;
-    const nowTime = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+    const nowTime = getWibClock().time;
     const success = await markStaffAttendanceDirect(
       currentUser.id,
       'SELESAI',
@@ -113,8 +110,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   const [selectedStaffIdForAbsen, setSelectedStaffIdForAbsen] = useState<string>('');
   const [absenDate, setAbsenDate] = useState<string>(todayStr);
   const [absenTime, setAbsenTime] = useState<string>(() => {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return getWibClock().time;
   });
   const [absenStatus, setAbsenStatus] = useState<AttendanceStatus>('SELESAI');
   const [absenNotes, setAbsenNotes] = useState<string>('');
@@ -123,7 +119,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
 
   const handleQuickClockIn = async (staffId: string) => {
     const staff = teachers.find(t => t.id === staffId);
-    const nowTime = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+    const nowTime = getWibClock().time;
     const success = await markStaffAttendanceDirect(
       staffId,
       'SELESAI',

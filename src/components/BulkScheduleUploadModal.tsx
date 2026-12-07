@@ -13,33 +13,9 @@ import { useHRIS } from '../context/HRISContext';
 import { ClassSchedule, UnitType, DayOfWeek, ScheduleType } from '../types';
 import * as XLSX from 'xlsx';
 
-// Teacher initials / code mapping from timetable
-const TEACHER_CODE_MAP: Record<string, string> = {
-  'THM': 'PBQ-2018-002', // Ust. Tofan
-  'AMY': 'PBQ-2020-007', // Ust. Akmal
-  'FAM': 'PBQ-2020-008', // Ust. Fuad
-  'MNH': 'PBQ-2022-019', // Ust. Masyitah
-  'SAM': 'PBQ-2021-010', // Ust. Saif
-  'MTH': 'PBQ-2021-014', // Ustz. Mu'minah
-  'AYU': 'PBQ-2026-027', // Ustz. Ayu
-  'RUS': 'PBQ-2026-026', // Ust Rusli RZ (Ketua Sarpras)
-};
+import { parseScheduleSheet, SCHEDULE_HEADERS } from '../lib/schedule-input';
 
-const formatTimeValue = (val: any, fallback: string): string => {
-  if (val === null || val === undefined || val === '') return fallback;
-  if (typeof val === 'number') {
-    const totalMinutes = Math.round(val * 24 * 60);
-    const hours = Math.floor(totalMinutes / 60) % 24;
-    const mins = totalMinutes % 60;
-    return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-  }
-  const str = String(val).trim();
-  if (/^\d{1,2}:\d{2}/.test(str)) {
-    const [h, m] = str.split(':');
-    return `${h.padStart(2, '0')}:${m.slice(0, 2)}`;
-  }
-  return str || fallback;
-};
+import { isAcademicUnit } from '../utils/teachingActivity';
 
 interface BulkScheduleUploadModalProps {
   isOpen: boolean;
@@ -66,7 +42,7 @@ interface ParsedScheduleRow {
 }
 
 export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = ({ isOpen, onClose }) => {
-  const { teachers, addSchedulesBulk } = useHRIS();
+  const { teachers, schedules, addSchedulesBulk } = useHRIS();
 
   const [dragActive, setDragActive] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -77,76 +53,20 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const fileVersion = useRef(0);
   if (!isOpen) return null;
 
-  // Download standard CSV template for schedules
   const handleDownloadTemplate = () => {
-    const headers = [
-      'NIP Guru',
-      'Mata Pelajaran',
-      'Kelas',
-      'Unit',
-      'Hari',
-      'Jam Mulai (HH:mm)',
-      'Jam Selesai (HH:mm)',
-      'Jumlah JP',
-      'Ruangan',
-      'Honor Per Sesi / Ekskul (Opsional)',
-      'Tipe Jadwal (REGULER / UTS / UAS)'
-    ];
-
-    const sampleRows = [
-      [
-        'PBQ-2026-001',
-        'Bahasa Arab',
-        'VII-A (SMP)',
-        'SMP',
-        'Senin',
-        '07:30',
-        '08:50',
-        '2',
-        'Kelas 7A',
-        '',
-        'REGULER'
-      ],
-      [
-        'PBQ-2026-001',
-        '[UTS] Fiqih Ibadah',
-        'X-MA',
-        'MA',
-        'Selasa',
-        '09:10',
-        '10:30',
-        '2',
-        'Kelas 10 MA',
-        '',
-        'UTS'
-      ],
-      [
-        'PBQ-2026-001',
-        'Tahfidz Al-Qur\'an',
-        'Halaqah Ula',
-        'PESANTREN',
-        'Rabu',
-        '16:00',
-        '17:20',
-        '2',
-        'Masjid Utama',
-        '',
-        'REGULER'
-      ]
-    ];
-
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + 
-      [headers.join(','), ...sampleRows.map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Template_Unggah_Jadwal_Pelajaran.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([SCHEDULE_HEADERS]);
+    sheet['!cols'] = [18,24,20,14,14,17,17,12,18,23,20].map(wch=>({wch}));
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Jadwal');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['Isi lembar Jadwal mulai baris 2. Gunakan NIP terdaftar.'],
+      ['Pilih unit SMP, MA, atau PESANTREN. Isi jam HH:mm, 1 JP = 60 menit, dan REGULER.'],
+      ['Jangan unggah ulang jadwal yang sudah ada. Periksa pratinjau sebelum simpan.']
+    ]), 'Panduan');
+    XLSX.writeFile(workbook, 'Template_Impor_Jadwal_Baku_HRIS_BQA.xlsx');
   };
 
   const parseCSVLine = (line: string, delimiter: string): string[] => {
@@ -173,127 +93,36 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
     return result;
   };
 
-  const processRawMatrix = (rows: any[][]) => {
-    if (rows.length <= 1) {
-      setErrorMessage('Berkas tidak memuat data jadwal selain baris judul/header.');
-      return;
-    }
-
-    const parsedData: ParsedScheduleRow[] = [];
-
-    for (let i = 1; i < rows.length; i++) {
-      const rawCols = (rows[i] || []).map((c: any) => (c !== null && c !== undefined ? String(c).trim() : ''));
-      if (rawCols.length === 0 || rawCols.every((c: string) => c === '')) continue;
-
-      const rowNum = i + 1;
-      const errors: string[] = [];
-
-      const rawNip = rawCols[0] || '';
-      const rawSubject = rawCols[1] || '';
-      const rawClassName = rawCols[2] || '';
-      let rawUnit = (rawCols[3] || 'MA').toUpperCase().trim();
-      let rawDay = rawCols[4] || 'Senin';
-      const rawStart = formatTimeValue(rows[i][5], '07:30');
-      const rawEnd = formatTimeValue(rows[i][6], '08:50');
-      const rawHours = parseInt(rawCols[7] || '2', 10);
-      const rawRoom = rawCols[8] || '-';
-      const rawRate = rawCols[9] ? parseInt(rawCols[9].replace(/[^0-9]/g, ''), 10) : null;
-      let rawType = (rawCols[10] || '').toUpperCase().trim();
-      if (rawType !== 'UTS' && rawType !== 'UAS' && rawType !== 'REGULER') {
-        const upperSubj = rawSubject.toUpperCase();
-        if (upperSubj.includes('UTS')) {
-          rawType = 'UTS';
-        } else if (upperSubj.includes('UAS')) {
-          rawType = 'UAS';
-        } else {
-          rawType = 'REGULER';
-        }
-      }
-
-      // Validations
-      if (!rawNip) errors.push('NIP Guru wajib diisi');
-      if (!rawSubject) errors.push('Mata pelajaran wajib diisi');
-      if (!rawDay) errors.push('Hari wajib diisi');
-
-      // Find teacher by NIP (case-insensitive & trimmed), code, or name
-      const cleanNip = rawNip.trim().toUpperCase();
-      const cleanName = rawNip.trim().toLowerCase();
-      const mappedNip = TEACHER_CODE_MAP[cleanNip] || cleanNip;
-
-      const teacher = teachers.find(t => 
-        (t.nip && t.nip.trim().toUpperCase() === mappedNip) ||
-        (t.nip && t.nip.trim().toUpperCase() === cleanNip) ||
-        (t.name && t.name.trim().toLowerCase() === cleanName) ||
-        (cleanName.length > 3 && t.name && t.name.trim().toLowerCase().includes(cleanName)) ||
-        (t.name && cleanName.length > 3 && cleanName.includes(t.name.trim().toLowerCase()))
-      );
-      if (rawNip && !teacher) {
-        errors.push(`Guru dengan NIP/Nama/Kode "${rawNip}" tidak ditemukan di data asatidz`);
-      }
-
-      const validUnits: UnitType[] = ['SMP', 'MA', 'PESANTREN', 'UMUM'];
-      if (!validUnits.includes(rawUnit as UnitType)) {
-         if (rawUnit.includes('SMP') || rawUnit.includes('TSANAWIYAH')) rawUnit = 'SMP';
-         else if (rawUnit.includes('MA') || rawUnit.includes('ALIYAH') || rawUnit.includes('SMA') || rawUnit.includes('SMK')) rawUnit = 'MA';
-         else if (rawUnit.includes('PESANTREN') || rawUnit.includes('PONPES') || rawUnit.includes('SANTRI')) rawUnit = 'PESANTREN';
-         else rawUnit = 'MA';
-      }
-
-      // Normalize Day (supports Jum'at, Minggu, lowercase, etc.)
-      let normalizedDay = rawDay.replace(/['’`]/g, '').trim().toLowerCase();
-      if (normalizedDay === 'jumat') rawDay = 'Jumat';
-      else if (normalizedDay === 'senin') rawDay = 'Senin';
-      else if (normalizedDay === 'selasa') rawDay = 'Selasa';
-      else if (normalizedDay === 'rabu') rawDay = 'Rabu';
-      else if (normalizedDay === 'kamis') rawDay = 'Kamis';
-      else if (normalizedDay === 'sabtu') rawDay = 'Sabtu';
-      else if (normalizedDay === 'ahad' || normalizedDay === 'minggu') rawDay = 'Ahad';
-      else {
-        rawDay = 'Senin';
-      }
-
-      parsedData.push({
-        rowNum,
-        nip: rawNip,
-        teacherName: teacher?.name,
-        teacherId: teacher?.id,
-        subject: rawSubject,
-        className: rawClassName,
-        unit: rawUnit as UnitType,
-        dayOfWeek: rawDay as DayOfWeek,
-        startTime: rawStart,
-        endTime: rawEnd,
-        hours: isNaN(rawHours) ? 2 : rawHours,
-        room: rawRoom,
-        customRate: rawRate && !isNaN(rawRate) ? rawRate : null,
-        scheduleType: rawType as ScheduleType,
-        isValid: errors.length === 0,
-        errors
-      });
-    }
-
-    if (parsedData.length === 0) {
-      setErrorMessage('Tidak ditemukan baris data yang valid dalam berkas.');
-    } else {
-      setParsedRows(parsedData);
+  const processRawMatrix = (rows: unknown[][]) => {
+    try {
+      const parsed = parseScheduleSheet(rows, teachers.filter(t => t.role !== 'STAFF'), schedules);
+      setParsedRows(parsed);
+      if (!parsed.length) setErrorMessage('Belum ada jadwal di lembar pertama. Isi mulai baris 2.');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Gagal membaca jadwal.');
     }
   };
 
   const processFile = (file: File) => {
+    if (isProcessing) return;
+    const version = ++fileVersion.current;
     setErrorMessage(null);
+    setParsedRows([]);
     setSuccessCount(null);
     setFileName(file.name);
 
-    const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
+    const isExcel = /\.xlsx?$/i.test(file.name);
 
     if (isExcel) {
       const reader = new FileReader();
+      reader.onerror = () => { if (version === fileVersion.current) setErrorMessage('Berkas tidak dapat dibaca.'); };
       reader.onload = (e) => {
+        if (version !== fileVersion.current) return;
         try {
           const buffer = e.target?.result as ArrayBuffer;
           const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
           const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-          const sheetData: any[][] = XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: false });
+          const sheetData: any[][] = XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: true, defval: '' });
           processRawMatrix(sheetData);
         } catch (err) {
           console.error('Error parsing Excel:', err);
@@ -303,7 +132,9 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
       reader.readAsArrayBuffer(file);
     } else {
       const reader = new FileReader();
+      reader.onerror = () => { if (version === fileVersion.current) setErrorMessage('Berkas tidak dapat dibaca.'); };
       reader.onload = (e) => {
+        if (version !== fileVersion.current) return;
         try {
           const text = e.target?.result as string;
           if (!text) {
@@ -346,11 +177,12 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) processFile(e.target.files[0]);
+    e.target.value = '';
   };
 
   const handleConfirmImport = async () => {
     const validRows = parsedRows.filter(r => r.isValid && r.teacherId);
-    if (validRows.length === 0) return;
+    if (isProcessing || validRows.length === 0 || validRows.length !== parsedRows.length) return;
 
     setIsProcessing(true);
     setErrorMessage(null);
@@ -370,17 +202,11 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
         scheduleType: r.scheduleType || 'REGULER'
       }));
 
-      await addSchedulesBulk(payload);
-      setSuccessCount(validRows.length);
-      setTimeout(() => {
-        onClose();
-        setParsedRows([]);
-        setFileName(null);
-        setSuccessCount(null);
-      }, 1500);
+      const result = await addSchedulesBulk(payload);
+      setSuccessCount(result.count);
     } catch (err) {
       console.error('Failed to import schedules:', err);
-      setErrorMessage('Terjadi kesalahan saat menyimpan data ke database. Silakan coba lagi.');
+      setErrorMessage(err instanceof Error ? err.message : 'Jadwal belum berhasil disimpan.');
     } finally {
       setIsProcessing(false);
     }
@@ -401,14 +227,15 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
             </div>
             <div>
               <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                Unggah Jadwal Pelajaran Massal
+                Impor Jadwal Pelajaran
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Import berkas spreadsheet jadwal KBM dari Excel/CSV
+                Unggah file Excel (.xlsx) atau CSV
               </p>
             </div>
           </div>
           <button
+            disabled={isProcessing}
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
@@ -466,7 +293,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                    Klik untuk memilih berkas atau seret berkas ke sini
+                    Pilih atau seret file Excel / CSV ke sini
                   </p>
                   <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
                     Pastikan format jam menggunakan HH:mm (contoh: 07:30)
@@ -559,7 +386,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-800" title={row.errors.join(', ')}>
-                              <AlertCircle className="w-3 h-3" /> Error
+                              <AlertCircle className="w-3 h-3" /> {row.errors.join('; ')}
                             </span>
                           )}
                         </td>
@@ -590,10 +417,11 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
         <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/50">
           <button
             type="button"
+            disabled={isProcessing}
             onClick={onClose}
             className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
-            Batal
+            {successCount === null ? 'Batal' : 'Tutup'}
           </button>
 
           <div className="flex items-center gap-2">
@@ -601,9 +429,9 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
               <button
                 type="button"
                 onClick={handleConfirmImport}
-                disabled={isProcessing || validCount === 0 || successCount !== null}
+                disabled={isProcessing || validCount === 0 || invalidCount > 0 || successCount !== null}
                 className={`inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-xl text-white text-xs font-semibold transition-all shadow-2xs cursor-pointer ${
-                  validCount > 0 && !isProcessing && successCount === null
+                  validCount > 0 && invalidCount === 0 && !isProcessing && successCount === null
                     ? 'bg-emerald-700 hover:bg-emerald-800 shadow-emerald-700/20'
                     : 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed text-slate-500 dark:text-slate-400'
                 }`}

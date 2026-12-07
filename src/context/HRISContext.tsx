@@ -76,8 +76,8 @@ interface HRISContextType {
   addTeachersBulk: (teachers: Omit<Teacher, 'id'>[]) => Promise<{ success: boolean; count: number }>;
   updateTeacher: (id: string, updates: Partial<Teacher>) => void;
   deleteTeacher: (id: string) => void;
-  addSchedule: (schedule: Omit<ClassSchedule, 'id'>) => void;
-  updateSchedule: (id: string, updates: Partial<ClassSchedule>) => void;
+  addSchedule: (schedule: Omit<ClassSchedule, 'id'>) => Promise<void>;
+  updateSchedule: (id: string, updates: Partial<ClassSchedule>) => Promise<void>;
   deleteSchedule: (id: string) => void;
   addSchedulesBulk: (schedules: Omit<ClassSchedule, 'id'>[]) => Promise<{ success: boolean; count: number }>;
   resetTeachers: () => Promise<void>;
@@ -1410,98 +1410,41 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Master Schedule CRUD
-  const addSchedule = (schedInput: Omit<ClassSchedule, 'id'>) => {
-    const newId = `SCH-${String(schedules.length + 1).padStart(2, '0')}`;
-    const newSched: ClassSchedule = {
-      ...schedInput,
-      id: newId,
-    };
-    fetch('/api/schedules', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newSched)
-    }).then(() => {
-      fetchAllData();
-      toast.success('Jadwal baru berhasil ditambahkan');
+  const requestSchedule = async (path: string, method: string, value: unknown) => {
+    const res = await fetch(path, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value)
     });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || 'Server belum berhasil menyimpan jadwal');
+    return data;
+  };
 
-    const tName = teachers.find(t => t.id === schedInput.teacherId)?.name || schedInput.teacherId;
-    logActivity(
-      'CREATE_SCHEDULE',
-      'KBM',
-      `Penambahan jadwal KBM: ${schedInput.subject} (${schedInput.className}, ${schedInput.dayOfWeek} ${schedInput.startTime}-${schedInput.endTime}) untuk ${tName}`,
-      'INFO'
-    );
+  const addSchedule = async (schedule: Omit<ClassSchedule, 'id'>) => {
+    const entry = await requestSchedule('/api/schedules', 'POST', schedule);
+    if (!entry?.id) throw new Error('Hasil penyimpanan belum diketahui. Periksa daftar jadwal sebelum mencoba lagi.');
+    void fetchAllData();
+    toast.success('Jadwal baru berhasil ditambahkan');
+    const name = teachers.find(t => t.id === schedule.teacherId)?.name || schedule.teacherId;
+    void logActivity('CREATE_SCHEDULE', 'KBM', `Penambahan jadwal KBM: ${schedule.subject} (${schedule.className}, ${schedule.dayOfWeek} ${schedule.startTime}-${schedule.endTime}) untuk ${name}`, 'INFO');
   };
 
   const addSchedulesBulk = async (newSchedules: Omit<ClassSchedule, 'id'>[]) => {
-    try {
-      const schedulesWithId = newSchedules.map((s, idx) => ({
-        ...s,
-        id: (s as any).id || `SCH-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`
-      }));
-      const res = await fetch('/api/schedules/bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(schedulesWithId)
-      });
-      
-      if (res.ok) {
-        await fetchAllData();
-        toast.success(`Berhasil mengunggah ${newSchedules.length} jadwal KBM`);
-      } else {
-        // Fallback to sequential if bulk fails
-        for (const s of schedulesWithId) {
-          await fetch('/api/schedules', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(s)
-          });
-        }
-        await fetchAllData();
-        toast.success(`Berhasil memproses ${newSchedules.length} jadwal KBM (fallback mode)`);
-      }
-
-      await logActivity(
-        'BULK_IMPORT_SCHEDULES',
-        'KBM',
-        `Impor massal jadwal KBM: Berhasil mengunggah ${newSchedules.length} entri jadwal pelajaran baru dari spreadsheet`,
-        'INFO'
-      );
-
-      return { success: true, count: newSchedules.length };
-    } catch (err) {
-      console.error('Bulk schedules import error:', err);
-      throw err;
+    const saved = await requestSchedule('/api/schedules/bulk', 'POST', newSchedules);
+    if (!Array.isArray(saved) || saved.length !== newSchedules.length || saved.some(x => !x?.id)) {
+      throw new Error('Hasil impor belum diketahui. Periksa daftar jadwal sebelum mencoba lagi.');
     }
+    void fetchAllData();
+    toast.success(`Berhasil mengunggah ${saved.length} jadwal KBM`);
+    void logActivity('BULK_IMPORT_SCHEDULES', 'KBM', `Impor massal jadwal KBM: ${saved.length} jadwal tersimpan`, 'INFO');
+    return { success: true, count: saved.length };
   };
 
-  const updateSchedule = (id: string, updates: Partial<ClassSchedule>) => {
-    fetch(`/api/schedules/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates)
-    }).then(async (res) => {
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        toast.error(errorData.error || 'Gagal memperbarui jadwal KBM');
-        fetchAllData();
-        return;
-      }
-      fetchAllData();
-      toast.success('Jadwal KBM berhasil diperbarui');
-    }).catch(err => {
-      console.error('Failed to patch schedule:', err);
-      toast.error('Terjadi kesalahan jaringan');
-      fetchAllData();
-    });
-
-    logActivity(
-      'UPDATE_SCHEDULE',
-      'KBM',
-      `Pembaruan jadwal KBM ID ${id}: ${Object.keys(updates).join(', ')}`,
-      'INFO'
-    );
+  const updateSchedule = async (id: string, updates: Partial<ClassSchedule>) => {
+    const entry = await requestSchedule(`/api/schedules/${id}`, 'PATCH', updates);
+    if (entry?.id !== id) throw new Error('Hasil penyimpanan belum diketahui. Periksa daftar jadwal sebelum mencoba lagi.');
+    void fetchAllData();
+    toast.success('Jadwal KBM berhasil diperbarui');
+    void logActivity('UPDATE_SCHEDULE', 'KBM', `Pembaruan jadwal KBM ID ${id}: ${Object.keys(updates).join(', ')}`, 'INFO');
   };
 
   const deleteSchedule = (id: string) => {

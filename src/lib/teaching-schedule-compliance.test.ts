@@ -99,3 +99,23 @@ test('a weekday edit preserves dated evidence but suppresses incomplete historic
   assert.equal(recap.H9?.v, undefined);
   assert.ok(Object.values(reopened.Sheets['Rincian Jadwal']).some(cell => cell?.v === 'Bukti bertanggal / Badal'));
 });
+
+test('November expands lesson slots by matching dates and leaves all operational schedules out', () => {
+  const result = calculateScheduleCompliance({
+    ...inputs, badal: [], records: [],
+    schedules: [
+      base,
+      { ...base, id: 'ma-fri', unit: 'MA', day: 'Jumat' },
+      { ...base, id: 'pes-sat', unit: 'PESANTREN', day: 'Sabtu' },
+      { ...base, id: 'SCHED-STAFF-S1', unit: 'UMUM' },
+      { ...base, id: 'legacy-operational', unit: 'UMUM' },
+      { ...base, id: 'SCHED-STAFF-S2', unit: 'SMP' },
+    ],
+  });
+  assert.equal(result.totals.expected, 13);
+  assert.equal(result.totals.missingAttendance, 13);
+  assert.equal(result.totals.missingJournals, 13);
+  assert.deepEqual(result.slots.filter(slot => slot.unit === 'SMP').map(slot => slot.date),
+    [2, 9, 16, 23, 30].map(n => '2026-11-' + String(n).padStart(2, '0')));
+  assert.deepEqual(new Set(result.slots.map(slot => slot.scheduleId)), new Set(['monday', 'ma-fri', 'pes-sat']));
+});

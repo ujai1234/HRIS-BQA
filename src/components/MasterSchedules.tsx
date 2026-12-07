@@ -1,3 +1,4 @@
+import { addLessonHour, validateSchedule } from '../lib/schedule-input';
 import React, { useState } from 'react';
 import { 
   Search, 
@@ -24,6 +25,7 @@ import { BulkExamUploadModal } from './BulkExamUploadModal';
 import { AddExamSessionModal } from './AddExamSessionModal';
 import { AssignExamBadalModal } from './AssignExamBadalModal';
 import { AdminExamView } from './AdminExamView';
+import { ACADEMIC_UNITS, isAcademicSchedule } from '../utils/teachingActivity';
 import { useConfirm } from '../context/ConfirmContext';
 
 export const MasterSchedules: React.FC = () => {
@@ -41,13 +43,15 @@ export const MasterSchedules: React.FC = () => {
     deleteExamSession
   } = useHRIS();
   const { confirm } = useConfirm();
+  const academicSchedules = schedules.filter(isAcademicSchedule);
+  const academicTeachers = teachers.filter(t => t.role !== 'STAFF');
 
   const isAnyUnitInExam = academicSettings?.pesantrenMode !== 'REGULER' || academicSettings?.smpMode !== 'REGULER' || academicSettings?.maMode !== 'REGULER';
   const [activeTab, setActiveTab] = useState<'REGULER' | 'UJIAN'>(isAnyUnitInExam ? 'UJIAN' : 'REGULER');
 
   const [selectedDayFilter, setSelectedDayFilter] = useState<string>('ALL');
   const [selectedUnitFilter, setSelectedUnitFilter] = useState<string>('ALL');
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('ALL');
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('REGULER');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Exam Schedule Filters & State
@@ -60,18 +64,20 @@ export const MasterSchedules: React.FC = () => {
 
   const [editingSchedule, setEditingSchedule] = useState<ClassSchedule | null>(null);
   const [isAddingSchedule, setIsAddingSchedule] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [isBulkUploadOpen, setIsBulkUploadOpen] = useState(false);
 
   const [formData, setFormData] = useState<Omit<ClassSchedule, 'id'>>({
-    teacherId: teachers[0]?.id || 'T-01',
+    teacherId: '',
     subject: '',
-    className: 'VII-A (SMP)',
+    className: '',
     unit: 'SMP',
     dayOfWeek: 'Senin',
     startTime: '07:30',
-    endTime: '08:50',
-    hours: 2,
-    room: 'Kelas 7A',
+    endTime: '08:30',
+    hours: 1,
+    room: '',
     customRate: null,
     scheduleType: 'REGULER',
   });
@@ -79,7 +85,7 @@ export const MasterSchedules: React.FC = () => {
   const handleReset = async () => {
     const ok = await confirm({
       title: 'Reset Database Jadwal KBM',
-      message: 'PERINGATAN RESMI: Anda akan menghapus SELURUH database jadwal pelajaran. Tindakan ini bersifat permanen dan tidak dapat dibatalkan. Apakah Anda yakin ingin melakukan pengaturan ulang?',
+      message: 'Jadwal pelajaran dan catatan KBM terkait akan dihapus permanen. Presensi staf tidak dihapus. Lanjutkan?',
       confirmText: 'Ya, Reset Seluruh Jadwal',
       variant: 'danger',
     });
@@ -88,7 +94,7 @@ export const MasterSchedules: React.FC = () => {
     }
   };
 
-  const filteredSchedules = schedules.filter((s) => {
+  const filteredSchedules = academicSchedules.filter((s) => {
     const teacher = teachers.find((t) => t.id === s.teacherId);
     const matchesSearch =
       s.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -105,6 +111,7 @@ export const MasterSchedules: React.FC = () => {
   });
 
   const handleOpenEdit = (sched: ClassSchedule) => {
+    setSaveError('');
     setEditingSchedule(sched);
     setFormData({
       teacherId: sched.teacherId,
@@ -122,37 +129,47 @@ export const MasterSchedules: React.FC = () => {
   };
 
   const handleOpenAdd = () => {
+    setSaveError('');
     setIsAddingSchedule(true);
     setEditingSchedule(null);
     setFormData({
-      teacherId: teachers[0]?.id || 'T-01',
+      teacherId: '',
       subject: '',
-      className: 'VII-A (SMP)',
+      className: '',
       unit: 'SMP',
       dayOfWeek: 'Senin',
       startTime: '07:30',
-      endTime: '08:50',
-      hours: 2,
-      room: 'Kelas 7A',
+      endTime: '08:30',
+      hours: 1,
+      room: '',
       customRate: null,
       scheduleType: 'REGULER',
     });
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.subject.trim()) return;
-
-    if (editingSchedule) {
-      updateSchedule(editingSchedule.id, formData);
+    if (saving) return;
+    const { data, errors } = validateSchedule(formData);
+    if (errors.length) {
+      setSaveError(errors.join('; '));
+      return;
+    }
+    setSaveError('');
+    setSaving(true);
+    try {
+      if (editingSchedule) await updateSchedule(editingSchedule.id, data);
+      else await addSchedule(data);
       setEditingSchedule(null);
-    } else {
-      addSchedule(formData);
       setIsAddingSchedule(false);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Jadwal belum berhasil disimpan.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const daysList = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const daysList = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Ahad'];
 
   // Helper function to get unit badge color
   const getUnitStyles = (unit: string) => {
@@ -178,7 +195,7 @@ export const MasterSchedules: React.FC = () => {
             Manajemen Jadwal
           </h2>
           <p className="text-xs text-slate-500 dark:text-emerald-400/70 mt-0.5">
-            Pengaturan jadwal KBM reguler dan jadwal ujian per unit.
+            Jadwal KBM dan ujian. Presensi staf Umum dikelola terpisah di Laporan Staf.
           </p>
         </div>
 
@@ -241,7 +258,7 @@ export const MasterSchedules: React.FC = () => {
           <BookOpen className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
           <span>Jadwal KBM Reguler</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200/70 dark:bg-emerald-950/70 text-slate-700 dark:text-emerald-300 font-mono font-bold">
-            {schedules.length} JP
+            {academicSchedules.filter(s => (s.scheduleType || 'REGULER') === 'REGULER').length} slot
           </span>
         </button>
 
@@ -289,7 +306,7 @@ export const MasterSchedules: React.FC = () => {
           <div className="flex items-center gap-2.5 flex-wrap justify-end">
             {/* Unit Filter */}
             <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 p-1.5 rounded-[12px]">
-              {['ALL', 'SMP', 'MA', 'PESANTREN'].map((unit) => (
+              {['ALL', ...ACADEMIC_UNITS].map((unit) => (
                 <button
                   key={unit}
                   onClick={() => setSelectedUnitFilter(unit)}
@@ -337,7 +354,7 @@ export const MasterSchedules: React.FC = () => {
                 className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-[#051F20] text-xs font-bold px-3 py-2 rounded-[10px] border border-slate-200 transition-all cursor-pointer uppercase tracking-wider"
               >
                 <UploadCloud className="w-3.5 h-3.5 text-[#051F20]" />
-                <span>Unggah CSV</span>
+                <span>Impor Excel / CSV</span>
               </button>
               
               <button
@@ -359,7 +376,7 @@ export const MasterSchedules: React.FC = () => {
               Pilih Hari Pembelajaran
             </label>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 p-1 border-b border-slate-100 w-full">
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2 p-1 border-b border-slate-100 w-full">
             <button
               onClick={() => setSelectedDayFilter('ALL')}
               className={`py-2 rounded-[10px] text-[11px] font-bold transition-all cursor-pointer text-center uppercase tracking-wider ${
@@ -388,7 +405,7 @@ export const MasterSchedules: React.FC = () => {
 
         {/* Subtle dynamic summary of loaded data */}
         <div className="text-[11px] text-slate-500 dark:text-emerald-400/80 font-medium pl-1 pt-2">
-          <span>Ditemukan {filteredSchedules.length} jadwal aktif dari total {schedules.length} JP mingguan</span>
+          <span>Ditemukan {filteredSchedules.length} jadwal aktif dari total {academicSchedules.length} slot mingguan</span>
         </div>
       </div>
 
@@ -537,6 +554,7 @@ export const MasterSchedules: React.FC = () => {
                 </h3>
               </div>
               <button
+                disabled={saving}
                 onClick={() => {
                   setEditingSchedule(null);
                   setIsAddingSchedule(false);
@@ -553,11 +571,13 @@ export const MasterSchedules: React.FC = () => {
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Asatidz Pengampu</label>
                 <select
+                  required
                   value={formData.teacherId}
                   onChange={(e) => setFormData({ ...formData, teacherId: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-[#121f1a] rounded-xl border border-slate-200 dark:border-emerald-900/40 focus:outline-none focus:border-[#1B4332] text-slate-900 dark:text-emerald-50 focus:bg-white font-medium"
                 >
-                  {teachers.map((t) => (
+                  <option value="">Pilih asatidz</option>
+                  {academicTeachers.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name} ({t.position} - {t.unit})
                     </option>
@@ -582,6 +602,7 @@ export const MasterSchedules: React.FC = () => {
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Nama Kelas</label>
                   <input
                     type="text"
+                    required
                     value={formData.className}
                     onChange={(e) => setFormData({ ...formData, className: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-[#121f1a] rounded-xl border border-slate-200 dark:border-emerald-900/40 focus:outline-none focus:border-[#1B4332] text-slate-900 dark:text-emerald-50 focus:bg-white font-medium"
@@ -603,7 +624,12 @@ export const MasterSchedules: React.FC = () => {
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Tipe Jadwal</label>
                   <select
                     value={formData.scheduleType || 'REGULER'}
-                    onChange={(e) => setFormData({ ...formData, scheduleType: e.target.value as any })}
+                    onChange={(e) => {
+                      const scheduleType = e.target.value as ClassSchedule['scheduleType'];
+                      setFormData({ ...formData, scheduleType, ...(scheduleType === 'REGULER' ? {
+                        endTime: addLessonHour(formData.startTime), hours: 1
+                      } : {}) });
+                    }}
                     className="w-full px-2 py-2 bg-slate-50 dark:bg-[#121f1a] rounded-xl border border-slate-200 dark:border-emerald-900/40 focus:outline-none focus:border-[#1B4332] text-slate-900 dark:text-emerald-50 focus:bg-white font-medium"
                   >
                     <option value="REGULER">Reguler (KBM)</option>
@@ -621,7 +647,7 @@ export const MasterSchedules: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, dayOfWeek: e.target.value as any })}
                     className="w-full px-2 py-2 bg-slate-50 dark:bg-[#121f1a] rounded-xl border border-slate-200 dark:border-emerald-900/40 focus:outline-none focus:border-[#1B4332] text-slate-900 dark:text-emerald-50 focus:bg-white font-medium"
                   >
-                    {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'].map((d) => (
+                    {daysList.map((d) => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>
@@ -631,7 +657,13 @@ export const MasterSchedules: React.FC = () => {
                   <input
                     type="time"
                     value={formData.startTime}
-                    onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
+                    required
+                    onChange={(e) => {
+                      const startTime = e.target.value;
+                      setFormData({ ...formData, startTime, ...((formData.scheduleType || 'REGULER') === 'REGULER' ? {
+                        endTime: addLessonHour(startTime), hours: 1
+                      } : {}) });
+                    }}
                     className="w-full px-2 py-2 bg-slate-50 dark:bg-[#121f1a] rounded-xl border border-slate-200 dark:border-emerald-900/40 focus:outline-none font-mono text-slate-900 dark:text-emerald-50 font-bold focus:bg-white"
                   />
                 </div>
@@ -639,6 +671,8 @@ export const MasterSchedules: React.FC = () => {
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Jam Selesai</label>
                   <input
                     type="time"
+                    readOnly={(formData.scheduleType || 'REGULER') === 'REGULER'}
+                    required
                     value={formData.endTime}
                     onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
                     className="w-full px-2 py-2 bg-slate-50 dark:bg-[#121f1a] rounded-xl border border-slate-200 dark:border-emerald-900/40 focus:outline-none font-mono text-slate-900 dark:text-emerald-50 font-bold focus:bg-white"
@@ -653,8 +687,9 @@ export const MasterSchedules: React.FC = () => {
                     type="number"
                     min="1"
                     max="6"
+                    readOnly={(formData.scheduleType || 'REGULER') === 'REGULER'}
                     value={formData.hours}
-                    onChange={(e) => setFormData({ ...formData, hours: parseInt(e.target.value) || 2 })}
+                    onChange={(e) => setFormData({ ...formData, hours: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-[#121f1a] rounded-xl border border-slate-200 dark:border-emerald-900/40 focus:outline-none font-mono text-slate-900 dark:text-emerald-50 font-bold focus:bg-white"
                   />
                 </div>
@@ -679,7 +714,7 @@ export const MasterSchedules: React.FC = () => {
                 <input
                   type="number"
                   min="0"
-                  step="5000"
+                  step="1"
                   placeholder="Kosongkan jika mengikuti tarif JP reguler asatidz"
                   value={formData.customRate !== null && formData.customRate !== undefined ? formData.customRate : ''}
                   onChange={(e) => setFormData({ 
@@ -693,10 +728,12 @@ export const MasterSchedules: React.FC = () => {
                 </p>
               </div>
 
+              {saveError && <p role="alert" className="text-sm text-rose-700">{saveError}</p>}
               {/* Action Buttons */}
               <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 dark:border-emerald-900/40">
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => {
                     setEditingSchedule(null);
                     setIsAddingSchedule(false);
@@ -707,9 +744,10 @@ export const MasterSchedules: React.FC = () => {
                 </button>
                 <button
                   type="submit"
+                  disabled={saving}
                   className="px-5 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] dark:bg-emerald-800 dark:hover:bg-emerald-700 text-[#F5EBE0] hover:text-white font-bold shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
                 >
-                  Simpan Jadwal
+                  {saving ? 'Menyimpan…' : 'Simpan Jadwal'}
                 </button>
               </div>
             </form>

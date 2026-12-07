@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useHRIS } from '../context/HRISContext';
+import { StaffAttendanceReport } from './StaffAttendanceReport';
 import { formatRupiah } from '../utils/formatters';
 import { Receipt, CheckCircle, XCircle, Clock, Search, Filter, Image as ImageIcon, X, Shield, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -9,15 +10,11 @@ interface AdminStaffReportViewProps {
 }
 
 export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ readOnly = true }) => {
-  const { expenses, updateExpenseStatus, staffJournals, attendances, teachers } = useHRIS();
+  const { expenses, updateExpenseStatus, staffJournals } = useHRIS();
   
-  const [activeTab, setActiveTab] = useState<'BELANJA' | 'JURNAL'>('BELANJA');
+  const [activeTab, setActiveTab] = useState<'PRESENSI' | 'BELANJA' | 'JURNAL'>('PRESENSI');
   const [filterCategory, setFilterCategory] = useState<'ALL' | 'DAPUR' | 'SARPRAS'>('ALL');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
-
-  const todayStr = new Date().toISOString().split('T')[0];
-  const staffMembers = teachers.filter(t => t.role === 'STAFF');
-  const staffAttendances = attendances.filter(a => a.date === todayStr && staffMembers.some(sm => sm.id === a.teacherId));
 
   const filteredExpenses = (expenses || [])
     .filter(e => filterCategory === 'ALL' || e.category === filterCategory)
@@ -35,10 +32,10 @@ export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ read
   return (
     <div className="space-y-6">
       {/* Header and Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-[16px] border border-slate-200 shadow-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-[16px] border border-slate-200 shadow-xs dark:bg-slate-900 dark:border-slate-700">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-xl font-bold text-[#051F20] tracking-tight">Laporan Staff Non-Akademik</h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight dark:text-slate-100">Laporan Staf Umum</h2>
             {readOnly && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                 <Lock className="w-3 h-3 text-amber-600" /> Read-Only
@@ -47,34 +44,22 @@ export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ read
           </div>
           <p className="text-xs font-semibold text-[#8EB69B] mt-0.5">
             {readOnly 
-              ? 'Monitoring pengajuan belanja dapur dan inventaris (Mode Read-Only · Approval dikelola oleh Ketua Sarpras)'
+              ? 'Presensi, jurnal kerja, dan pengajuan belanja. Persetujuan belanja oleh Ketua Sarpras.'
               : 'Monitoring pengajuan belanja dapur dan inventaris'}
           </p>
         </div>
         
-        <div className="flex p-1 bg-slate-50 rounded-[12px] border border-slate-200 shrink-0">
-          <button
-            onClick={() => setActiveTab('BELANJA')}
-            className={`px-4 py-2 text-xs font-bold rounded-[8px] transition-all uppercase tracking-wider cursor-pointer ${
-              activeTab === 'BELANJA'
-                ? 'bg-white text-[#163832] shadow-xs'
-                : 'text-[#8EB69B] hover:text-[#051F20]'
-            }`}
-          >
-            Pengajuan Belanja
-          </button>
-          <button
-            onClick={() => setActiveTab('JURNAL')}
-            className={`px-4 py-2 text-xs font-bold rounded-[8px] transition-all uppercase tracking-wider cursor-pointer ${
-              activeTab === 'JURNAL'
-                ? 'bg-white text-[#163832] shadow-xs'
-                : 'text-[#8EB69B] hover:text-[#051F20]'
-            }`}
-          >
-            Jurnal & Kehadiran
-          </button>
+        <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 p-1 dark:border-slate-700" role="group" aria-label="Jenis laporan staf">
+          {([['PRESENSI', 'Presensi bulanan'], ['JURNAL', 'Jurnal kerja'], ['BELANJA', 'Pengajuan belanja']] as const).map(([id, label]) =>
+            <button key={id} type="button" aria-pressed={activeTab === id} onClick={() => setActiveTab(id)}
+              className={'rounded-lg px-3 py-2 text-xs font-semibold ' + (activeTab === id ? 'bg-emerald-800 text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800')}>
+              {label}
+            </button>
+          )}
         </div>
       </div>
+
+      {activeTab === 'PRESENSI' && <StaffAttendanceReport />}
 
       {activeTab === 'BELANJA' && (
         <div className="bg-white rounded-[16px] border border-slate-200 shadow-xs overflow-hidden">
@@ -213,30 +198,6 @@ export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ read
                 </button>
               ))}
             </div>
-          </div>
-
-          <div className="p-5 border-b border-slate-100 bg-slate-50">
-            <h3 className="text-sm font-bold text-[#051F20] mb-3 flex items-center gap-2 uppercase tracking-wider">
-              <Clock className="w-4 h-4 text-[#163832]" strokeWidth={2} /> Kehadiran Staff Hari Ini
-            </h3>
-            {staffAttendances.length === 0 ? (
-              <p className="text-xs text-[#8EB69B] italic font-semibold">Belum ada staff yang absen masuk hari ini.</p>
-            ) : (
-              <div className="flex flex-wrap gap-3">
-                {staffAttendances.map(att => {
-                  const staff = teachers.find(t => t.id === att.teacherId);
-                  return (
-                    <div key={att.id} className="flex items-center gap-3 bg-white border border-slate-200 px-3 py-2 rounded-[12px] shadow-xs">
-                      <div className={`w-2.5 h-2.5 rounded-full ${att.status === 'SELESAI' || att.status.includes('HADIR') ? 'bg-[#163832]' : 'bg-rose-500'}`}></div>
-                      <div>
-                        <p className="text-xs font-bold text-[#051F20]">{staff?.name}</p>
-                        <p className="text-[10px] text-[#8EB69B] font-mono font-semibold">Clock In: {att.clockInTime || '-'}</p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           <div className="p-5 grid gap-4 grid-cols-1 md:grid-cols-2 bg-white">

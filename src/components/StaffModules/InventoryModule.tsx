@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { getWibClock } from '../../utils/formatters';
+import { isStaffAttendanceSchedule } from '../../utils/teachingActivity';
 import { useHRIS } from '../../context/HRISContext';
 import { Wrench, CheckCircle, Clock, MapPin, RefreshCw, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,8 +14,8 @@ interface InventoryModuleProps {
 
 export const InventoryModule: React.FC<InventoryModuleProps> = ({ showJournalAndExpense = true }) => {
   const { currentUser, geofenceSettings, attendances, markStaffAttendanceDirect } = useHRIS();
-  const todayStr = new Date().toISOString().split('T')[0];
-  const existingTodayAttendance = attendances.find(a => a.teacherId === currentUser?.id && a.date === todayStr);
+  const todayStr = getWibClock().date;
+  const existingTodayAttendance = attendances.find(a => a.teacherId === currentUser?.id && a.date === todayStr && isStaffAttendanceSchedule(a.scheduleId));
 
   const [isPresent, setIsPresent] = useState(false);
   const [hasClockedInToday, setHasClockedInToday] = useState(false);
@@ -23,7 +25,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ showJournalAnd
 
   // Sync with attendances from server / Ketua Sarpras
   useEffect(() => {
-    if (existingTodayAttendance && (existingTodayAttendance.status === 'SELESAI' || existingTodayAttendance.status.includes('HADIR'))) {
+    if (existingTodayAttendance?.clockInTime && ['SELESAI', 'HADIR_JURNAL_KOSONG', 'HADIR'].includes(existingTodayAttendance.status)) {
       setIsPresent(true);
       setHasClockedInToday(true);
     }
@@ -95,14 +97,13 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({ showJournalAnd
       return;
     }
 
-    const nowTime = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
-    if (currentUser?.id) {
-      await markStaffAttendanceDirect(currentUser.id, 'SELESAI', todayStr, nowTime, 'Absen Masuk Mandiri (Staff Sarpras)');
-    }
+    if (!currentUser?.id) return;
+    const clock = getWibClock();
+    const success = await markStaffAttendanceDirect(currentUser.id, 'SELESAI', clock.date, clock.time, 'Absen Masuk Mandiri (Staff Sarpras)');
+    if (!success) return;
 
     setIsPresent(true);
     setHasClockedInToday(true);
-    toast.success('Bismillah, Absen Masuk Berhasil (Staff Sarpras)');
   };
 
   const handleAbsenPulang = () => {

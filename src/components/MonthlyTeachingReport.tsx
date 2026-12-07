@@ -7,7 +7,8 @@ import {
   type TeachingReport,
 } from '../lib/monthly-teaching-report';
 
-import { complianceColumns, complianceNotes, complianceValues, type ComplianceTotals } from '../lib/teaching-schedule-compliance';
+import { ACADEMIC_UNITS } from '../utils/teachingActivity';
+import { complianceColumns, complianceNotes, complianceRatio, complianceValues, type ComplianceTotals } from '../lib/teaching-schedule-compliance';
 
 const field = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100';
 const panel = 'overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
@@ -114,7 +115,7 @@ export function MonthlyTeachingReport() {
           </label>
           <label className="grid gap-1.5 text-sm font-semibold">Unit
             <select aria-label="Unit" className={field} value={unit} onChange={event => setUnit(event.target.value)}>
-              {['ALL', 'SMP', 'MA', 'PESANTREN', 'UMUM'].map(value => <option key={value} value={value}>{unitLabel(value)}</option>)}
+              {['ALL', ...ACADEMIC_UNITS].map(value => <option key={value} value={value}>{unitLabel(value)}</option>)}
             </select>
           </label>
           <label className="grid gap-1.5 text-sm font-semibold">Sumber catatan
@@ -140,20 +141,27 @@ export function MonthlyTeachingReport() {
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {([
             ['Guru terjadwal', compliance.rows.length],
-            ['Sesi dihitung', compliance.totals.expected],
-            ['Tidak presensi', compliance.totals.missingAttendance],
-            ['Tidak isi jurnal', compliance.totals.missingJournals],
-          ] as const).map(([label, value]) => <div key={label} className={panel + ' p-4'}>
+            ['Sesi dari jadwal', compliance.totals.expected],
+            ['Tidak presensi', compliance.totals.missingAttendance, true],
+            ['Tidak isi jurnal', compliance.totals.missingJournals, true],
+          ] as const).map(([label, value, showRate]) => <div key={label} className={panel + ' p-4'}>
             <dt className="text-sm font-medium text-slate-600 dark:text-slate-300">{label}</dt>
             <dd className="mt-1 text-2xl font-bold tabular-nums">{number.format(value)}</dd>
+            {showRate && !compliance.totals.partialSchedule && compliance.totals.expected > 0 && (
+              <dd className="mt-1 text-xs text-slate-600 dark:text-slate-300">{percent.format(complianceRatio(value, compliance.totals.expected)!)} dari {number.format(compliance.totals.expected)} sesi</dd>
+            )}
           </div>)}
         </dl>
-        <p className="text-xs text-slate-600 dark:text-slate-300">Patokan: jadwal reguler yang tersimpan. Perubahan jadwal lama, hari libur, atau pembatalan yang tidak tercatat dapat memengaruhi angka.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-300">Satu baris Jadwal Pelajaran dihitung sekali setiap tanggal yang sesuai. Contoh: satu slot setiap Senin menjadi lima sesi jika ada lima Senin dalam bulan itu. Dua JP dalam satu slot tetap satu sesi. Staf Umum tidak dihitung.</p>
         {compliance.totals.partialSchedule && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           Ada catatan di luar hari jadwal saat ini. Catatan tetap tampil, tetapi persentase guru terdampak dan total dikosongkan karena jadwal lama tidak lengkap.
         </p>}
         <details className={panel + ' px-4 py-3 text-sm text-slate-600 dark:text-slate-300'}>
           <summary className="cursor-pointer font-semibold">Cara membaca angka</summary>
+          {unit === 'ALL' && compliance.slots.length > 0 && (
+            <p className="mt-2">Sesi yang dihitung per unit: {ACADEMIC_UNITS.map(u => unitLabel(u) + ' ' + number.format(compliance.slots.filter(slot => slot.unit === u).length)).join(' · ')}.</p>
+          )}
+          <p className="mt-2">Untuk memeriksa sumber angka per tanggal dan kelas, unduh Excel dan buka tab <strong>Rincian Jadwal</strong>.</p>
           <p className="mt-2">Data dihitung sampai {dateLabel(compliance.asOfDate)}, {compliance.asOfTime} WIB. Sesi yang belum selesai tidak dihitung.</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">{complianceNotes.map(note => <li key={note}>{note}</li>)}</ul>
           <p className="mt-2">¹ Bagian dari Tidak presensi. ² Bagian dari Presensi tercatat.</p>

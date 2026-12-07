@@ -1,4 +1,5 @@
 import express from 'express';
+import { saveScheduleBatch } from './src/lib/schedule-store';
 import { randomUUID } from 'node:crypto';
 import { calculateHaversineDistance } from './src/utils/geoUtils';
 import path from 'path';
@@ -7,11 +8,12 @@ import cors from 'cors';
 import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
 import { eq, and, or, inArray, desc, like, ne } from 'drizzle-orm';
-import { calculateLatePenalty } from './src/utils/formatters';
+import { calculateLatePenalty, getWibClock } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./src/lib/auth";
 import { makeAttendanceJournalLookup } from './src/lib/attendance-journal-join';
 import { hashPassword } from "better-auth/crypto";
+import { ACADEMIC_UNITS, isAcademicUnit } from './src/utils/teachingActivity';
 import { calculateScheduleCompliance } from "./src/lib/teaching-schedule-compliance";
 
 
@@ -964,8 +966,9 @@ async function startServer() {
         return res.status(404).json({ error: 'Staff member not found' });
       }
 
-      const todayStr = date || new Date().toISOString().split('T')[0];
-      const timeStr = clockInTime || `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+      const clock = getWibClock();
+      const todayStr = date || clock.date;
+      const timeStr = clockInTime || clock.time;
       const schedId = `SCHED-STAFF-${staffId}`;
 
       // Pastikan jadwal operasional staff terdaftar agar foreign key tidak error
@@ -992,6 +995,7 @@ async function startServer() {
       const existingAtt = await db.query.attendances.findFirst({
         where: and(
           eq(schema.attendances.teacherId, staffId),
+          eq(schema.attendances.scheduleId, schedId),
           eq(schema.attendances.date, todayStr)
         )
       });
@@ -1171,10 +1175,14 @@ async function startServer() {
     return safeTeacher;
   }
 
+  // The operational staff check-in creates a schedule-shaped FK target, not a lesson.
+  const academicScheduleCondition = `s.unit IN (${ACADEMIC_UNITS.map(unit => "'"+unit+"'").join(', ')})
+    AND s.id NOT LIKE 'SCHED-STAFF-%'`;
+
   app.get('/api/reports/teaching', requireStaff, requireAdmin, (req, res) => {
     const { month, unit = 'ALL', includeLegacy, scheduleMetrics } = req.query;
     if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
-        typeof unit !== 'string' || !['ALL', 'SMP', 'MA', 'PESANTREN', 'UMUM'].includes(unit)) {
+        (unit !== 'ALL' && !isAcademicUnit(unit))) {
       return res.status(400).json({ error: 'Pilih bulan dan unit yang valid.' });
     }
     try {
@@ -1195,12 +1203,12 @@ async function startServer() {
           ORDER BY filled_at DESC, id DESC LIMIT 1
         )
         WHERE a.date >= ? || '-01' AND a.date < date(? || '-01', '+1 month')
-          AND (s.unit IN ('SMP', 'MA', 'PESANTREN') OR (? = 'true' AND s.unit = 'UMUM'))
+          AND ${academicScheduleCondition}
           AND (? = 'ALL' OR s.unit = ?)
           AND COALESCE(a.attendance_type, 'KBM_REGULER') = 'KBM_REGULER'
           AND a.exam_session_id IS NULL
         ORDER BY s.unit, t.name, a.date, a.clock_in_time, a.id
-      `).all(month, month, scheduleMetrics === 'true' ? 'true' : 'false', unit, unit);
+      `).all(month, month, unit, unit);
       const entries = rows.map((row: any) => {
         const attendanceVerified = !!row.teacherId && row.attendanceAuthor === row.teacherId;
         const journalVerified = !!row.journalId && row.journalAuthor === row.teacherId;
@@ -1228,7 +1236,7 @@ async function startServer() {
           SELECT s.id, s.day_of_week AS day, s.start_time AS start, s.end_time AS end,
             s.teacher_id AS teacherId, t.name AS teacherName, s.unit, s.subject, s.class_name AS className
           FROM schedules s LEFT JOIN teachers t ON t.id = s.teacher_id
-          WHERE s.unit IN ('SMP', 'MA', 'PESANTREN', 'UMUM') AND (? = 'ALL' OR s.unit = ?)
+          WHERE ${academicScheduleCondition} AND (? = 'ALL' OR s.unit = ?)
             AND COALESCE(s.schedule_type, 'REGULER') = 'REGULER'
         `).all(unit, unit) as Parameters<typeof calculateScheduleCompliance>[0]['schedules'],
         badal: sqliteDb.prepare(`
@@ -1605,106 +1613,57 @@ async function startServer() {
     }
   });
 
-  app.post('/api/schedules', async (req, res) => {
+  app.post('/api/schedules', (req, res) => {
     try {
-      const scheduleData = {
-        ...req.body,
-        id: req.body.id || `SCH-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        customRate: req.body.customRate !== undefined && req.body.customRate !== null && req.body.customRate !== ''
-          ? Number(req.body.customRate)
-          : null,
-        scheduleType: req.body.scheduleType || 'REGULER',
-      };
-      const result = await db.insert(schema.schedules).values(scheduleData).returning();
-      res.json(result[0]);
-    } catch (error: any) {
+      const result = saveScheduleBatch([req.body]);
+      if ('error' in result) return res.status(result.status).json({ error: result.error });
+      return res.json(result.rows[0]);
+    } catch (error) {
       console.error('Create schedule error:', error);
-      res.status(500).json({ error: error?.message || 'Failed to create schedule' });
+      return res.status(500).json({ error: 'Jadwal baru belum berhasil disimpan' });
     }
   });
 
-  app.post('/api/schedules/bulk', async (req, res) => {
+  app.post('/api/schedules/bulk', (req, res) => {
+    if (!Array.isArray(req.body) || req.body.length === 0 || req.body.length > 1000) {
+      return res.status(400).json({ error: 'Impor memerlukan 1–1.000 baris jadwal' });
+    }
     try {
-      const list = req.body;
-      if (!Array.isArray(list) || list.length === 0) {
-        return res.status(400).json({ error: 'Data jadwal kosong' });
-      }
-      const sanitizedList = list.map((item: any, idx: number) => ({
-        id: item.id || `SCH-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
-        teacherId: item.teacherId,
-        subject: String(item.subject || '').trim(),
-        className: String(item.className || '').trim(),
-        unit: item.unit || 'SMP',
-        dayOfWeek: item.dayOfWeek || 'Senin',
-        startTime: item.startTime || '07:30',
-        endTime: item.endTime || '08:50',
-        hours: Number(item.hours) || 2,
-        room: item.room || '-',
-        customRate: item.customRate !== undefined && item.customRate !== null && item.customRate !== ''
-          ? Number(item.customRate)
-          : null,
-        scheduleType: item.scheduleType || 'REGULER',
-      }));
-      const result = await db.insert(schema.schedules).values(sanitizedList).returning();
-      res.json(result);
-    } catch (error: any) {
+      const result = saveScheduleBatch(req.body);
+      if ('error' in result) return res.status(result.status).json({ error: result.error });
+      return res.json(result.rows);
+    } catch (error) {
       console.error('Bulk schedule insertion error:', error);
-      res.status(500).json({ error: error?.message || 'Failed to bulk insert schedules' });
+      return res.status(500).json({ error: 'Impor gagal. Tidak ada jadwal dari berkas ini yang disimpan.' });
     }
   });
 
-  app.patch('/api/schedules/:id', async (req, res) => {
+  app.patch('/api/schedules/:id', (req, res) => {
     try {
-      const existing = await db.query.schedules.findFirst({
-        where: eq(schema.schedules.id, req.params.id)
-      });
-      if (!existing) {
-        return res.status(404).json({ error: 'Jadwal pelajaran tidak ditemukan' });
-      }
-
-      const updateData: any = {};
-      if (req.body.teacherId !== undefined) updateData.teacherId = req.body.teacherId;
-      if (req.body.subject !== undefined) updateData.subject = String(req.body.subject).trim();
-      if (req.body.className !== undefined) updateData.className = String(req.body.className).trim();
-      if (req.body.unit !== undefined) updateData.unit = req.body.unit;
-      if (req.body.dayOfWeek !== undefined) updateData.dayOfWeek = req.body.dayOfWeek;
-      if (req.body.startTime !== undefined) updateData.startTime = req.body.startTime;
-      if (req.body.endTime !== undefined) updateData.endTime = req.body.endTime;
-      if (req.body.hours !== undefined) updateData.hours = Number(req.body.hours) || 2;
-      if (req.body.room !== undefined) updateData.room = req.body.room;
-      if (req.body.scheduleType !== undefined) updateData.scheduleType = req.body.scheduleType || 'REGULER';
-      if (req.body.customRate !== undefined) {
-        updateData.customRate = (req.body.customRate === null || req.body.customRate === '' || isNaN(Number(req.body.customRate)))
-          ? null
-          : Number(req.body.customRate);
-      }
-
-      const result = await db.update(schema.schedules)
-        .set(updateData)
-        .where(eq(schema.schedules.id, req.params.id))
-        .returning();
-      res.json(result[0]);
-    } catch (error: any) {
+      const result = saveScheduleBatch([req.body], req.params.id);
+      if ('error' in result) return res.status(result.status).json({ error: result.error });
+      return res.json(result.rows[0]);
+    } catch (error) {
       console.error('Failed to update schedule:', error);
-      res.status(500).json({ error: error?.message || 'Failed to update schedule' });
+      return res.status(500).json({ error: 'Perubahan jadwal belum berhasil disimpan' });
     }
   });
 
   app.delete('/api/schedules/:id', async (req, res) => {
     try {
       const id = req.params.id;
-      if (id === 'all') {
-        await db.delete(schema.journals);
-        await db.delete(schema.attendances);
-        await db.delete(schema.badalAssignments);
-        await db.delete(schema.schedules);
-        return res.json({ success: true, message: 'All schedules and related data deleted' });
+      if (id !== 'all' && !sqliteDb.prepare(`SELECT 1 FROM schedules s WHERE ${academicScheduleCondition} AND s.id = ?`).get(id)) {
+        return res.status(404).json({ error: 'Jadwal pelajaran tidak ditemukan' });
       }
-      // Delete dependent records first to maintain relational integrity
-      await db.delete(schema.journals).where(eq(schema.journals.scheduleId, id));
-      await db.delete(schema.attendances).where(eq(schema.attendances.scheduleId, id));
-      await db.delete(schema.badalAssignments).where(eq(schema.badalAssignments.scheduleId, id));
-      await db.delete(schema.schedules).where(eq(schema.schedules.id, id));
+      const target = `SELECT s.id FROM schedules s WHERE ${academicScheduleCondition}${id === 'all' ? '' : ' AND s.id = ?'}`;
+      const args = id === 'all' ? [] : [id];
+      sqliteDb.transaction(() => {
+        // Keep staff and exam attendance, which are not managed from Jadwal Pelajaran.
+        sqliteDb.prepare(`DELETE FROM journals WHERE schedule_id IN (${target})`).run(...args);
+        sqliteDb.prepare(`DELETE FROM attendances WHERE schedule_id IN (${target})`).run(...args);
+        sqliteDb.prepare(`DELETE FROM badal_assignments WHERE schedule_id IN (${target})`).run(...args);
+        sqliteDb.prepare(`DELETE FROM schedules WHERE id IN (${target})`).run(...args);
+      })();
       res.json({ success: true });
     } catch (error) {
       console.error('Delete schedule error:', error);
