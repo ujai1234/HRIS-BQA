@@ -1,10 +1,11 @@
 import type { AcademicSettings, AttendanceRecord, BadalAssignment, ClassSchedule, ExamProctor, ExamSession } from '../types';
+import { isAcademicSchedule, isStaffAttendanceSchedule } from '../utils/teachingActivity';
 import { getWibClock, validateScheduleTimeWindow } from '../utils/formatters';
 
 export const weekdayName = (day: string) => day === 'Minggu' ? 'Ahad' : day;
 
 function isTeachingAttendance(record: AttendanceRecord) {
-  return !!record.scheduleId && record.attendanceType !== 'PENGAWAS_UJIAN' && !record.examSessionId;
+  return !!record.scheduleId && !isStaffAttendanceSchedule(record.scheduleId) && record.attendanceType !== 'PENGAWAS_UJIAN' && !record.examSessionId && !record.examProctorId;
 }
 
 export function belongsToTeacher(record: AttendanceRecord, teacherId: string) {
@@ -18,8 +19,7 @@ export function ownJournal(record: AttendanceRecord, teacherId: string) {
 }
 
 export function hasPresence(record: AttendanceRecord) {
-  if (['IZIN', 'SAKIT', 'ALPA'].includes(record.status)) return false;
-  return !!record.clockInTime || record.status === 'HADIR_JURNAL_KOSONG' || record.status === 'GURU_BADAL';
+  return !!record.clockInTime && !['IZIN', 'SAKIT', 'ALPA', 'BELUM_HADIR'].includes(record.status);
 }
 
 export function buildTeacherHistory(
@@ -33,7 +33,7 @@ export function buildTeacherHistory(
     if (!belongsToTeacher(record, teacherId) || !isTeachingAttendance(record) ||
         !/^\d{4}-\d{2}-\d{2}$/.test(record.date) || !record.date.startsWith(month + '-') || record.date > today) continue;
     const schedule = bySchedule.get(record.scheduleId);
-    if (schedule?.scheduleType && schedule.scheduleType !== 'REGULER') continue;
+    if (schedule && (!isAcademicSchedule(schedule) || (schedule.scheduleType || 'REGULER') !== 'REGULER')) continue;
     // Historic pre-ID rows may not use the current attendance ID; still require
     // that the journal belongs to this lesson, date and actual teacher.
     const id = `${record.scheduleId}/${record.date}`;

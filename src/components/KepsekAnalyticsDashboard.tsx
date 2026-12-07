@@ -127,7 +127,7 @@ export const KepsekAnalyticsDashboard: React.FC<KepsekAnalyticsDashboardProps> =
 
     {!loading && !failed && view === 'TREND' && <>
       <section className={kepsekPanel + ' flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5'}>
-        <div><h2 className="text-base font-bold">Aktivitas KBM 7 hari terakhir</h2><p className={kepsekMuted + ' mt-1'}>{describeWibDate(daily[0].date)} s.d. {describeWibDate(clock.date)} · KBM reguler saja, tidak termasuk ujian.</p></div>
+        <div><h2 className="text-base font-bold">Aktivitas KBM 7 hari terakhir</h2><p className={kepsekMuted + ' mt-1'}>{describeWibDate(daily[0].date)} s.d. {describeWibDate(clock.date)} · Catatan KBM reguler, tidak termasuk ujian. Hari ini belum lengkap.</p></div>
         {onNavigateToAudit && <button type="button" className={kepsekAction} onClick={onNavigateToAudit}>Buka audit jurnal bulanan</button>}
       </section>
       <div className="grid gap-4 lg:grid-cols-2">

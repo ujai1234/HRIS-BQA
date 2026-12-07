@@ -1,4 +1,5 @@
 import React from 'react';
+import { KbmTrendChart } from './KbmTrendChart';
 import { RefreshCw } from 'lucide-react';
 import type { KepsekUnit } from '../lib/kepsek-dashboard';
 
@@ -50,26 +51,15 @@ export function KepsekSeries({
   legend: [string, string];
   empty: string;
 }) {
-  const max = Math.max(0, ...values.map(point => point.first + point.second));
   return <figure className={kepsekPanel + ' p-4 sm:p-5'}>
     <figcaption><h2 className="text-base font-bold">{title}</h2><p className={kepsekMuted + ' mt-1'}>{description}</p></figcaption>
-    {!max ? <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#051F20] dark:text-emerald-100/75">{empty}</p> : <>
-      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs">
-        <span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-600 dark:bg-emerald-400" />{legend[0]}</span>
-        <span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm bg-amber-600 dark:bg-amber-400" />{legend[1]}</span>
-      </div>
-      <ol className="mt-4 space-y-2.5">
-        {values.map(point => <li key={point.date} className="grid grid-cols-[4.25rem_minmax(0,1fr)_1.75rem] items-center gap-2 text-xs">
-          <span>{point.label}</span>
-          <div className="flex h-3.5 overflow-hidden rounded-md bg-slate-100 dark:bg-[#051F20]" aria-hidden="true">
-            <span style={{ width: `${100 * point.first / max}%` }} className="bg-emerald-600 dark:bg-emerald-400" />
-            <span style={{ width: `${100 * point.second / max}%` }} className="bg-amber-600 dark:bg-amber-400" />
-          </div>
-          <span className="sr-only">{point.first} {legend[0]}, {point.second} {legend[1]}</span>
-          <span className="text-right font-semibold tabular-nums" aria-hidden="true" title={`${legend[0]}: ${point.first} · ${legend[1]}: ${point.second}`}>{point.first + point.second}</span>
-        </li>)}
-      </ol>
-    </>}
+    {values.some(point => point.first > 0 || point.second > 0) ? <KbmTrendChart chart={{
+      title, takeaway: '', note: '', rows: values.map(({ label, first, second }) => ({ label, first, second })),
+      series: [
+        { key: 'first', label: legend[0], color: '#0d9488' },
+        { key: 'second', label: legend[1], color: '#b45309' },
+      ],
+    }} /> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#051F20] dark:text-emerald-100/75">{empty}</p>}
   </figure>;
 }
 

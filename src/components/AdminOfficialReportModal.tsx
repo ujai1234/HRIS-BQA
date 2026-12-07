@@ -145,7 +145,7 @@ export function AdminOfficialReportModal({ initialType = 'foundation_summary', i
             <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={useDashboard} disabled={!canUseDashboard}
               onChange={e => setIncludeDashboard(e.target.checked)} /> Sertakan grafik dari Dashboard Admin</label>
             <p className="mt-1 text-xs text-slate-600">{canUseDashboard ?
-              `${dashboardCharts.scopeLabel} · ${dashboardCharts.grouping === 'day' ? 'Harian' : 'Pekanan'}. Presensi dan jurnal KBM, tanpa data gaji atau catatan pribadi.` :
+              `${dashboardCharts.scopeLabel} · ${dashboardCharts.grouping === 'day' ? 'Harian' : 'Pekanan'}. Tren, presensi, dan jurnal KBM, tanpa data gaji atau catatan pribadi.` :
               'Untuk mencetak grafik dashboard, samakan bulan dan unit dengan dashboard serta pilih Semua catatan.'}</p>
           </div>}
           {monthlyOnly(type) && <p className="text-xs text-slate-600 sm:col-span-3">Penggajian dan potongan hanya tersedia untuk bulan penuh.</p>}

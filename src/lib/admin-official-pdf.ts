@@ -135,8 +135,9 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
     y = paragraph('Grafik dari Dashboard Admin', 22, 16, true, accent);
     y = paragraph(snapshot.scopeLabel + ' | ' + (snapshot.grouping === 'day' ? 'Harian' : 'Pekanan') + ' | WIB', y + 2, 10, false, muted);
     y = paragraph('Angka grafik adalah catatan yang tersimpan. Tabel ringkasan menilai catatan terhadap jadwal wajib.', y + 2, 9, false, muted) + 7;
+    const compactPlot = snapshot.charts.length === 3;
     for (const chart of snapshot.charts) {
-      if (y > bottom - 86) { doc.addPage(); y = 22; }
+      if (y > bottom - (compactPlot ? 65 : 86)) { doc.addPage(); y = 22; }
       y = paragraph(chart.title, y, 13, true, accent);
       y = paragraph(chart.takeaway, y + 0.8, 10, true);
       const { rows, tallest, top, ticks } = dashboardChartPlot(chart);
@@ -146,16 +147,22 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
         let lx = margin;
         y += 3;
         doc.setFontSize(8.5);
-        for (const entry of chart.series) {
+        for (const [seriesIndex, entry] of chart.series.entries()) {
           const width = doc.getTextWidth(pdfText(entry.label)) + 10;
           if (lx + width > w - margin) { y += 5; lx = margin; }
           doc.setFillColor(entry.color);
-          doc.rect(lx, y - 2.5, 3, 2.5, 'F');
+          if (chart.kind === 'line') {
+            doc.setDrawColor(entry.color);
+            doc.setLineWidth(0.65);
+            doc.setLineDashPattern(seriesIndex === 1 ? [1.2, 0.9] : [], 0);
+            doc.line(lx, y - 1, lx + 3, y - 1);
+            doc.setLineDashPattern([], 0);
+          } else doc.rect(lx, y - 2.5, 3, 2.5, 'F');
           doc.setTextColor(...ink);
           doc.text(pdfText(entry.label), lx + 4.5, y);
           lx += width;
         }
-        const left = margin + 12, right = w - margin, hPlot = 44;
+        const left = margin + 12, right = w - margin, hPlot = compactPlot ? 36 : 44;
         const base = y + hPlot + 5, width = right - left, gap = width / rows.length;
         const axisY = (value: number) => base - (value / top) * hPlot;
         doc.setFontSize(8);
@@ -167,10 +174,27 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
           doc.text(tick.toLocaleString('id-ID'), left - 2, axisY(tick) + 0.8, { align: 'right' });
         }
         const barWidth = Math.min(10, gap * 0.68);
+        const x = (index: number) => left + (index + 0.5) * gap;
+        if (chart.kind === 'line') {
+          chart.series.forEach((series, si) => {
+            doc.setDrawColor(series.color);
+            doc.setFillColor(series.color);
+            doc.setLineWidth(0.62);
+            doc.setLineDashPattern(si === 1 ? [1.5, 1.2] : [], 0);
+            rows.forEach((row, index) => {
+              if (index) doc.line(x(index - 1), axisY(rows[index - 1].values[si]), x(index), axisY(row.values[si]));
+            });
+            doc.setLineDashPattern([], 0);
+            if (rows.length <= 10) rows.forEach((row,index) => {
+              if (si === 1) doc.rect(x(index) - 0.75, axisY(row.values[si]) - 0.75, 1.5, 1.5, 'F');
+              else doc.circle(x(index), axisY(row.values[si]), 0.9, 'F');
+            });
+          });
+        }
         rows.forEach((row, index) => {
-          const center = left + (index + 0.5) * gap;
+          const center = x(index);
           let accumulated = 0;
-          row.values.forEach((value, seriesIndex) => {
+          if (chart.kind !== 'line') row.values.forEach((value, seriesIndex) => {
             if (value <= 0) return;
             doc.setFillColor(chart.series[seriesIndex].color);
             doc.rect(center - barWidth / 2, axisY(accumulated + value), barWidth, hPlot * value / top, 'F');

@@ -3,11 +3,12 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { useHRIS } from '../context/HRISContext';
 import type { AttendanceRecord } from '../types';
 import { buildAdminDashboard, dashboardUnits, hasDashboardPresence, percent, unitLabel, type DashboardGrouping, type DashboardUnit } from '../lib/admin-dashboard-data';
-import type { DashboardChartModel, DashboardChartSeries, DashboardChartSnapshot } from '../lib/dashboard-chart-print';
+import type { DashboardChartModel, DashboardChartSnapshot } from '../lib/dashboard-chart-print';
 import { formatRupiah, formatIndonesianDate, parsePeriodPrefix } from '../utils/formatters';
 import { AdminOfficialReportModal } from './AdminOfficialReportModal';
 import { isAcademicSchedule } from '../utils/teachingActivity';
 import { StaffAttendanceReport } from './StaffAttendanceReport';
+import { DepthBar, KbmTrendChart, kbmTrendSeries } from './KbmTrendChart';
 import { TeacherNotes } from './TeacherNotes';
 
 const card = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:bg-slate-900';
@@ -15,7 +16,6 @@ const muted = 'text-sm text-slate-600 dark:text-slate-300';
 const link = 'rounded-lg px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-emerald-200 dark:hover:bg-slate-800';
 const colors = ['#0d9488', '#d97706', '#6366f1', '#64748b', '#e11d48'];
 type Series = { key: string; label: string; color: string };
-type ChartRow = { label: string } & Record<string, string | number>;
 const presenceSeries: Series[] = [
   { key: 'onTime', label: 'Tepat waktu', color: colors[0] },
   { key: 'late', label: 'Terlambat', color: colors[1] },
@@ -34,7 +34,7 @@ const payrollSeries: Series[] = [
   { key: 'other', label: 'Tunjangan makan / Tahfidz', color: colors[3] },
 ];
 
-function ChartPanel({ title, takeaway, note, rows, series, dark, rupiah = false }: DashboardChartModel & { dark: boolean; rupiah?: boolean }) {
+function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = false }: DashboardChartModel & { dark: boolean; rupiah?: boolean }) {
   const [showTable, setShowTable] = useState(false);
   const hasData = rows.some(row => series.some(s => Number(row[s.key]) > 0));
   const format = (value: number) => rupiah ? formatRupiah(value) : value.toLocaleString('id-ID');
@@ -43,7 +43,7 @@ function ChartPanel({ title, takeaway, note, rows, series, dark, rupiah = false 
       <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">{title}</p>
       <h2 className="mt-1 text-lg font-semibold">{takeaway}</h2>
       <p className={muted + ' mt-1'}>{note}</p>
-      {hasData ? (
+      {kind === "line" ? <KbmTrendChart chart={{ title, takeaway, note, rows, series, kind }} /> : hasData ? (
         <>
           <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs">
             {series.map(s => <li key={s.key} className="flex items-center gap-1.5"><i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />{s.label}</li>)}
@@ -56,7 +56,7 @@ function ChartPanel({ title, takeaway, note, rows, series, dark, rupiah = false 
                 <YAxis width={rupiah ? 59 : 35} allowDecimals={rupiah} fontSize={11} tick={{ fill: dark ? '#cbd5e1' : '#475569' }} tickFormatter={rupiah ? value => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(value) : undefined} />
                 <Tooltip formatter={(value, name) => [format(Number(value)), name]} cursor={{ fill: dark ? '#1e293b' : '#f1f5f9' }}
                   contentStyle={{ borderRadius: 8, background: dark ? '#0f172a' : '#fff', color: dark ? '#fff' : '#0f172a' }} />
-                {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} stackId="totals" fill={s.color} maxBarSize={34} isAnimationActive={false} />)}
+                {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} stackId="totals" fill={s.color} shape={<DepthBar />} maxBarSize={34} isAnimationActive={false} />)}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -128,6 +128,10 @@ export const AdminDashboard: React.FC = () => {
   const dashboardCharts: DashboardChartSnapshot = {
     month: period, unit, scopeLabel: periodScope, grouping,
     charts: [
+      { kind:'line', title:'Tren aktivitas KBM', takeaway:'Presensi hadir dan jurnal terisi',
+        note:'Jumlah yang tercatat, bukan jumlah jadwal wajib. Hari ini dan rentang terakhir yang sedang berjalan belum lengkap.',
+        rows:data.buckets.map(bucket => ({ label:bucket.label, presence:bucket.onTime + bucket.late + bucket.substitute, journals:bucket.journals })),
+        series:kbmTrendSeries },
       { title:'Presensi KBM', takeaway:punctuality === null ? present + ' sesi hadir tercatat' : punctuality + '% tepat waktu dari ' + (totals.onTime + totals.late) + ' presensi non-Badal',
         note:'Jumlah catatan presensi, bukan persentase dari jadwal. Alpa hanya ditampilkan bila tercatat.', rows:data.buckets, series:presenceSeries },
       { title:'Jurnal Kelas', takeaway:journalRate === null ? 'Belum ada jurnal atau sesi hadir' : totals.journals + ' jurnal terisi · ' + journalRate + '% dari sesi dengan jurnal atau presensi',
@@ -185,7 +189,7 @@ export const AdminDashboard: React.FC = () => {
             </label>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            {dashboardCharts.charts.map(chart => <React.Fragment key={chart.title}><ChartPanel {...chart} dark={isDarkMode} /></React.Fragment>)}
+            {dashboardCharts.charts.map(chart => <div key={chart.title} className={chart.kind === 'line' ? 'min-w-0 lg:col-span-2' : 'min-w-0'}><ChartPanel {...chart} dark={isDarkMode} /></div>)}
           </div>
         </section>
 

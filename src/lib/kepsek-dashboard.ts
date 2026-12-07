@@ -1,3 +1,4 @@
+import { isAcademicSchedule } from '../utils/teachingActivity';
 import type { AcademicSettings, AttendanceRecord, BadalAssignment, ClassSchedule, ExamEvent, ExamSession, UnitType } from '../types';
 
 export type KepsekUnit = UnitType | 'ALL';
@@ -25,7 +26,7 @@ export const academicMode = (unit: KepsekUnit, settings: AcademicSettings) =>
   unit === 'ALL' ? 'CAMPURAN' : 'REGULER';
 
 export const regularSchedules = (schedules: ClassSchedule[], unit: KepsekUnit) =>
-  schedules.filter(s => (unit === 'ALL' || s.unit === unit) && (s.scheduleType || 'REGULER') === 'REGULER');
+  schedules.filter(s => isAcademicSchedule(s) && (unit === 'ALL' || s.unit === unit) && (s.scheduleType || 'REGULER') === 'REGULER');
 
 const key = (id: string, date: string) => `${id}|${date}`;
 const teacherIdFor = (record: AttendanceRecord) => record.actualTeacherId || record.teacherId;
@@ -87,7 +88,7 @@ export function buildKepsekSessions({
     const bestPresence = anyPresence.find(r => (assignedBadalId && teacherIdFor(r) === assignedBadalId) || (!assignedBadalId && r.isBadal))
       ?? anyPresence[0];
     // Journals may exist without check-in, but should never establish presence by themselves.
-    const journals = records.flatMap(r => r.journal && r.journal.scheduleId === schedule.id && r.journal.date === date ? [r.journal] : []);
+    const journals = records.flatMap(r => r.journal?.topic?.trim() && r.journal.scheduleId === schedule.id && r.journal.date === date ? [r.journal] : []);
     const journal = journals.find(j => j.teacherId === (bestPresence ? teacherIdFor(bestPresence) : assignedBadalId)) ?? journals[0];
     const teacherId = (bestPresence ? teacherIdFor(bestPresence) : null) || journal?.teacherId || assignedBadalId || records[0]?.teacherId || schedule.teacherId;
     const exception = records.find(r => (r.teacherId === teacherId || teacherIdFor(r) === teacherId) &&

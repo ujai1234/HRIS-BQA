@@ -91,3 +91,12 @@ test('ujian card requires exact date, effective proctor, and verified BAP link',
   assert.equal(task.report, undefined);
   assert.equal(getTeacherExamTasks([{ ...exam, proctors: [{ ...proctor, status: 'REPLACED', replacementTeacherId: 't-2' }] }], [], 't-1', today).length, 0);
 });
+test('an assignment without check-in and operational staff records do not inflate teaching presence', () => {
+  const history = buildTeacherHistory([
+    record({ status:'GURU_BADAL', clockInTime:undefined }),
+    record({ scheduleId:'SCHED-STAFF-1', id:'staff' }),
+    record({ scheduleId:'s-3', id:'exam', examProctorId:'p-legacy' }),
+  ], [schedule], 't-1', '2026-12', today);
+  assert.equal(history.presence,0);
+  assert.equal(history.rows.length,1);
+});

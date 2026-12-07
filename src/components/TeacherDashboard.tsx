@@ -23,6 +23,7 @@ import { UserProfileModal } from './UserProfileModal';
 import { ExamReportModal } from './ExamReportModal';
 import { preCheckDeviceGps, GpsPreCheckState } from '../services/geofenceService';
 import { formatIndonesianDate, formatShortDate, getWibClock, parsePeriodPrefix, validateScheduleTimeWindow } from '../utils/formatters';
+import { KbmTrendChart, kbmTrendSeries } from './KbmTrendChart';
 import { belongsToTeacher, buildTeacherHistory, getTeacherExamTasks, getTeacherSchedule } from '../lib/guru-dashboard-data';
 
 export const TeacherDashboard: React.FC = () => {
@@ -800,7 +801,6 @@ function TeacherHistory({ history, period, today, onJournal }: {
 }) {
   const [limit, setLimit] = useState(10);
   useEffect(() => setLimit(10), [period]);
-  const max = Math.max(1, ...history.ranges.flatMap(row => [row.presence, row.journals]));
   const hasActivity = history.presence > 0 || history.journals > 0;
   const presensiWithoutJournal = history.rows.filter(row => row.present && !row.journal).length;
   const describeHistoryRecord = (record: AttendanceRecord, present: boolean) => {
@@ -840,28 +840,15 @@ function TeacherHistory({ history, period, today, onJournal }: {
         {hasActivity && (
           <figure aria-labelledby="guru-activity-chart" className="mt-5 rounded-xl border border-slate-200 p-3 sm:p-4 dark:border-[#163832]">
             <figcaption id="guru-activity-chart" className="font-semibold text-sm text-slate-900 dark:text-[#DAF1DE]">
-              Aktivitas menurut rentang tanggal
+              Tren aktivitas KBM saya
             </figcaption>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-[#8EB69B]">Jumlah sesi tercatat, bukan jumlah jadwal atau persentase keterisian.</p>
-            <div className="mt-3 space-y-2.5">
-              {history.ranges.map(row => (
-                <dl key={row.from} className="grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-x-2 text-xs sm:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)] sm:gap-x-4">
-                  <dt className="row-span-2 text-slate-700 tabular-nums font-semibold dark:text-[#DAF1DE] sm:row-span-1">{row.from === row.to ? row.from : `${row.from}–${row.to}`}</dt>
-                  {[
-                    { label: 'Presensi', value: row.presence, color: 'bg-emerald-700 dark:bg-emerald-400' },
-                    { label: 'Jurnal', value: row.journals, color: 'bg-blue-700 dark:bg-blue-400' },
-                  ].map(series => (
-                    <dd className="grid grid-cols-[3.25rem_minmax(0,1fr)_2.25rem] items-center gap-1.5 text-slate-700 dark:text-[#DAF1DE]" key={series.label}>
-                      <span>{series.label}</span>
-                      <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-[#163832]">
-                        <span className={`block h-full rounded-full ${series.color}`} style={{ width: `${100 * series.value / max}%` }} />
-                      </span>
-                      <span className="text-right font-semibold tabular-nums">{series.value}</span>
-                    </dd>
-                  ))}
-                </dl>
-              ))}
-            </div>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-[#8EB69B]">Jumlah sesi tercatat per rentang tanggal, bukan persentase dari jadwal. Rentang berjalan bisa belum lengkap.</p>
+            <KbmTrendChart chart={{
+              title: 'Tren aktivitas KBM saya', takeaway: '', note: '', series: kbmTrendSeries,
+              rows: history.ranges.map(row => ({
+                label: row.from === row.to ? String(row.from) : `${row.from}–${row.to}`, presence: row.presence, journals: row.journals,
+              })),
+            }} dateHeading="Rentang tanggal" />
           </figure>
         )}
       </div>

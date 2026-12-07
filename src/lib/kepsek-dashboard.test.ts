@@ -91,3 +91,12 @@ test('exam overview accepts only today and the selected event unit, not older eq
   ], [event('active', 'SMP'), event('draft', 'SMP', 'DRAFT'), event('ma', 'MA')], 'SMP', clock.date);
   assert.deepEqual(rows.map(s => s.eventId), ['active']);
 });
+test('Kepsek across all units excludes operational staff and does not count blank journals', () => {
+  const { history } = buildKepsekSessions({ schedules:[schedule('valid'), schedule('umum',{unit:'UMUM'})],
+    attendances:[rec('valid',{journal:{...journal('valid'),topic:'  '}}),rec('umum')], badalAssignments:[],
+    unit:'ALL', clock, settings });
+  const stats = kepsekDailySeries(history, clock.date).at(-1);
+  assert.equal(stats?.present,1);
+  assert.equal(stats?.journal,0);
+  assert.equal(stats?.pending,1);
+});

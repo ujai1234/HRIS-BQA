@@ -15,7 +15,7 @@ export const isAcademicSchedule = ({ id, unit }: { id: string; unit: unknown }) 
 export function isOperationalTeachingRecord(record: AttendanceRecord) {
   return typeof record.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.date) &&
     record.date.slice(0, 7) >= HRIS_FIRST_MONTH && record.attendanceType !== 'PENGAWAS_UJIAN' &&
-    !record.examSessionId && !!record.scheduleId && !isStaffAttendanceSchedule(record.scheduleId);
+    !record.examSessionId && !record.examProctorId && !!record.scheduleId && !isStaffAttendanceSchedule(record.scheduleId);
 }
 
 export function hasRecordedTeaching(record: AttendanceRecord) {

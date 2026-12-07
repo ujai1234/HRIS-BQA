@@ -41,14 +41,13 @@ export function buildAdminDashboard(records: AttendanceRecord[], schedules: Clas
     const present = hasDashboardPresence(row);
     if (present) {
       if (row.isBadal) bucket.substitute++;
-      else if (row.lateCategory && row.lateCategory !== 'TEPAT_WAKTU') bucket.late++;
+      else if (row.lateCategory ? row.lateCategory !== 'TEPAT_WAKTU' : row.lateMinutes > 5) bucket.late++;
       else bucket.onTime++;
     } else if (row.status === 'IZIN' || row.status === 'SAKIT') bucket.excused++;
     else if (row.status === 'ALPA') bucket.absent++;
 
     if (present || ['IZIN', 'SAKIT', 'ALPA'].includes(row.status)) actions.push(row);
-    const journal = row.journal;
-    if (journal && (journal.scheduleId !== row.scheduleId || journal.date !== row.date)) continue;
+    const journal = row.journal?.scheduleId === row.scheduleId && row.journal.date === row.date && row.journal.topic?.trim() ? row.journal : undefined;
     if (journal && seenJournals.has(journal.id)) continue;
     if (!journal && !present) continue;
     const schedule = scheduleById.get(row.scheduleId);

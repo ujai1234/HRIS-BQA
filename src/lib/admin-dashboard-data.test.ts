@@ -49,3 +49,13 @@ test('today is WIB, future dates are excluded, and an empty scope has no percent
   assert.equal(buildAdminDashboard(rows, schedules, '2026-09', 'ALL', 'day', today).buckets.length, 0);
   assert.equal(percent(0, 0), null);
 });
+test('blank journal stays pending and legacy exam proctor records stay out of the chart', () => {
+  const date = '2026-11-02';
+  const result = buildAdminDashboard([
+    row('a', date, { journal: { ...j('a', 's', date), topic: '  ' } }),
+    row('exam', date, { examProctorId:'p-legacy' }),
+  ], schedules, '2026-11', 'ALL', 'day', '2026-12-05');
+  assert.equal(result.totals.onTime,1);
+  assert.equal(result.totals.journals,0);
+  assert.equal(result.totals.journalPending,1);
+});
