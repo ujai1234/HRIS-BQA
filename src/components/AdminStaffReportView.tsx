@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { useHRIS } from '../context/HRISContext';
 import { StaffAttendanceReport } from './StaffAttendanceReport';
+import { StaffReportFilters, useStaffReportFilter } from './StaffReportFilters';
+import { matchesStaffReport } from '../lib/staff-report-filter';
+import { KitchenMenuReport } from './KitchenMenuReport';
 import { formatRupiah } from '../utils/formatters';
 import { Receipt, CheckCircle, XCircle, Clock, Search, Filter, Image as ImageIcon, X, Shield, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,23 +13,26 @@ interface AdminStaffReportViewProps {
 }
 
 export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ readOnly = true }) => {
-  const { expenses, updateExpenseStatus, staffJournals } = useHRIS();
+  const { expenses, updateExpenseStatus, staffJournals, teachers, selectedPeriod, staffDataErrors } = useHRIS();
   
   const [activeTab, setActiveTab] = useState<'PRESENSI' | 'BELANJA' | 'JURNAL'>('PRESENSI');
-  const [filterCategory, setFilterCategory] = useState<'ALL' | 'DAPUR' | 'SARPRAS'>('ALL');
+  const controls = useStaffReportFilter(selectedPeriod);
+  const {filter} = controls;
+  const staffIndex = new Map<string,string>(teachers.map(p=>[p.id,p.name] as const));
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
   const filteredExpenses = (expenses || [])
-    .filter(e => filterCategory === 'ALL' || e.category === filterCategory)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .filter(e => matchesStaffReport(filter,e.date,e.category,e.reporterName,staffIndex.get(e.reporterId)))
+    .sort((a,b)=>b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  const visibleJournals = staffJournals.filter(j=>matchesStaffReport(filter,j.date,j.category,j.staffName,staffIndex.get(j.staffId)))
+    .sort((a,b)=>b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 
-  const handleStatusUpdate = (id: string, status: 'APPROVED' | 'REJECTED') => {
+  const handleStatusUpdate = async (id: string, status: 'APPROVED' | 'REJECTED') => {
     if (readOnly) {
       toast.error('Akun Admin hanya memiliki akses Read-Only. Wewenang approval dikelola oleh Ketua Sarpras.');
       return;
     }
-    updateExpenseStatus(id, status);
-    toast.success(`Status belanja berhasil diubah menjadi ${status === 'APPROVED' ? 'Disetujui' : 'Ditolak'}`);
+    if (await updateExpenseStatus(id, status)) toast.success(`Status belanja berhasil diubah menjadi ${status === 'APPROVED' ? 'Disetujui' : 'Ditolak'}`);
   };
 
   return (
@@ -59,27 +65,13 @@ export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ read
         </div>
       </div>
 
-      {activeTab === 'PRESENSI' && <StaffAttendanceReport />}
+      <StaffReportFilters controls={controls} />
+      {(activeTab==='JURNAL' ? staffDataErrors.journals : activeTab==='BELANJA' ? staffDataErrors.expenses : false)
+        && <p role="alert" className="rounded-xl border border-amber-400 p-3 text-sm">Data laporan belum berhasil dimuat. Muat ulang sebelum mengambil kesimpulan.</p>}
+      {activeTab === 'PRESENSI' && <StaffAttendanceReport externalFilter={filter} />}
 
       {activeTab === 'BELANJA' && (
         <div className="bg-white rounded-[16px] border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-white">
-            <div className="flex gap-2">
-              {(['ALL', 'DAPUR', 'SARPRAS'] as const).map(cat => (
-                <button
-                  key={cat}
-                  onClick={() => setFilterCategory(cat)}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-[8px] transition-colors uppercase tracking-wider cursor-pointer ${
-                    filterCategory === cat
-                      ? 'bg-slate-100 text-[#163832]'
-                      : 'bg-white text-[#8EB69B] hover:bg-slate-50 border border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  {cat === 'ALL' ? 'Semua Kategori' : cat}
-                </button>
-              ))}
-            </div>
-          </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -182,34 +174,14 @@ export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ read
 
       {activeTab === 'JURNAL' && (
         <div className="bg-white rounded-[16px] border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-white">
-            <div className="flex gap-2">
-              {(['ALL', 'DAPUR', 'SARPRAS'] as const).map(cat => (
-                <button
-                  key={cat}
-                  onClick={() => setFilterCategory(cat)}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-[8px] transition-colors uppercase tracking-wider cursor-pointer ${
-                    filterCategory === cat
-                      ? 'bg-slate-100 text-[#163832]'
-                      : 'bg-white text-[#8EB69B] hover:bg-slate-50 border border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  {cat === 'ALL' ? 'Semua Kategori' : cat}
-                </button>
-              ))}
-            </div>
-          </div>
 
           <div className="p-5 grid gap-4 grid-cols-1 md:grid-cols-2 bg-white">
-            {(staffJournals || []).filter(j => filterCategory === 'ALL' || j.category === filterCategory).length === 0 ? (
+            {visibleJournals.length === 0 ? (
               <div className="col-span-full py-8 text-center text-[#8EB69B] italic font-semibold text-xs">
                 Belum ada data jurnal pekerjaan
               </div>
             ) : (
-              (staffJournals || [])
-                .filter(j => filterCategory === 'ALL' || j.category === filterCategory)
-                .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-                .map(journal => (
+              visibleJournals.map(journal => (
                   <div key={journal.id} className="bg-white border border-slate-200 rounded-[16px] p-5 shadow-xs">
                     <div className="flex justify-between items-start mb-4">
                       <div>
@@ -262,6 +234,8 @@ export const AdminStaffReportView: React.FC<AdminStaffReportViewProps> = ({ read
           </div>
         </div>
       )}
+
+      {activeTab === 'JURNAL' && filter.division !== 'SARPRAS' && <KitchenMenuReport filter={filter} />}
 
       {/* Image Modal */}
       {selectedImage && (

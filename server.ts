@@ -1,3 +1,5 @@
+import { canSubmitKitchenMenu, kitchenMenuValues, listKitchenMenus, saveKitchenMenu } from './src/lib/kitchen-menu-store';
+import { isStaffDay, isStaffMonth } from './src/lib/staff-report-filter';
 import express from 'express';
 import { saveScheduleBatch } from './src/lib/schedule-store';
 import { randomUUID } from 'node:crypto';
@@ -829,6 +831,37 @@ async function startServer() {
     }
   });
 
+  // One kitchen menu per staff member and WIB date, separate from journals and payroll.
+  app.get('/api/kitchen-menus', requireStaff, (req, res) => {
+    const actor = (req as any).staff;
+    const canReview = actor.role === 'ADMIN' || actor.role === 'KETUA_SARPRAS';
+    if (!canReview && !canSubmitKitchenMenu(actor.role, actor.position)) return res.status(403).json({ error: 'Akses khusus operasional dapur.' });
+    const { month, date } = req.query;
+    if ((month !== undefined && (typeof month !== 'string' || (month !== '' && !isStaffMonth(month)))) ||
+      (date !== undefined && (typeof date !== 'string' || (date !== '' && !isStaffDay(date))))) {
+      return res.status(400).json({ error: 'Bulan atau tanggal menu tidak valid.' });
+    }
+    try {
+      res.set('Cache-Control','private, no-store').json(listKitchenMenus(String(month || ''),String(date || ''),canReview ? undefined : actor.id));
+    } catch (error) {
+      console.error('Failed to load kitchen menus:', error);
+      res.status(500).json({ error: 'Gagal membaca menu dapur.' });
+    }
+  });
+
+  app.put('/api/kitchen-menus/today', requireStaff, (req, res) => {
+    const actor = (req as any).staff;
+    if (!canSubmitKitchenMenu(actor.role, actor.position)) return res.status(403).json({ error: 'Hanya staf dapur dapat menyimpan menu.' });
+    const menu = kitchenMenuValues(req.body);
+    if (!menu) return res.status(400).json({ error: 'Isi menu atau rencana, maksimal 3.000 karakter per kolom.' });
+    try {
+      return res.json(saveKitchenMenu(actor,getWibClock().date,menu));
+    } catch (error) {
+      console.error('Failed to save kitchen menu:', error);
+      return res.status(500).json({ error: 'Menu belum tersimpan. Coba lagi.' });
+    }
+  });
+
   // Staff Tasks (Jurnal Kerja)
   app.get('/api/staff-tasks', async (req, res) => {
     try {
@@ -1560,6 +1593,7 @@ async function startServer() {
       
       // Delete dependent staff and student records
       await db.delete(schema.staffTasks).where(eq(schema.staffTasks.staffId, id));
+      await db.delete(schema.kitchenMenus).where(eq(schema.kitchenMenus.staffId, id));
       await db.delete(schema.staffExpenses).where(eq(schema.staffExpenses.reporterId, id));
       await db.delete(schema.studentNotes).where(eq(schema.studentNotes.teacherId, id));
 

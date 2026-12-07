@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
 import { useHRIS } from '../context/HRISContext';
 import { formatRupiah, getWibClock } from '../utils/formatters';
-import { StaffAssignedTask, AttendanceStatus } from '../types';
-import { Search, X, Trash2 } from 'lucide-react';
+import { StaffAssignedTask, AttendanceStatus, Teacher } from '../types';
+import { X, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { StaffReportFilters, useStaffReportFilter } from './StaffReportFilters';
+import { matchesStaffName, matchesStaffReport, staffDivision } from '../lib/staff-report-filter';
+import { isStaffAttendanceSchedule } from '../utils/teachingActivity';
+import { KitchenMenuReport } from './KitchenMenuReport';
 
 interface KetuaSarprasViewProps {
   initialTab?: 'approval' | 'absensi' | 'penugasan' | 'jurnal';
@@ -11,7 +15,7 @@ interface KetuaSarprasViewProps {
 
 export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab = 'approval' }) => {
   const { 
-    currentUser,
+    currentUser, selectedPeriod, staffDataErrors,
     expenses, 
     updateExpenseStatus, 
     staffJournals, 
@@ -25,9 +29,10 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   } = useHRIS();
 
   const [activeTab, setActiveTab] = useState<'approval' | 'absensi' | 'penugasan' | 'jurnal'>(initialTab);
-  const [filterCategory, setFilterCategory] = useState<'ALL' | 'DAPUR' | 'SARPRAS'>('ALL');
+  const controls = useStaffReportFilter(selectedPeriod);
+  const { filter } = controls;
   const [filterExpenseStatus, setFilterExpenseStatus] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
-  const [searchExpense, setSearchExpense] = useState('');
+  const [historyLimit,setHistoryLimit] = useState(20);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
   const { date: todayStr, weekday: currentDayName } = getWibClock();
@@ -36,7 +41,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   // Staf yang menjadi tanggung jawab langsung Ketua Sarpras (Sarpras, Inventaris, Dapur)
   // Ustdzh Mahkamah, Ust Hariyanto, PPSU, dan Kasinah BUKAN tanggung jawab Ketua Sarpras
   const isSarprasStaff = (t: any) => {
-    if (t.role === 'KETUA_SARPRAS' || t.id === currentUser?.id) return false;
+    if (t.role !== 'STAFF' || t.id === currentUser?.id) return false;
     const name = (t.name || '').toLowerCase();
     const pos = (t.position || '').toLowerCase();
     
@@ -50,10 +55,16 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   };
 
   const staffMembers = teachers.filter(isSarprasStaff);
+  const staffById = new Map<string,Teacher>(teachers.map(t=>[t.id,t] as const));
+  const scopedIds = new Set(staffMembers.map(t=>t.id));
+  const visibleStaff = staffMembers.filter(t => (filter.division === 'ALL' || filter.division === staffDivision(t.position)) && matchesStaffName(filter.name,t.name));
+  const journalsInView = staffJournals.filter(j => matchesStaffReport(filter,j.date,j.category,j.staffName,staffById.get(j.staffId)?.name)).sort((a,b)=>b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  const isOperationalAttendance = (a: (typeof attendances)[number]) => isStaffAttendanceSchedule(a.scheduleId) && !a.examSessionId && a.attendanceType !== 'PENGAWAS_UJIAN';
+
 
   // Presensi Mandiri Ketua Sarpras Hari Ini
   const myTodayAttendance = attendances.find(
-    a => (a.teacherId === currentUser?.id || a.actualTeacherId === currentUser?.id) && a.date === todayStr
+    a => (a.teacherId === currentUser?.id || a.actualTeacherId === currentUser?.id) && a.date === todayStr && isOperationalAttendance(a)
   );
   const isMyClockedIn = !!myTodayAttendance && (myTodayAttendance.status === 'SELESAI' || myTodayAttendance.status.includes('HADIR'));
 
@@ -75,33 +86,19 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   // ==========================================
   // TAB 1: APPROVAL AJUAN BELANJA
   // ==========================================
-  const filteredExpenses = (expenses || [])
-    .filter(e => {
-      const matchCat = filterCategory === 'ALL' || e.category === filterCategory;
-      const matchStatus = filterExpenseStatus === 'ALL' || e.status === filterExpenseStatus;
-      const matchSearch = searchExpense === '' || 
-        e.description.toLowerCase().includes(searchExpense.toLowerCase()) || 
-        e.reporterName.toLowerCase().includes(searchExpense.toLowerCase());
-      return matchCat && matchStatus && matchSearch;
-    })
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const scopedExpenses = expenses.filter(e => matchesStaffReport(filter,e.date,e.category,e.reporterName,staffById.get(e.reporterId)?.name));
+  const filteredExpenses = scopedExpenses
+    .filter(e=>filterExpenseStatus==='ALL' || e.status===filterExpenseStatus)
+    .sort((a,b)=>b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  const pendingExpensesCount = scopedExpenses.filter(e=>e.status==='PENDING').length;
+  const approvedExpensesTotal = scopedExpenses.filter(e=>e.status==='APPROVED').reduce((sum,e)=>sum+(e.amount||0),0);
+  const pendingExpensesTotal = scopedExpenses.filter(e=>e.status==='PENDING').reduce((sum,e)=>sum+(e.amount||0),0);
 
-  const pendingExpensesCount = (expenses || []).filter(e => e.status === 'PENDING').length;
-  const approvedExpensesTotal = (expenses || [])
-    .filter(e => e.status === 'APPROVED')
-    .reduce((sum, e) => sum + (e.amount || 0), 0);
-  const pendingExpensesTotal = (expenses || [])
-    .filter(e => e.status === 'PENDING')
-    .reduce((sum, e) => sum + (e.amount || 0), 0);
-
-  const handleApprove = (id: string, reporterName: string, desc: string) => {
-    updateExpenseStatus(id, 'APPROVED');
-    toast.success(`Ajuan belanja ${reporterName} ("${desc}") disetujui`);
+  const handleApprove = async (id: string, reporterName: string, desc: string) => {
+    if (await updateExpenseStatus(id, 'APPROVED')) toast.success(`Ajuan belanja ${reporterName} (${desc}) disetujui`);
   };
-
-  const handleReject = (id: string, reporterName: string, desc: string) => {
-    updateExpenseStatus(id, 'REJECTED');
-    toast.error(`Ajuan belanja ${reporterName} ditolak`);
+  const handleReject = async (id: string, reporterName: string, desc: string) => {
+    if (await updateExpenseStatus(id, 'REJECTED')) toast.success(`Ajuan belanja ${reporterName} ditolak`);
   };
 
   // ==========================================
@@ -115,7 +112,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   const [absenStatus, setAbsenStatus] = useState<AttendanceStatus>('SELESAI');
   const [absenNotes, setAbsenNotes] = useState<string>('');
   const [isSubmittingAbsen, setIsSubmittingAbsen] = useState(false);
-  const [filterAbsenDate, setFilterAbsenDate] = useState<string>(todayStr);
+
 
   const handleQuickClockIn = async (staffId: string) => {
     const staff = teachers.find(t => t.id === staffId);
@@ -160,9 +157,9 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   };
 
   const staffAttendances = attendances
-    .filter(a => staffMembers.some(sm => sm.id === a.teacherId) || a.teacherId === currentUser?.id)
-    .filter(a => !filterAbsenDate || a.date === filterAbsenDate)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    .filter(a => isOperationalAttendance(a) && (scopedIds.has(a.teacherId) || a.teacherId === currentUser?.id))
+    .filter(a => matchesStaffReport(filter,a.date,staffDivision(staffById.get(a.teacherId)?.position),staffById.get(a.teacherId)?.name))
+    .sort((a,b)=>b.date.localeCompare(a.date) || (b.clockInTime || '').localeCompare(a.clockInTime || ''));
 
   // ==========================================
   // TAB 3: PENUGASAN STAF
@@ -210,13 +207,10 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
     }
   };
 
-  const filteredTasks = (staffAssignments || [])
-    .filter(t => {
-      const matchCat = filterCategory === 'ALL' || t.category === filterCategory;
-      const matchStatus = filterTaskStatus === 'ALL' || t.status === filterTaskStatus;
-      return matchCat && matchStatus;
-    })
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const filteredTasks = staffAssignments
+    .filter(t => matchesStaffReport(filter,t.assignedDate,t.category,t.staffName,staffById.get(t.staffId)?.name))
+    .filter(t => filterTaskStatus === 'ALL' || t.status === filterTaskStatus)
+    .sort((a,b)=>b.assignedDate.localeCompare(a.assignedDate) || b.createdAt.localeCompare(a.createdAt));
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
@@ -271,23 +265,10 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
           ))}
         </div>
 
-        {/* Filter Divisi */}
-        <div className="flex items-center gap-1 pb-2">
-          {(['ALL', 'DAPUR', 'SARPRAS'] as const).map(cat => (
-            <button
-              key={cat}
-              onClick={() => setFilterCategory(cat)}
-              className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
-                filterCategory === cat
-                  ? 'bg-slate-200 dark:bg-[#163832] text-slate-900 dark:text-[#DAF1DE] font-semibold'
-                  : 'text-slate-500 dark:text-[#8EB69B] hover:bg-slate-100 dark:hover:bg-[#163832]/40'
-              }`}
-            >
-              {cat === 'ALL' ? 'Semua' : cat === 'DAPUR' ? 'Dapur' : 'Sarpras'}
-            </button>
-          ))}
-        </div>
       </div>
+      <StaffReportFilters controls={controls} />
+      {(activeTab === 'approval' ? staffDataErrors.expenses : activeTab === 'jurnal' ? staffDataErrors.journals : activeTab === 'penugasan' ? staffDataErrors.assignments : staffDataErrors.attendance)
+        && <p role="alert" className="rounded-lg border border-amber-400 p-3 text-sm">Data belum berhasil dimuat. Muat ulang sebelum memakai hasil laporan ini.</p>}
 
       {/* ========================================================= */}
       {/* TAB 1: AJUAN BELANJA (APPROVAL)                           */}
@@ -308,8 +289,8 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
             </div>
             <div className="bg-white dark:bg-[#0B2B26] p-4 rounded-xl border border-slate-200/80 dark:border-[#163832]">
               <p className="text-[11px] text-slate-500 dark:text-[#8EB69B]">Total Ajuan Masuk</p>
-              <p className="text-lg font-bold text-slate-900 dark:text-[#DAF1DE] mt-1">{(expenses || []).length}</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Semua transaksi</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-[#DAF1DE] mt-1">{scopedExpenses.length}</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Sesuai filter nama, divisi, dan waktu</p>
             </div>
           </div>
 
@@ -331,16 +312,6 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchExpense}
-                onChange={(e) => setSearchExpense(e.target.value)}
-                placeholder="Cari ajuan atau nama staf..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#0B2B26] border border-slate-200 dark:border-[#163832] rounded-lg text-slate-800 dark:text-[#DAF1DE] focus:outline-none"
-              />
-            </div>
           </div>
 
           {/* Tabel Ajuan */}
@@ -571,12 +542,12 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
                   </span>
                 </div>
 
-                {staffMembers.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-3 text-center">Belum ada staf Sarpras/Dapur terdaftar.</p>
+                {visibleStaff.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-3 text-center">Tidak ada staf yang cocok dengan filter.</p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {staffMembers.map(staff => {
-                      const todayAtt = attendances.find(a => a.teacherId === staff.id && a.date === todayStr);
+                    {visibleStaff.map(staff => {
+                      const todayAtt = attendances.find(a => a.teacherId === staff.id && a.date === todayStr && isOperationalAttendance(a));
                       const isClockedIn = !!todayAtt && (todayAtt.status === 'SELESAI' || todayAtt.status.includes('HADIR'));
 
                       return (
@@ -613,22 +584,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
               <div className="bg-white dark:bg-[#0B2B26] rounded-xl border border-slate-200 dark:border-[#163832] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-800 dark:text-[#DAF1DE]">Riwayat Presensi Sarpras</h3>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="date"
-                      value={filterAbsenDate}
-                      onChange={(e) => setFilterAbsenDate(e.target.value)}
-                      className="p-1 text-xs bg-slate-50 dark:bg-[#163832] border border-slate-200 dark:border-[#0B2B26] rounded text-slate-800 dark:text-[#DAF1DE]"
-                    />
-                    {filterAbsenDate && (
-                      <button 
-                        onClick={() => setFilterAbsenDate('')} 
-                        className="text-[11px] text-blue-600 hover:underline cursor-pointer"
-                      >
-                        Semua
-                      </button>
-                    )}
-                  </div>
+                  <span className="text-xs text-slate-500">{staffAttendances.length} catatan</span>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -650,7 +606,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
                           </td>
                         </tr>
                       ) : (
-                        staffAttendances.slice(0, 10).map(att => {
+                        staffAttendances.slice(0, historyLimit).map(att => {
                           const staff = teachers.find(t => t.id === att.teacherId);
                           return (
                             <tr key={att.id} className="hover:bg-slate-50 dark:hover:bg-[#163832]/30">
@@ -670,6 +626,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
                     </tbody>
                   </table>
                 </div>
+                {staffAttendances.length > historyLimit && <button type="button" className="text-xs font-semibold underline" onClick={()=>setHistoryLimit(n=>n+20)}>Tampilkan 20 catatan berikutnya</button>}
               </div>
             </div>
           </div>
@@ -866,10 +823,8 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {(staffJournals || [])
-              .filter(j => filterCategory === 'ALL' || j.category === filterCategory)
-              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-              .map(journal => (
+            {journalsInView.length === 0 && <p className="text-sm text-slate-500">Tidak ada jurnal yang cocok.</p>}
+            {journalsInView.map(journal => (
                 <div key={journal.id} className="bg-slate-50 dark:bg-[#163832]/30 border border-slate-200 dark:border-[#163832] rounded-lg p-3 space-y-2">
                   <div className="flex justify-between items-start">
                     <div>
@@ -907,6 +862,8 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
           </div>
         </div>
       )}
+
+      {activeTab === 'jurnal' && filter.division !== 'SARPRAS' && <KitchenMenuReport filter={filter} />}
 
       {/* Modal Foto / Nota */}
       {selectedImage && (

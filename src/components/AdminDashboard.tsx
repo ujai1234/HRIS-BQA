@@ -6,6 +6,7 @@ import { buildAdminDashboard, dashboardUnits, hasDashboardPresence, percent, uni
 import { formatRupiah, formatIndonesianDate, parsePeriodPrefix } from '../utils/formatters';
 import { AdminOfficialReportModal } from './AdminOfficialReportModal';
 import { isAcademicSchedule } from '../utils/teachingActivity';
+import { StaffAttendanceReport } from './StaffAttendanceReport';
 import { TeacherNotes } from './TeacherNotes';
 
 const card = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:bg-slate-900';
@@ -136,12 +137,12 @@ export const AdminDashboard: React.FC = () => {
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 text-xs font-semibold">Unit dashboard
             <select className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600" value={unit}
-              onChange={e => { setUnit(e.target.value as DashboardUnit); setClassKey(''); setPageIndex(0); }}>
+              onChange={e => { setUnit(e.target.value as DashboardUnit); setClassKey(''); setPageIndex(0); setShowPdf(false); }}>
               {(['ALL', ...dashboardUnits] as const).map(u => <option key={u} value={u} className="dark:bg-slate-900">{unitLabel(u)}</option>)}
             </select>
           </label>
           <button type="button" onClick={() => void reload()} disabled={refreshing} className={link}>{refreshing ? 'Sedang memuat…' : 'Muat ulang data'}</button>
-          <button type="button" onClick={() => setShowPdf(true)} className="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Cetak Laporan PDF{unit === 'UMUM' ? ' (semua unit)' : ''}</button>
+          {unit !== 'UMUM' && <button type="button" onClick={() => setShowPdf(true)} className="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Cetak Laporan PDF</button>}
         </div>
       </header>
 
@@ -157,7 +158,7 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </section>
 
-      {dashboardDataError ? (
+      {unit === 'UMUM' ? <StaffAttendanceReport /> : dashboardDataError ? (
         <section role="alert" className={card}>Data guru, jadwal, atau presensi gagal dimuat. Angka dashboard tidak ditampilkan agar tidak terbaca sebagai nol.</section>
       ) : <>
         <dl className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 xl:grid-cols-4">
@@ -250,8 +251,8 @@ export const AdminDashboard: React.FC = () => {
           note={'Pengelompokan mengikuti unit induk pegawai. ' + (hasTahfidz ? 'Termasuk honor Tahfidz yang tersedia.' : 'Belum termasuk honor Tahfidz yang belum tersedia.')}
           rows={payrollGroups} series={payrollSeries} dark={isDarkMode} rupiah />
       </>}
-      <TeacherNotes readOnly />
-      {showPdf && <AdminOfficialReportModal initialType="executive_summary" initialUnit={unit === 'UMUM' ? 'ALL' : unit} onClose={() => setShowPdf(false)} />}
+      {unit !== 'UMUM' && <TeacherNotes readOnly />}
+      {showPdf && unit !== 'UMUM' && <AdminOfficialReportModal initialType="foundation_summary" initialUnit={unit} onClose={() => setShowPdf(false)} />}
     </div>
   );
 };

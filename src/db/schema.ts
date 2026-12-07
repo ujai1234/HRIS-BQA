@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, uniqueIndex, text, integer, real } from 'drizzle-orm/sqlite-core';
 
 export const teachers = sqliteTable('teachers', {
   id: text('id').primaryKey(),
@@ -143,6 +143,15 @@ export const staffTasks = sqliteTable('staff_tasks', {
   photoUrl: text('photo_url'), // base64 or URL
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 });
+
+export const kitchenMenus = sqliteTable('kitchen_menus', {
+  staffId: text('staff_id').references(() => teachers.id, { onDelete: 'cascade' }).notNull(),
+  staffName: text('staff_name').notNull(),
+  date: text('date').notNull(),
+  menuToday: text('menu_today').notNull(),
+  menuTomorrow: text('menu_tomorrow').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [uniqueIndex('kitchen_menu_staff_day').on(table.staffId, table.date)]);
 
 export const staffExpenses = sqliteTable('staff_expenses', {
   id: text('id').primaryKey(),

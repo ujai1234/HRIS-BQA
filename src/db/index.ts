@@ -160,6 +160,16 @@ sqliteDb.exec(`
     created_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS kitchen_menus (
+    staff_id TEXT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+    staff_name TEXT NOT NULL,
+    date TEXT NOT NULL,
+    menu_today TEXT NOT NULL,
+    menu_tomorrow TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS kitchen_menu_staff_day ON kitchen_menus(staff_id,date);
+
   CREATE TABLE IF NOT EXISTS staff_expenses (
     id TEXT PRIMARY KEY,
     reporter_id TEXT NOT NULL REFERENCES teachers(id),

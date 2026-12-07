@@ -1,3 +1,4 @@
+import { getWibClock } from '../../utils/formatters';
 import React, { useState, useRef } from 'react';
 import { useHRIS } from '../../context/HRISContext';
 import { PenTool, Plus, BookOpen, Clock, ListChecks, Image as ImageIcon, X } from 'lucide-react';
@@ -14,11 +15,12 @@ export const StaffJournalForm: React.FC<StaffJournalFormProps> = ({ category }) 
   const [taskToday, setTaskToday] = useState('');
   const [taskTomorrow, setTaskTomorrow] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string>('');
+  const [saving,setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   // Filter journals for today and current user
   const todayJournals = staffJournals.filter(
-    j => j.staffId === currentUser?.id && j.date === new Date().toISOString().split('T')[0] && j.category === category
+    j => j.staffId === currentUser?.id && j.date === getWibClock().date && j.category === category
   );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -46,16 +48,18 @@ export const StaffJournalForm: React.FC<StaffJournalFormProps> = ({ category }) 
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!taskToday.trim() || !taskTomorrow.trim()) {
       toast.error('Mohon lengkapi laporan hari ini dan rencana besok');
       return;
     }
 
-    if (currentUser) {
-      addStaffJournal({
-        date: new Date().toISOString().split('T')[0],
+    if (currentUser?.id) {
+      setSaving(true);
+      const saved = await addStaffJournal({
+        date: getWibClock().date,
         category,
         taskToday,
         taskTomorrow,
@@ -64,6 +68,8 @@ export const StaffJournalForm: React.FC<StaffJournalFormProps> = ({ category }) 
         photoUrl,
       });
       
+      setSaving(false);
+      if (!saved) return;
       toast.success('Jurnal harian berhasil dicatat');
       setTaskToday('');
       setTaskTomorrow('');
@@ -143,7 +149,7 @@ export const StaffJournalForm: React.FC<StaffJournalFormProps> = ({ category }) 
             </div>
             
             <button
-              type="submit"
+              type="submit" disabled={saving}
               className="w-full py-2.5 bg-[#163832] hover:bg-[#0B2B26] dark:bg-[#8EB69B] dark:hover:bg-[#DAF1DE] text-white dark:text-[#051F20] font-medium rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Simpan Jurnal

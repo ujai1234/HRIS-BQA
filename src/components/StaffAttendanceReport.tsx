@@ -3,6 +3,8 @@ import { useHRIS } from '../context/HRISContext';
 import { reportMonthLabel } from '../lib/monthly-teaching-report';
 import { HRIS_FIRST_MONTH } from '../utils/teachingActivity';
 import { staffAttendanceReport, type StaffDayStatus } from '../lib/staff-attendance-report';
+import { StaffReportFilters, useStaffReportFilter } from './StaffReportFilters';
+import { matchesStaffName, operationalDivision, type StaffReportFilter } from '../lib/staff-report-filter';
 import { getWibClock, parsePeriodPrefix } from '../utils/formatters';
 
 const card = 'rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
@@ -12,12 +14,14 @@ const label = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric
 const statuses: Record<StaffDayStatus, string> = { HADIR: 'Hadir', IZIN: 'Izin', SAKIT: 'Sakit', ALPA: 'Alpa tercatat', BELUM_TERCATAT: 'Belum tercatat' };
 const formatPct = (present: number, required: number) => required ? pct.format(present / required) : '—';
 
-export function StaffAttendanceReport() {
+export function StaffAttendanceReport({ externalFilter }: { externalFilter?: StaffReportFilter } = {}) {
   const { teachers, attendances, selectedPeriod, dashboardDataError } = useHRIS();
   const today = getWibClock().date;
-  const [chosenMonth, setChosenMonth] = useState('');
-  const month = chosenMonth || parsePeriodPrefix(selectedPeriod);
-  const data = useMemo(() => staffAttendanceReport(teachers, attendances, month, today), [teachers, attendances, month, today]);
+  const localControls = useStaffReportFilter(selectedPeriod);
+  const { month: selectedMonth, date, name, division } = externalFilter || localControls.filter;
+  const month = selectedMonth || parsePeriodPrefix(selectedPeriod);
+  const matching = useMemo(()=>teachers.filter(t => (division==='ALL' || operationalDivision(t.position)===division) && matchesStaffName(name,t.name)),[teachers,division,name]);
+  const data = useMemo(() => staffAttendanceReport(matching, attendances, month, today, date), [matching, attendances, month, today,date]);
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState('');
   const problems = data.rows.filter(row => row.missing > 0);
@@ -30,17 +34,13 @@ export function StaffAttendanceReport() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Kehadiran operasional</p>
             <h3 className="mt-1 text-xl font-bold">Presensi Staf Umum</h3>
-            <p className={muted}>{reportMonthLabel(month)} · Senin–Sabtu · 1 presensi per staf per hari kerja</p>
+            <p className={muted}>{date || reportMonthLabel(month)} · Senin–Sabtu · 1 presensi per staf per hari kerja</p>
           </div>
-          <label className="grid gap-1 text-xs font-semibold">Bulan presensi staf
-            <input type="month" min={HRIS_FIRST_MONTH} max={today.slice(0, 7)} value={month}
-              className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600"
-              onChange={e => setChosenMonth(e.target.value)} />
-          </label>
         </div>
         <p className={muted + ' mt-2'}>Hanya hari yang sudah lewat (WIB). Rekap memakai daftar staf aktif saat ini. Libur, cuti, atau perubahan masa kerja yang belum tercatat perlu diperiksa.</p>
       </div>
-      {!data.rows.length ? <p className={card + ' p-4'}>Belum ada akun staf aktif.</p> : !data.days.length ? <p className={card + ' p-4'}>{month < HRIS_FIRST_MONTH ? 'Rekap tersedia mulai Oktober 2026.' : 'Belum ada hari kerja yang selesai pada periode ini.'}</p> : <>
+      {!externalFilter && <StaffReportFilters controls={localControls} />}
+      {!data.rows.length ? <p className={card + ' p-4'}>Tidak ada akun staf aktif yang cocok.</p> : !data.days.length ? <p className={card + ' p-4'}>{month < HRIS_FIRST_MONTH ? 'Rekap tersedia mulai Oktober 2026.' : 'Tidak ada hari kerja yang sudah selesai untuk pilihan ini.'}</p> : <>
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
             ['Cakupan', data.rows.length + ' staf', data.days.length + ' hari kerja per staf'],

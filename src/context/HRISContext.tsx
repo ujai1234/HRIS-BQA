@@ -102,13 +102,14 @@ interface HRISContextType {
   updateLearningNeedRequestStatus: (id: string, status: LearningNeedStatus, adminComment?: string) => void;
   deleteLearningNeedRequest: (id: string) => void;
 
+  staffDataErrors: { attendance: boolean; journals: boolean; expenses: boolean; assignments: boolean };
   expenses: import('../types').ExpenseRecord[];
-  addExpenseRecord: (record: Omit<import('../types').ExpenseRecord, 'id' | 'createdAt' | 'status'>) => void;
-  updateExpenseStatus: (id: string, status: import('../types').ExpenseRecord['status']) => void;
+  addExpenseRecord: (record: Omit<import('../types').ExpenseRecord, 'id' | 'createdAt' | 'status'>) => Promise<boolean>;
+  updateExpenseStatus: (id: string, status: import('../types').ExpenseRecord['status']) => Promise<boolean>;
 
   // Staff Journals
   staffJournals: import('../types').StaffJournalRecord[];
-  addStaffJournal: (record: Omit<import('../types').StaffJournalRecord, 'id' | 'createdAt'>) => void;
+  addStaffJournal: (record: Omit<import('../types').StaffJournalRecord, 'id' | 'createdAt'>) => Promise<boolean>;
 
   // Staff Assignments (Ketua Sarpras Task Delegation)
   staffAssignments: StaffAssignedTask[];
@@ -196,6 +197,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [badalAssignments, setBadalAssignments] = useState<BadalAssignment[]>([]);
   const [learningNeedRequests, setLearningNeedRequests] = useState<LearningNeedRequest[]>([]);
   const [expenses, setExpenses] = useState<import('../types').ExpenseRecord[]>([]);
+  const [staffDataErrors,setStaffDataErrors] = useState({ attendance:false, journals:false, expenses:false, assignments:false });
   const [staffJournals, setStaffJournals] = useState<import('../types').StaffJournalRecord[]>([]);
   const [staffAssignments, setStaffAssignments] = useState<StaffAssignedTask[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
@@ -302,6 +304,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       loaded = [tRes, sRes, aRes].every(res => res.ok) && [t, s, a].every(Array.isArray);
       setDashboardDataError(!loaded);
+      setStaffDataErrors({ attendance:!loaded, journals:!stRes.ok || !Array.isArray(st), expenses:!seRes.ok || !Array.isArray(se), assignments:!saRes.ok || !Array.isArray(sa) });
       setStaffJournals(Array.isArray(st) ? st : []);
       setExpenses(Array.isArray(se) ? se : []);
       setStaffAssignments(Array.isArray(sa) ? sa : []);
@@ -343,6 +346,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (error) {
       setDashboardDataError(true);
+      setStaffDataErrors({ attendance:true, journals:true, expenses:true, assignments:true });
       console.error('Failed to fetch data', error);
     } finally {
       if (!keepView) setIsLoading(false);
@@ -605,119 +609,72 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // ====== EXPENSES ======
-  const addExpenseRecord = (record: Omit<import('../types').ExpenseRecord, 'id' | 'createdAt' | 'status'>) => {
-    const newRecord: import('../types').ExpenseRecord = {
-      ...record,
-      id: `EXP-${Date.now()}`,
-      status: record.category === 'DAPUR' ? 'APPROVED' : 'PENDING',
-      createdAt: new Date().toISOString()
-    };
-    
-    setExpenses(prev => [newRecord, ...prev]);
-    
-    fetch('/api/staff-expenses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newRecord)
-    }).catch(err => console.error('Failed to save expense', err));
-    
-    logActivity('ADD_EXPENSE', 'SYSTEM', `Pengajuan belanja: ${record.description}`);
-  };
+  async function mutateStaffRecord(path: string, method: string, value: unknown, fallback: string) {
+    try {
+      const res = await fetch(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+      const data = await res.json().catch(()=>null);
+      if (!res.ok || !data?.id) {
+        toast.error(data?.error || fallback);
+        return null;
+      }
+      return data;
+    } catch {
+      toast.error(fallback);
+      return null;
+    }
+  }
 
-  const updateExpenseStatus = (id: string, status: import('../types').ExpenseRecord['status']) => {
-    setExpenses(prev => prev.map(e => e.id === id ? { ...e, status } : e));
-    
-    fetch(`/api/staff-expenses/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status })
-    }).catch(err => console.error('Failed to update expense', err));
-    
-    logActivity('UPDATE_EXPENSE_STATUS', 'SYSTEM', `Status belanja ${id} diubah menjadi ${status}`);
+  const addExpenseRecord: HRISContextType['addExpenseRecord'] = async (record) => {
+    const saved = await mutateStaffRecord('/api/staff-expenses','POST',{...record,id:'EXP-'+crypto.randomUUID()},'Belanja belum tersimpan.');
+    if (!saved) return false;
+    setExpenses(prev=>[saved,...prev.filter(r=>r.id!==saved.id)]);
+    void logActivity('ADD_EXPENSE','SYSTEM',`Pengajuan belanja: ${record.description}`);
+    return true;
   };
-
-  const addStaffJournal = (record: Omit<import('../types').StaffJournalRecord, 'id' | 'createdAt'>) => {
-    const newRecord: import('../types').StaffJournalRecord = {
-      ...record,
-      id: `JRNL-${Date.now()}`,
-      createdAt: new Date().toISOString()
-    };
-    
-    setStaffJournals(prev => [newRecord, ...prev]);
-    
-    fetch('/api/staff-tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newRecord)
-    }).catch(err => console.error('Failed to save staff journal', err));
-    
-    logActivity('ADD_JOURNAL', 'SYSTEM', `Pengisian jurnal: ${record.staffName}`);
+  const updateExpenseStatus: HRISContextType['updateExpenseStatus'] = async (id,status) => {
+    const saved = await mutateStaffRecord('/api/staff-expenses/'+encodeURIComponent(id),'PATCH',{status},'Status belanja belum tersimpan.');
+    if (!saved) return false;
+    setExpenses(prev=>prev.map(e=>e.id===id?saved:e));
+    void logActivity('UPDATE_EXPENSE_STATUS','SYSTEM',`Status belanja ${id} diubah menjadi ${status}`);
+    return true;
+  };
+  const addStaffJournal: HRISContextType['addStaffJournal'] = async (record) => {
+    const saved = await mutateStaffRecord('/api/staff-tasks','POST',{...record,id:'JRNL-'+crypto.randomUUID()},'Jurnal belum tersimpan.');
+    if (!saved) return false;
+    setStaffJournals(prev=>[saved,...prev.filter(r=>r.id!==saved.id)]);
+    void logActivity('ADD_JOURNAL','SYSTEM',`Pengisian jurnal: ${record.staffName}`);
+    return true;
   };
 
   // ====== STAFF ASSIGNMENTS (KETUA SARPRAS) ======
-  const addStaffAssignment = async (task: Omit<StaffAssignedTask, 'id' | 'createdAt'>): Promise<boolean> => {
-    try {
-      const newRecord: StaffAssignedTask = {
-        ...task,
-        id: `TSK-${Date.now()}`,
-        status: task.status || 'PENDING',
-        createdAt: new Date().toISOString()
-      };
-
-      setStaffAssignments(prev => [newRecord, ...prev]);
-
-      const res = await fetch('/api/staff-assignments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newRecord)
-      });
-
-      logActivity('ADD_STAFF_TASK', 'SYSTEM', `Penugasan staf [${task.category}]: ${task.title} untuk ${task.staffName}`);
-      toast.success(`Tugas berhasil didelegasikan ke ${task.staffName}`);
-      return res.ok;
-    } catch (err) {
-      console.error('Failed to add staff assignment:', err);
-      toast.error('Gagal menambahkan tugas untuk staf');
-      return false;
-    }
+  const addStaffAssignment: HRISContextType['addStaffAssignment'] = async (task) => {
+    const saved = await mutateStaffRecord('/api/staff-assignments','POST',{ ...task, id:'TSK-'+crypto.randomUUID() },'Tugas belum tersimpan.');
+    if (!saved) return false;
+    setStaffAssignments(prev=>[saved,...prev.filter(r=>r.id!==saved.id)]);
+    void logActivity('ADD_STAFF_TASK','SYSTEM',`Penugasan staf [${task.category}]: ${task.title} untuk ${task.staffName}`);
+    toast.success('Tugas berhasil didelegasikan.');
+    return true;
   };
-
-  const updateStaffAssignmentStatus = async (id: string, status: StaffAssignedTask['status'], completionNotes?: string): Promise<boolean> => {
-    try {
-      const patchData: Partial<StaffAssignedTask> = {
-        status,
-        ...(completionNotes !== undefined ? { completionNotes } : {}),
-        ...(status === 'COMPLETED' ? { completedAt: new Date().toISOString() } : {})
-      };
-
-      setStaffAssignments(prev => prev.map(t => t.id === id ? { ...t, ...patchData } : t));
-
-      const res = await fetch(`/api/staff-assignments/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patchData)
-      });
-
-      const statusLabels = { PENDING: 'Tertunda', IN_PROGRESS: 'Sedang Dikerjakan', COMPLETED: 'Selesai' };
-      toast.success(`Status tugas diubah menjadi ${statusLabels[status]}`);
-      return res.ok;
-    } catch (err) {
-      console.error('Failed to update staff assignment status:', err);
-      toast.error('Gagal memperbarui status tugas');
-      return false;
-    }
+  const updateStaffAssignmentStatus: HRISContextType['updateStaffAssignmentStatus'] = async (id,status,completionNotes) => {
+    const saved = await mutateStaffRecord('/api/staff-assignments/'+encodeURIComponent(id),'PATCH',{
+      status, ...(completionNotes!==undefined?{ completionNotes }:{}),
+      ...(status==='COMPLETED'?{completedAt:new Date().toISOString()}:{completedAt:null}),
+    },'Status tugas belum tersimpan.');
+    if (!saved) return false;
+    setStaffAssignments(prev=>prev.map(r=>r.id===id?saved:r));
+    toast.success('Status tugas diperbarui.');
+    return true;
   };
-
-  const deleteStaffAssignment = async (id: string): Promise<boolean> => {
+  const deleteStaffAssignment: HRISContextType['deleteStaffAssignment'] = async (id) => {
     try {
-      setStaffAssignments(prev => prev.filter(t => t.id !== id));
-      const res = await fetch(`/api/staff-assignments/${id}`, { method: 'DELETE' });
-      toast.success('Tugas staf berhasil dihapus');
-      return res.ok;
-    } catch (err) {
-      console.error('Failed to delete staff assignment:', err);
-      toast.error('Gagal menghapus tugas staf');
+      const res=await fetch('/api/staff-assignments/'+encodeURIComponent(id),{method:'DELETE'});
+      const data=await res.json().catch(()=>null);
+      if (!res.ok || !data?.success) throw new Error('Gagal menghapus tugas.');
+      setStaffAssignments(prev=>prev.filter(r=>r.id!==id));
+      toast.success('Tugas staf berhasil dihapus.');
+      return true;
+    } catch {
+      toast.error('Gagal menghapus tugas staf.');
       return false;
     }
   };
@@ -1919,6 +1876,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         auditLogs,
         learningNeedRequests,
         expenses,
+        staffDataErrors,
         staffJournals,
         geofenceSettings,
         updateGeofenceSettings,

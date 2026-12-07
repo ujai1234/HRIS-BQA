@@ -13,13 +13,13 @@ const dayStatus = (record: AttendanceRecord): StaffDayStatus => {
     ? 'HADIR' : 'BELUM_TERCATAT';
 };
 
-export function staffAttendanceReport(teachers: Teacher[], records: AttendanceRecord[], month: string, todayWib: string) {
+export function staffAttendanceReport(teachers: Teacher[], records: AttendanceRecord[], month: string, todayWib: string, onlyDate = '') {
   const days: string[] = [];
   if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month >= HRIS_FIRST_MONTH && month <= todayWib.slice(0, 7)) {
     for (const date = new Date(month + '-01T00:00:00Z'); ; date.setUTCDate(date.getUTCDate() + 1)) {
       const iso = date.toISOString().slice(0, 10);
       if (!iso.startsWith(month + '-') || iso >= todayWib) break;
-      if (date.getUTCDay() !== 0) days.push(iso);
+      if (date.getUTCDay() !== 0 && (!onlyDate || iso === onlyDate)) days.push(iso);
     }
   }
   const daySet = new Set(days);

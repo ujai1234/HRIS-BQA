@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { schoolName, signatoryRoles, type OfficialReport } from './admin-official-report';
+import { foundationPercent } from './foundation-report';
 
 export type PrintOptions = { number: string; issuedOn: string; signatures: boolean };
 const ink: [number, number, number] = [15, 34, 33];
@@ -39,8 +40,54 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
   y = paragraph('Sistem Informasi SDM dan Kegiatan Belajar Mengajar', y + 2, 9, false, muted);
   y = paragraph(report.title, y + 7, 16, true);
   y = paragraph(`Periode: ${report.rangeLabel} | Unit: ${report.unit}`, y + 3, 9.5, false);
+  if (report.detail) y = paragraph(report.detail, y + 1, 9, false, muted);
   if (options.number.trim()) y = paragraph(`Nomor dokumen: ${options.number.trim()}`, y + 1, 9.5, false);
   y += 7;
+
+  if (report.chart) {
+    const chart = report.chart;
+    y = paragraph(chart.title, y, 11, true, accent) + 2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...ink);
+    let legendX = margin;
+    for (const series of chart.series) {
+      doc.setFillColor(...series.color);
+      doc.rect(legendX, y - 2.5, 3, 2.5, 'F');
+      doc.text(series.label, legendX + 5, y);
+      legendX += doc.getTextWidth(series.label) + 12;
+    }
+    y += 7;
+    const start = margin + 28;
+    const width = contentWidth - 49;
+    if (chart.rows.some(row => row.rates.some(rate => rate !== null))) {
+      doc.setTextColor(...muted);
+      doc.text('0%', start, y - 1.2);
+      doc.text('100%', start + width, y - 1.2, { align: 'right' });
+    }
+    for (const row of chart.rows) {
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...ink);
+      doc.text(pdfText(row.label), margin, y + 4.5);
+      doc.setFont('helvetica', 'normal');
+      if (row.reason) {
+        doc.setTextColor(...muted);
+        doc.text(pdfText(row.reason), start, y + 4.5);
+      } else {
+        row.rates.forEach((rate, index) => {
+          if (rate === null || !chart.series[index]) return;
+          const lineY = y + index * 4.4;
+          doc.setFillColor(236, 241, 243);
+          doc.rect(start, lineY, width, 3.3, 'F');
+          doc.setFillColor(...chart.series[index].color);
+          if (rate > 0) doc.rect(start, lineY, width * rate, 3.3, 'F');
+          doc.text(foundationPercent(rate), w - margin, lineY + 2.6, { align: 'right' });
+        });
+      }
+      y += 11.5;
+    }
+    y += 2;
+  }
 
   for (const table of report.tables) {
     if (y > bottom - 24) { doc.addPage(); y = 20; }
@@ -54,16 +101,16 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
         [[{ content: 'Tidak ada data untuk pilihan ini.', colSpan: table.head.length }]],
       showHead: 'everyPage', theme: 'striped',
       headStyles: { fillColor: accent, textColor: 255, fontSize: 9 },
-      styles: { font: 'helvetica', cellPadding: 2.5, fontSize: 9, overflow: 'linebreak', textColor: ink, valign: 'top' },
+      styles: { font: 'helvetica', cellPadding: report.compact ? 1.7 : 2.5, fontSize: 9, overflow: 'linebreak', textColor: ink, valign: 'top' },
       alternateRowStyles: { fillColor: [245, 249, 248] }, columnStyles, rowPageBreak: 'avoid',
     });
-    y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+    y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + (report.compact ? 4.5 : 7);
   }
 
   if (report.notes.length) {
     if (y > bottom - 13) { doc.addPage(); y = 20; }
     y = paragraph('Catatan pembacaan', y, 10, true, accent) + 1.5;
-    for (const note of report.notes) y = paragraph(note, y, 9, false, muted) + 2.5;
+    for (const note of report.notes) y = paragraph(note, y, report.compact ? 8 : 9, false, muted) + (report.compact ? 1.5 : 2.5);
   }
 
   if (options.signatures) {

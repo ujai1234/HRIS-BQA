@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useHRIS } from '../../context/HRISContext';
 import { Receipt, Plus, CheckCircle, Clock, XCircle, Image as ImageIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatRupiah, parseCurrencyInput, formatCurrencyInput } from '../../utils/formatters';
+import { formatRupiah, parseCurrencyInput, formatCurrencyInput, getWibClock } from '../../utils/formatters';
 import { compressImage } from '../../utils/imageUtils';
 
 interface StaffExpenseFormProps {
@@ -15,11 +15,12 @@ export const StaffExpenseForm: React.FC<StaffExpenseFormProps> = ({ category }) 
   const [description, setDescription] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [receiptUrl, setReceiptUrl] = useState<string>('');
+  const [saving,setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   // Filter expenses for today and current user
   const todayExpenses = expenses.filter(
-    e => e.reporterId === currentUser?.id && e.date === new Date().toISOString().split('T')[0] && e.category === category
+    e => e.reporterId === currentUser?.id && e.date === getWibClock().date && e.category === category
   );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -47,8 +48,9 @@ export const StaffExpenseForm: React.FC<StaffExpenseFormProps> = ({ category }) 
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!description.trim() || !amountInput.trim() || parseCurrencyInput(amountInput) <= 0) {
       toast.error('Mohon isi deskripsi dan nominal yang valid');
       return;
@@ -59,9 +61,10 @@ export const StaffExpenseForm: React.FC<StaffExpenseFormProps> = ({ category }) 
       return;
     }
 
-    if (currentUser) {
-      addExpenseRecord({
-        date: new Date().toISOString().split('T')[0],
+    if (currentUser?.id) {
+      setSaving(true);
+      const saved = await addExpenseRecord({
+        date: getWibClock().date,
         category,
         description,
         amount: parseCurrencyInput(amountInput),
@@ -70,6 +73,8 @@ export const StaffExpenseForm: React.FC<StaffExpenseFormProps> = ({ category }) 
         receiptUrl,
       });
       
+      setSaving(false);
+      if (!saved) return;
       toast.success('Pengajuan belanja berhasil dikirim');
       setDescription('');
       setAmountInput('');
@@ -151,7 +156,7 @@ export const StaffExpenseForm: React.FC<StaffExpenseFormProps> = ({ category }) 
             </div>
             
             <button
-              type="submit"
+              type="submit" disabled={saving}
               className="w-full py-2.5 bg-[#163832] hover:bg-[#0B2B26] dark:bg-[#8EB69B] dark:hover:bg-[#DAF1DE] text-white dark:text-[#051F20] font-medium rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Ajukan Belanja

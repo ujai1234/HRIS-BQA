@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { useHRIS } from '../context/HRISContext';
 import { getCurrentIndonesianPeriod, parsePeriodPrefix } from '../utils/formatters';
 import type { TeachingReport } from '../lib/monthly-teaching-report';
+import { buildFoundationReport, foundationPercent } from '../lib/foundation-report';
+import { staffAttendanceReport } from '../lib/staff-attendance-report';
 import {
   buildOfficialReport, monthlyOnly, needsTeaching, reportRange, reportTitles, schoolName, signatoryRoles,
   type AdminReportType, type RangePreset, type ReportRange, type ReportUnit,
@@ -16,14 +18,15 @@ type Props = { initialType?: AdminReportType; initialUnit?: string; onClose: () 
 const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-emerald-700';
 const labels = { FULL_MONTH: 'Satu bulan penuh', PEKAN_1: 'Pekan I (1–7)', PEKAN_2: 'Pekan II (8–14)', PEKAN_3: 'Pekan III (15–21)', PEKAN_4: 'Pekan IV (22–akhir bulan)', CUSTOM: 'Pilih tanggal' };
 
-export function AdminOfficialReportModal({ initialType = 'executive_summary', initialUnit = 'ALL', onClose }: Props) {
-  const { teachers, schedules, badalAssignments, selectedPeriod, calculateAllPayroll, payrollSummary, isLoading } = useHRIS();
+export function AdminOfficialReportModal({ initialType = 'foundation_summary', initialUnit = 'ALL', onClose }: Props) {
+  const { teachers, schedules, attendances, dashboardDataError, badalAssignments, selectedPeriod, calculateAllPayroll, payrollSummary, isLoading } = useHRIS();
   const [type, setType] = useState(initialType);
   const [unit, setUnit] = useState<ReportUnit>(initialUnit === 'SMP' || initialUnit === 'MA' || initialUnit === 'PESANTREN' ? initialUnit : 'ALL');
   const [preset, setPreset] = useState<RangePreset>('FULL_MONTH');
   const [customDate, setCustomDate] = useState<{ month: string; range: ReportRange }>();
   const [number, setNumber] = useState('');
   const [signatures, setSignatures] = useState(true);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [request, setRequest] = useState(0);
   const [downloading, setDownloading] = useState(false);
 
@@ -31,10 +34,15 @@ export function AdminOfficialReportModal({ initialType = 'executive_summary', in
   const month = reportRange(selectedMonth, 'FULL_MONTH') ? selectedMonth : parsePeriodPrefix(getCurrentIndonesianPeriod());
   const full = reportRange(month, 'FULL_MONTH')!;
   const custom = customDate?.month === month ? customDate.range : full;
-  const activePreset = monthlyOnly(type) ? 'FULL_MONTH' : preset;
+  const foundation = type === 'foundation_summary';
+  const fullMonthOnly = foundation || monthlyOnly(type);
+  const activePreset = fullMonthOnly ? 'FULL_MONTH' : preset;
   const range = reportRange(month, activePreset, custom);
   const requiresTeaching = needsTeaching(type);
-  const loadKey = `${month}/${unit}/${request}`;
+  const params = new URLSearchParams({ month, unit, includeLegacy: String(!foundation || !verifiedOnly) });
+  if (foundation) params.set('scheduleMetrics', 'true');
+  const query = params.toString();
+  const loadKey = `${query}/${request}`;
   const [source, setSource] = useState<{ key: string; data?: TeachingReport; error?: string }>();
   const teaching = source?.key === loadKey ? source.data : undefined;
   const failure = requiresTeaching && source?.key === loadKey ? source.error : undefined;
@@ -42,20 +50,21 @@ export function AdminOfficialReportModal({ initialType = 'executive_summary', in
   useEffect(() => {
     if (!requiresTeaching) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ month, unit, includeLegacy: 'true' });
-    fetch(`/api/reports/teaching?${params}`, { signal: controller.signal })
+    fetch(`/api/reports/teaching?${query}`, { signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error(response.status === 401 ? 'Sesi berakhir. Silakan masuk kembali.' :
           response.status === 403 ? 'Akses data KBM khusus administrator.' : 'Data KBM gagal dimuat.');
         const data: TeachingReport = await response.json();
-        if (!Array.isArray(data.entries)) throw new Error('Format data KBM tidak valid.');
+        if (!Array.isArray(data?.entries) || (foundation && (!Array.isArray(data.compliance?.slots) || !data.compliance?.totals || !data.compliance?.asOfDate))) {
+          throw new Error('Format data KBM tidak valid.');
+        }
         if (!controller.signal.aborted) setSource({ key: loadKey, data });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setSource({ key: loadKey, error: error instanceof Error ? error.message : 'Data KBM gagal dimuat.' });
       });
     return () => controller.abort();
-  }, [requiresTeaching, month, unit, loadKey]);
+  }, [requiresTeaching, foundation, query, loadKey]);
 
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -68,8 +77,13 @@ export function AdminOfficialReportModal({ initialType = 'executive_summary', in
     (type === 'executive_summary' || monthlyOnly(type));
   const payroll = useMemo(() => canUsePayroll ? calculateAllPayroll(selectedPeriod, unit).items : [],
     [canUsePayroll, calculateAllPayroll, selectedPeriod, unit]);
+  const cutoff = teaching?.compliance?.asOfDate;
+  const staff = useMemo(() => foundation && unit === 'ALL' && cutoff && !dashboardDataError ?
+    staffAttendanceReport(teachers, attendances, month, cutoff).totals : undefined,
+  [foundation, unit, cutoff, dashboardDataError, teachers, attendances, month]);
   const report = range && !isLoading && (!requiresTeaching || teaching) && (!monthlyOnly(type) || payrollReady) ?
-    buildOfficialReport({ type, range, month, unit, teaching: teaching?.entries ?? [], badal: badalAssignments, schedules, teachers, payroll }) : null;
+    (type === 'foundation_summary' ? (teaching?.compliance ? buildFoundationReport({ month, unit, verifiedOnly, compliance: teaching.compliance, staff }) : null) :
+      buildOfficialReport({ type, range, month, unit, teaching: teaching?.entries ?? [], badal: badalAssignments, schedules, teachers, payroll })) : null;
   const issuedOn = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date());
 
   async function download() {
@@ -106,7 +120,7 @@ export function AdminOfficialReportModal({ initialType = 'executive_summary', in
               <option value="ALL">Semua unit</option><option value="SMP">SMP</option><option value="MA">MA</option><option value="PESANTREN">Pesantren</option>
             </select></label>
           <label className="space-y-1 text-xs font-semibold">Rentang laporan
-            <select aria-label="Rentang laporan" className={control} value={activePreset} disabled={monthlyOnly(type)} onChange={e => setPreset(e.target.value as RangePreset)}>
+            <select aria-label="Rentang laporan" className={control} value={activePreset} disabled={fullMonthOnly} onChange={e => setPreset(e.target.value as RangePreset)}>
               {Object.entries(labels).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
             </select></label>
           {activePreset === 'CUSTOM' && <div className="grid grid-cols-2 gap-3 sm:col-span-2">
@@ -116,6 +130,11 @@ export function AdminOfficialReportModal({ initialType = 'executive_summary', in
                 onChange={e => setCustomDate({ month, range: { ...custom, [key]: e.target.value } })} />
             </label>)}
           </div>}
+          {foundation && <label className="space-y-1 text-xs font-semibold">Sumber catatan KBM
+            <select aria-label="Sumber catatan KBM" className={control} value={verifiedOnly ? 'verified' : 'all'} onChange={e => setVerifiedOnly(e.target.value === 'verified')}>
+              <option value="all">Semua catatan</option><option value="verified">Terverifikasi saja</option>
+            </select>
+          </label>}
           {monthlyOnly(type) && <p className="text-xs text-slate-600 sm:col-span-3">Penggajian dan potongan hanya tersedia untuk bulan penuh.</p>}
           <details className="sm:col-span-3">
             <summary className="cursor-pointer text-sm font-medium text-slate-700">Opsi dokumen</summary>
@@ -138,8 +157,26 @@ export function AdminOfficialReportModal({ initialType = 'executive_summary', in
                   <p className="text-sm font-semibold text-emerald-800">{schoolName}</p>
                   <h3 className="my-2 text-xl font-bold">{report.title}</h3>
                   <p className="text-sm text-slate-700">Periode: {report.rangeLabel} · Unit: {report.unit}</p>
+                  {report.detail && <p className="mt-1 text-sm text-slate-700">{report.detail}</p>}
                   {number.trim() && <p className="mt-1 text-sm text-slate-700">Nomor dokumen: {number.trim()}</p>}
                 </header>
+                {report.chart && <figure className="mb-5 rounded-md border border-slate-200 p-3" aria-labelledby="foundation-chart-title">
+                  <figcaption id="foundation-chart-title" className="mb-2 text-sm font-semibold text-emerald-900">{report.chart.title}</figcaption>
+                  <ul className="space-y-2 text-xs">
+                    {report.chart.rows.map(row => <li key={row.label} className="border-t border-slate-100 pt-2">
+                      <span className="font-semibold">{row.label}</span>
+                      {row.reason ? <span className="ml-2 text-slate-600">{row.reason}</span> : row.rates.map((rate, index) => {
+                        const series = report.chart?.series[index];
+                        if (rate === null || !series) return null;
+                        return <div key={series.label} className="mt-1 grid grid-cols-[minmax(6rem,auto)_1fr_3.25rem] items-center gap-2">
+                          <span>{series.label}</span>
+                          <span aria-hidden="true" className="h-2 rounded bg-slate-100"><span className="block h-full rounded" style={{ width: `${rate * 100}%`, backgroundColor: `rgb(${series.color.join(',')})` }} /></span>
+                          <span className="text-right tabular-nums">{foundationPercent(rate)}</span>
+                        </div>;
+                      })}
+                    </li>)}
+                  </ul>
+                </figure>}
                 {report.tables.map(table => <section key={table.title} className="mb-5">
                   <h4 className="mb-2 text-sm font-semibold text-emerald-900">{table.title}</h4>
                   <div className="overflow-x-auto rounded-md border border-slate-200">

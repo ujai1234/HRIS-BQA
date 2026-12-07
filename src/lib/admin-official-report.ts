@@ -3,6 +3,7 @@ import { formatRupiah } from '../utils/formatters';
 import { teachingStatusLabel, unitLabel, type TeachingEntry } from './monthly-teaching-report';
 
 export const reportTitles = {
+  foundation_summary: 'Ringkasan Pimpinan Yayasan (grafik dan tabel)',
   executive_summary: 'Laporan Eksekutif Manajemen',
   attendance_kbm: 'Rekapitulasi Presensi KBM',
   journal_compliance: 'Laporan Pengisian Jurnal KBM',
@@ -38,9 +39,17 @@ export function reportDate(value: string) {
 }
 
 export type ReportTable = { title: string; head: string[]; rows: string[][]; numeric?: number[]; wide?: boolean };
-export type OfficialReport = { title: string; filename: string; rangeLabel: string; unit: string; notes: string[]; tables: ReportTable[] };
+export type ReportChart = {
+  title: string;
+  series: { label: string; color: [number, number, number] }[];
+  rows: { label: string; rates: (number | null)[]; reason?: string }[];
+};
+export type OfficialReport = {
+  title: string; filename: string; rangeLabel: string; unit: string; notes: string[]; tables: ReportTable[];
+  chart?: ReportChart; compact?: boolean; detail?: string;
+};
 type ReportInputs = {
-  type: AdminReportType; range: ReportRange; month: string; unit: ReportUnit;
+  type: Exclude<AdminReportType, 'foundation_summary'>; range: ReportRange; month: string; unit: ReportUnit;
   teaching: TeachingEntry[]; badal: BadalAssignment[]; schedules: ClassSchedule[];
   teachers: Teacher[]; payroll: TeacherPayrollItem[];
 };

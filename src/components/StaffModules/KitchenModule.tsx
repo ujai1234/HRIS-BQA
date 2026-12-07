@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { getWibClock } from '../../utils/formatters';
 import { isStaffAttendanceSchedule } from '../../utils/teachingActivity';
+import type { KitchenMenuRecord } from '../KitchenMenuReport';
 import { useHRIS } from '../../context/HRISContext';
 import { Utensils, CheckCircle, Clock, MapPin, RefreshCw, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -22,6 +23,28 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
   const [menuToday, setMenuToday] = useState('');
   const [menuTomorrow, setMenuTomorrow] = useState('');
   const [isSaved, setIsSaved] = useState(false);
+  const [menuLoading,setMenuLoading] = useState(true);
+  const [menuSaving,setMenuSaving] = useState(false);
+  const [menuError,setMenuError] = useState('');
+  const [menuReload,setMenuReload] = useState(0);
+  useEffect(()=>{
+    if (!currentUser?.id) return;
+    const controller = new AbortController();
+    setMenuLoading(true);
+    setMenuError('');
+    setMenuToday(''); setMenuTomorrow(''); setIsSaved(false);
+    fetch('/api/kitchen-menus?date='+encodeURIComponent(todayStr),{signal:controller.signal,cache:'no-store'})
+      .then(async res=>{
+        const data=await res.json().catch(()=>null);
+        if (!res.ok || !Array.isArray(data)) throw new Error(data?.error || 'Menu belum bisa dimuat.');
+        if (controller.signal.aborted) return;
+        const saved=(data as KitchenMenuRecord[]).find(r=>r.staffId===currentUser.id);
+        if (saved) { setMenuToday(saved.menuToday); setMenuTomorrow(saved.menuTomorrow); setIsSaved(true); }
+      })
+      .catch(err=>{if (!controller.signal.aborted) setMenuError(err.message || 'Menu belum bisa dimuat.');})
+      .finally(()=>{if (!controller.signal.aborted) setMenuLoading(false);});
+    return ()=>controller.abort();
+  },[currentUser?.id,todayStr,menuReload]);
 
   // Sync with attendances from server / Ketua Sarpras
   useEffect(() => {
@@ -111,9 +134,19 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
     toast.info('Alhamdulillah, Absen Pulang Berhasil Tercatat');
   };
 
-  const handleSaveMenu = () => {
-    setIsSaved(true);
-    toast.success('Laporan Menu harian berhasil disimpan sementara untuk sesi ini.');
+  const handleSaveMenu = async () => {
+    if (menuSaving || menuLoading || !isPresent) return;
+    setMenuSaving(true);
+    setMenuError('');
+    try {
+      const res=await fetch('/api/kitchen-menus/today',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({menuToday,menuTomorrow})});
+      const data=await res.json().catch(()=>null);
+      if (!res.ok || data?.staffId !== currentUser?.id || data?.date !== todayStr) throw new Error(data?.error || 'Menu belum terkonfirmasi tersimpan.');
+      setIsSaved(true);
+      toast.success('Menu tersimpan di laporan dapur HRIS.');
+    } catch (error) {
+      setMenuError(error instanceof Error ? error.message : 'Menu belum tersimpan.');
+    } finally { setMenuSaving(false); }
   };
 
   return (
@@ -219,7 +252,7 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
               <textarea
                 value={menuToday}
                 onChange={(e) => setMenuToday(e.target.value)}
-                disabled={!isPresent}
+                disabled={!isPresent || menuLoading || menuSaving}
                 placeholder="Contoh: Pagi: Nasi Uduk & Telur | Siang: Sayur Sop & Ayam Goreng | Malam: Soto Daging"
                 className="w-full bg-slate-50 dark:bg-[#163832] border border-slate-200 dark:border-[#0B2B26] rounded-[12px] p-2.5 text-xs focus:ring-2 focus:ring-[#8EB69B] focus:border-transparent dark:text-[#DAF1DE] min-h-[75px]"
               />
@@ -232,20 +265,22 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
               <textarea
                 value={menuTomorrow}
                 onChange={(e) => setMenuTomorrow(e.target.value)}
-                disabled={!isPresent}
+                disabled={!isPresent || menuLoading || menuSaving}
                 placeholder="Contoh: Rencana: Pecel Lele, Sayur Asem | Belanja: Beras 50kg, Minyak Goreng 10L"
                 className="w-full bg-slate-50 dark:bg-[#163832] border border-slate-200 dark:border-[#0B2B26] rounded-[12px] p-2.5 text-xs focus:ring-2 focus:ring-[#8EB69B] focus:border-transparent dark:text-[#DAF1DE] min-h-[75px]"
               />
             </div>
 
+            {menuLoading && <p className="text-sm">Memuat menu tersimpan…</p>}
+            {menuError && <div role="alert" className="text-sm text-rose-700 dark:text-rose-300">{menuError} {!menuToday && !menuTomorrow && <button type="button" className="underline" onClick={()=>setMenuReload(n=>n+1)}>Muat ulang</button>}</div>}
             <div className="pt-1 flex justify-end">
               <button
                 onClick={handleSaveMenu}
-                disabled={!isPresent || (!menuToday && !menuTomorrow)}
+                disabled={!isPresent || menuLoading || menuSaving || (!menuToday.trim() && !menuTomorrow.trim())}
                 className="px-4 py-2 bg-[#163832] hover:bg-[#0B2B26] dark:bg-[#8EB69B] dark:hover:bg-[#DAF1DE] disabled:opacity-50 text-white dark:text-[#051F20] font-bold text-xs rounded-xl transition-all shadow-xs flex items-center gap-2 cursor-pointer"
               >
                 <CheckCircle className="w-3.5 h-3.5 text-amber-300 dark:text-[#051F20]" /> 
-                <span>{isSaved ? 'Perbarui Menu' : 'Simpan Menu'}</span>
+                <span>{menuSaving ? 'Menyimpan…' : isSaved ? 'Perbarui Menu' : 'Simpan Menu'}</span>
               </button>
             </div>
           </div>
