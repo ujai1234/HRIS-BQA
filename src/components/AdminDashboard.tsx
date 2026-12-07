@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { useHRIS } from '../context/HRISContext';
 import type { AttendanceRecord } from '../types';
 import { buildAdminDashboard, dashboardUnits, hasDashboardPresence, percent, unitLabel, type DashboardGrouping, type DashboardUnit } from '../lib/admin-dashboard-data';
+import type { DashboardChartModel, DashboardChartSeries, DashboardChartSnapshot } from '../lib/dashboard-chart-print';
 import { formatRupiah, formatIndonesianDate, parsePeriodPrefix } from '../utils/formatters';
 import { AdminOfficialReportModal } from './AdminOfficialReportModal';
 import { isAcademicSchedule } from '../utils/teachingActivity';
@@ -33,9 +34,7 @@ const payrollSeries: Series[] = [
   { key: 'other', label: 'Tunjangan makan / Tahfidz', color: colors[3] },
 ];
 
-function ChartPanel({ title, takeaway, note, rows, series, dark, rupiah = false }: {
-  title: string; takeaway: string; note: string; rows: ChartRow[]; series: Series[]; dark: boolean; rupiah?: boolean;
-}) {
+function ChartPanel({ title, takeaway, note, rows, series, dark, rupiah = false }: DashboardChartModel & { dark: boolean; rupiah?: boolean }) {
   const [showTable, setShowTable] = useState(false);
   const hasData = rows.some(row => series.some(s => Number(row[s.key]) > 0));
   const format = (value: number) => rupiah ? formatRupiah(value) : value.toLocaleString('id-ID');
@@ -126,6 +125,15 @@ export const AdminDashboard: React.FC = () => {
   });
   const page = Math.min(pageIndex, Math.max(0, Math.ceil(rows.length / 10) - 1));
   const periodScope = selectedPeriod + ' · ' + unitLabel(unit);
+  const dashboardCharts: DashboardChartSnapshot = {
+    month: period, unit, scopeLabel: periodScope, grouping,
+    charts: [
+      { title:'Presensi KBM', takeaway:punctuality === null ? present + ' sesi hadir tercatat' : punctuality + '% tepat waktu dari ' + (totals.onTime + totals.late) + ' presensi non-Badal',
+        note:'Jumlah catatan presensi, bukan persentase dari jadwal. Alpa hanya ditampilkan bila tercatat.', rows:data.buckets, series:presenceSeries },
+      { title:'Jurnal Kelas', takeaway:journalRate === null ? 'Belum ada jurnal atau sesi hadir' : totals.journals + ' jurnal terisi · ' + journalRate + '% dari sesi dengan jurnal atau presensi',
+        note:'Diambil dari jurnal KBM yang tersimpan. Kolom kosong hanya menghitung sesi yang sudah presensi; tidak termasuk pengawasan ujian.', rows:data.buckets, series:journalSeries },
+    ],
+  };
   const highestPending = data.classes.find(c => c.journalPending > 0);
   const hasTahfidz = tahfidzPayroll?.period === selectedPeriod && Array.isArray(tahfidzPayroll.items);
   return (
@@ -177,10 +185,7 @@ export const AdminDashboard: React.FC = () => {
             </label>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            <ChartPanel title="Presensi KBM" takeaway={punctuality === null ? present + ' sesi hadir tercatat' : punctuality + '% tepat waktu dari ' + (totals.onTime + totals.late) + ' presensi non-Badal'}
-              note="Jumlah catatan presensi, bukan persentase dari jadwal. Alpa hanya ditampilkan bila tercatat." rows={data.buckets} series={presenceSeries} dark={isDarkMode} />
-            <ChartPanel title="Jurnal Kelas" takeaway={journalRate === null ? 'Belum ada jurnal atau sesi hadir' : totals.journals + ' jurnal terisi · ' + journalRate + '% dari sesi dengan jurnal atau presensi'}
-              note="Diambil dari jurnal KBM yang tersimpan. Kolom kosong hanya menghitung sesi yang sudah presensi; tidak termasuk pengawasan ujian." rows={data.buckets} series={journalSeries} dark={isDarkMode} />
+            {dashboardCharts.charts.map(chart => <React.Fragment key={chart.title}><ChartPanel {...chart} dark={isDarkMode} /></React.Fragment>)}
           </div>
         </section>
 
@@ -252,7 +257,9 @@ export const AdminDashboard: React.FC = () => {
           rows={payrollGroups} series={payrollSeries} dark={isDarkMode} rupiah />
       </>}
       {unit !== 'UMUM' && <TeacherNotes readOnly />}
-      {showPdf && unit !== 'UMUM' && <AdminOfficialReportModal initialType="foundation_summary" initialUnit={unit} onClose={() => setShowPdf(false)} />}
+      {showPdf && unit !== 'UMUM' && <AdminOfficialReportModal initialType="foundation_summary" initialUnit={unit} dashboardCharts={dashboardDataError ? undefined : dashboardCharts}
+        dashboardPreview={dashboardCharts.charts.map(chart => <React.Fragment key={chart.title}><ChartPanel {...chart} dark={false} /></React.Fragment>)}
+        onClose={() => setShowPdf(false)} />}
     </div>
   );
 };

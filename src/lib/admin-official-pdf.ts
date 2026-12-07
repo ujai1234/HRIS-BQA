@@ -2,8 +2,9 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { schoolName, signatoryRoles, type OfficialReport } from './admin-official-report';
 import { foundationPercent } from './foundation-report';
+import { dashboardChartPlot, type DashboardChartSnapshot } from './dashboard-chart-print';
 
-export type PrintOptions = { number: string; issuedOn: string; signatures: boolean };
+export type PrintOptions = { number: string; issuedOn: string; signatures: boolean; dashboardCharts?: DashboardChartSnapshot };
 const ink: [number, number, number] = [15, 34, 33];
 const accent: [number, number, number] = [19, 84, 65];
 const muted: [number, number, number] = [70, 85, 92];
@@ -127,6 +128,68 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
       doc.setLineWidth(0.2);
       doc.line(left + 4, y + 23, left + slot - 4, y + 23);
     });
+  }
+  if (options.dashboardCharts?.charts.length) {
+    const snapshot = options.dashboardCharts;
+    doc.addPage();
+    y = paragraph('Grafik dari Dashboard Admin', 22, 16, true, accent);
+    y = paragraph(snapshot.scopeLabel + ' | ' + (snapshot.grouping === 'day' ? 'Harian' : 'Pekanan') + ' | WIB', y + 2, 10, false, muted);
+    y = paragraph('Angka grafik adalah catatan yang tersimpan. Tabel ringkasan menilai catatan terhadap jadwal wajib.', y + 2, 9, false, muted) + 7;
+    for (const chart of snapshot.charts) {
+      if (y > bottom - 86) { doc.addPage(); y = 22; }
+      y = paragraph(chart.title, y, 13, true, accent);
+      y = paragraph(chart.takeaway, y + 0.8, 10, true);
+      const { rows, tallest, top, ticks } = dashboardChartPlot(chart);
+      if (!tallest) {
+        y = paragraph('Belum ada catatan untuk pilihan ini.', y + 3, 9, false, muted);
+      } else {
+        let lx = margin;
+        y += 3;
+        doc.setFontSize(8.5);
+        for (const entry of chart.series) {
+          const width = doc.getTextWidth(pdfText(entry.label)) + 10;
+          if (lx + width > w - margin) { y += 5; lx = margin; }
+          doc.setFillColor(entry.color);
+          doc.rect(lx, y - 2.5, 3, 2.5, 'F');
+          doc.setTextColor(...ink);
+          doc.text(pdfText(entry.label), lx + 4.5, y);
+          lx += width;
+        }
+        const left = margin + 12, right = w - margin, hPlot = 44;
+        const base = y + hPlot + 5, width = right - left, gap = width / rows.length;
+        const axisY = (value: number) => base - (value / top) * hPlot;
+        doc.setFontSize(8);
+        doc.setLineWidth(0.18);
+        for (const tick of ticks) {
+          doc.setDrawColor(...(tick === 0 ? [151, 165, 175] : [222, 229, 234]) as [number, number, number]);
+          doc.line(left, axisY(tick), right, axisY(tick));
+          doc.setTextColor(...muted);
+          doc.text(tick.toLocaleString('id-ID'), left - 2, axisY(tick) + 0.8, { align: 'right' });
+        }
+        const barWidth = Math.min(10, gap * 0.68);
+        rows.forEach((row, index) => {
+          const center = left + (index + 0.5) * gap;
+          let accumulated = 0;
+          row.values.forEach((value, seriesIndex) => {
+            if (value <= 0) return;
+            doc.setFillColor(chart.series[seriesIndex].color);
+            doc.rect(center - barWidth / 2, axisY(accumulated + value), barWidth, hPlot * value / top, 'F');
+            accumulated += value;
+          });
+          if (rows.length <= 8 && accumulated > 0) {
+            doc.setTextColor(...ink);
+            doc.text(accumulated.toLocaleString('id-ID'), center, axisY(accumulated) - 1.1, {align:'center'});
+          }
+          const showLabel = rows.length <= 12 || index % 4 === 0 || index === rows.length - 1;
+          if (showLabel) {
+            doc.setTextColor(...muted);
+            doc.text(pdfText(row.label), center, base + 4.5, {align:'center'});
+          }
+        });
+        y = base + 9;
+      }
+      y = paragraph(chart.note, y + 2, 8.5, false, muted) + 8;
+    }
   }
   const total = doc.getNumberOfPages();
   for (let page = 1; page <= total; page++) {

@@ -5,6 +5,7 @@ import { useHRIS } from '../context/HRISContext';
 import { getCurrentIndonesianPeriod, parsePeriodPrefix } from '../utils/formatters';
 import type { TeachingReport } from '../lib/monthly-teaching-report';
 import { buildFoundationReport, foundationPercent } from '../lib/foundation-report';
+import { canIncludeDashboardCharts, type DashboardChartSnapshot } from '../lib/dashboard-chart-print';
 import { staffAttendanceReport } from '../lib/staff-attendance-report';
 import {
   buildOfficialReport, monthlyOnly, needsTeaching, reportRange, reportTitles, schoolName, signatoryRoles,
@@ -13,12 +14,12 @@ import {
 
 export type { AdminReportType } from '../lib/admin-official-report';
 
-type Props = { initialType?: AdminReportType; initialUnit?: string; onClose: () => void };
+type Props = { initialType?: AdminReportType; initialUnit?: string; dashboardCharts?: DashboardChartSnapshot; dashboardPreview?: React.ReactNode; onClose: () => void };
 
 const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-emerald-700';
 const labels = { FULL_MONTH: 'Satu bulan penuh', PEKAN_1: 'Pekan I (1–7)', PEKAN_2: 'Pekan II (8–14)', PEKAN_3: 'Pekan III (15–21)', PEKAN_4: 'Pekan IV (22–akhir bulan)', CUSTOM: 'Pilih tanggal' };
 
-export function AdminOfficialReportModal({ initialType = 'foundation_summary', initialUnit = 'ALL', onClose }: Props) {
+export function AdminOfficialReportModal({ initialType = 'foundation_summary', initialUnit = 'ALL', dashboardCharts, dashboardPreview, onClose }: Props) {
   const { teachers, schedules, attendances, dashboardDataError, badalAssignments, selectedPeriod, calculateAllPayroll, payrollSummary, isLoading } = useHRIS();
   const [type, setType] = useState(initialType);
   const [unit, setUnit] = useState<ReportUnit>(initialUnit === 'SMP' || initialUnit === 'MA' || initialUnit === 'PESANTREN' ? initialUnit : 'ALL');
@@ -26,6 +27,7 @@ export function AdminOfficialReportModal({ initialType = 'foundation_summary', i
   const [customDate, setCustomDate] = useState<{ month: string; range: ReportRange }>();
   const [number, setNumber] = useState('');
   const [signatures, setSignatures] = useState(true);
+  const [includeDashboard, setIncludeDashboard] = useState(true);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [request, setRequest] = useState(0);
   const [downloading, setDownloading] = useState(false);
@@ -81,6 +83,8 @@ export function AdminOfficialReportModal({ initialType = 'foundation_summary', i
   const staff = useMemo(() => foundation && unit === 'ALL' && cutoff && !dashboardDataError ?
     staffAttendanceReport(teachers, attendances, month, cutoff).totals : undefined,
   [foundation, unit, cutoff, dashboardDataError, teachers, attendances, month]);
+  const canUseDashboard = foundation && !dashboardDataError && canIncludeDashboardCharts(dashboardCharts, month, unit, verifiedOnly);
+  const useDashboard = includeDashboard && canUseDashboard;
   const report = range && !isLoading && (!requiresTeaching || teaching) && (!monthlyOnly(type) || payrollReady) ?
     (type === 'foundation_summary' ? (teaching?.compliance ? buildFoundationReport({ month, unit, verifiedOnly, compliance: teaching.compliance, staff }) : null) :
       buildOfficialReport({ type, range, month, unit, teaching: teaching?.entries ?? [], badal: badalAssignments, schedules, teachers, payroll })) : null;
@@ -91,7 +95,9 @@ export function AdminOfficialReportModal({ initialType = 'foundation_summary', i
     setDownloading(true);
     try {
       const { createOfficialPdf } = await import('../lib/admin-official-pdf');
-      await createOfficialPdf(report, { number, issuedOn, signatures }).save(report.filename, { returnPromise: true });
+      const charts = useDashboard ? dashboardCharts : undefined;
+      const printable = charts ? { ...report, chart: undefined } : report;
+      await createOfficialPdf(printable, { number, issuedOn, signatures, dashboardCharts: charts }).save(report.filename, { returnPromise: true });
       toast.success('PDF berhasil dibuat.');
     } catch {
       toast.error('PDF gagal dibuat. Coba unduh lagi.');
@@ -135,6 +141,13 @@ export function AdminOfficialReportModal({ initialType = 'foundation_summary', i
               <option value="all">Semua catatan</option><option value="verified">Terverifikasi saja</option>
             </select>
           </label>}
+          {foundation && dashboardCharts && <div className="sm:col-span-2">
+            <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={useDashboard} disabled={!canUseDashboard}
+              onChange={e => setIncludeDashboard(e.target.checked)} /> Sertakan grafik dari Dashboard Admin</label>
+            <p className="mt-1 text-xs text-slate-600">{canUseDashboard ?
+              `${dashboardCharts.scopeLabel} · ${dashboardCharts.grouping === 'day' ? 'Harian' : 'Pekanan'}. Presensi dan jurnal KBM, tanpa data gaji atau catatan pribadi.` :
+              'Untuk mencetak grafik dashboard, samakan bulan dan unit dengan dashboard serta pilih Semua catatan.'}</p>
+          </div>}
           {monthlyOnly(type) && <p className="text-xs text-slate-600 sm:col-span-3">Penggajian dan potongan hanya tersedia untuk bulan penuh.</p>}
           <details className="sm:col-span-3">
             <summary className="cursor-pointer text-sm font-medium text-slate-700">Opsi dokumen</summary>
@@ -160,7 +173,7 @@ export function AdminOfficialReportModal({ initialType = 'foundation_summary', i
                   {report.detail && <p className="mt-1 text-sm text-slate-700">{report.detail}</p>}
                   {number.trim() && <p className="mt-1 text-sm text-slate-700">Nomor dokumen: {number.trim()}</p>}
                 </header>
-                {report.chart && <figure className="mb-5 rounded-md border border-slate-200 p-3" aria-labelledby="foundation-chart-title">
+                {report.chart && !useDashboard && <figure className="mb-5 rounded-md border border-slate-200 p-3" aria-labelledby="foundation-chart-title">
                   <figcaption id="foundation-chart-title" className="mb-2 text-sm font-semibold text-emerald-900">{report.chart.title}</figcaption>
                   <ul className="space-y-2 text-xs">
                     {report.chart.rows.map(row => <li key={row.label} className="border-t border-slate-100 pt-2">
@@ -190,6 +203,11 @@ export function AdminOfficialReportModal({ initialType = 'foundation_summary', i
                   </div>
                   {table.rows.length > 25 && <p className="mt-2 text-xs text-slate-600">Pratinjau 25 dari {table.rows.length} baris. Semua baris disertakan di PDF.</p>}
                 </section>)}
+                {useDashboard && <section className="mb-5" aria-label="Pratinjau grafik Dashboard Admin">
+                  <h4 className="mb-1 text-base font-semibold text-emerald-900">Grafik dari Dashboard Admin</h4>
+                  <p className="mb-3 text-xs text-slate-600">Dicetak pada halaman lampiran. Angka grafik adalah catatan yang tersimpan, bukan penyebut jadwal wajib pada tabel ringkasan.</p>
+                  <div className="grid gap-3 lg:grid-cols-2">{dashboardPreview}</div>
+                </section>}
                 <aside className="rounded-md bg-slate-50 p-3 text-xs text-slate-700">
                   <p className="mb-1 font-semibold">Catatan pembacaan</p>
                   <ul className="list-disc space-y-1 pl-4">{report.notes.map(note => <li key={note}>{note}</li>)}</ul>
