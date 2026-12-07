@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useHRIS } from '../context/HRISContext';
 import type { AttendanceRecord } from '../types';
@@ -8,6 +8,7 @@ import { formatRupiah, formatIndonesianDate, parsePeriodPrefix } from '../utils/
 import { AdminOfficialReportModal } from './AdminOfficialReportModal';
 import { isAcademicSchedule } from '../utils/teachingActivity';
 import { StaffAttendanceReport } from './StaffAttendanceReport';
+import { DashboardMetricTile, DashboardRecordDonut } from './DashboardVisuals';
 import { DepthBar, KbmTrendChart, kbmTrendSeries } from './KbmTrendChart';
 import { TeacherNotes } from './TeacherNotes';
 
@@ -36,13 +37,13 @@ const payrollSeries: Series[] = [
 
 function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = false }: DashboardChartModel & { dark: boolean; rupiah?: boolean }) {
   const [showTable, setShowTable] = useState(false);
+  const gradient = useId();
   const hasData = rows.some(row => series.some(s => Number(row[s.key]) > 0));
   const format = (value: number) => rupiah ? formatRupiah(value) : value.toLocaleString('id-ID');
   return (
-    <section className={card} aria-label={title}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">{title}</p>
-      <h2 className="mt-1 text-lg font-semibold">{takeaway}</h2>
-      <p className={muted + ' mt-1'}>{note}</p>
+    <section className={card + ' h-full'} aria-label={title}>
+      <h2 className="font-bold">{title}</h2>
+      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{takeaway}</p>
       {kind === "line" ? <KbmTrendChart chart={{ title, takeaway, note, rows, series, kind }} /> : hasData ? (
         <>
           <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs">
@@ -50,30 +51,33 @@ function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = 
           </ul>
           <div className="mt-3 h-56 min-w-0">
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-              <BarChart data={rows} margin={{ top: 6, left: 0, right: 4, bottom: 4 }}>
+              <BarChart data={rows} margin={{ top: 6, left: 0, right: 7, bottom: 4 }}>
+                <defs>{series.map(s=><linearGradient id={`${gradient}-${s.key}`} key={s.key} x1="0" y1="0" x2="0" y2="100%">
+                  <stop offset="0%" stopColor={s.color}/><stop offset="100%" stopColor={s.color} stopOpacity=".64"/>
+                </linearGradient>)}</defs>
                 <CartesianGrid vertical={false} stroke={dark ? '#334155' : '#e2e8f0'} />
                 <XAxis dataKey="label" minTickGap={12} fontSize={11} tick={{ fill: dark ? '#cbd5e1' : '#475569' }} />
                 <YAxis width={rupiah ? 59 : 35} allowDecimals={rupiah} fontSize={11} tick={{ fill: dark ? '#cbd5e1' : '#475569' }} tickFormatter={rupiah ? value => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(value) : undefined} />
                 <Tooltip formatter={(value, name) => [format(Number(value)), name]} cursor={{ fill: dark ? '#1e293b' : '#f1f5f9' }}
                   contentStyle={{ borderRadius: 8, background: dark ? '#0f172a' : '#fff', color: dark ? '#fff' : '#0f172a' }} />
-                {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} stackId="totals" fill={s.color} shape={<DepthBar />} maxBarSize={34} isAnimationActive={false} />)}
+                {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} stackId="totals" fill={`url(#${gradient}-${s.key})`} shape={<DepthBar />} maxBarSize={34} isAnimationActive={false} />)}
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <button type="button" className={link} aria-expanded={showTable} onClick={() => setShowTable(!showTable)}> {showTable ? 'Sembunyikan angka' : 'Lihat angka grafik'} </button>
+          <p className="pb-1 text-center text-[11px] text-slate-600 dark:text-slate-300">{rupiah ? 'Unit · Rupiah' : 'Tanggal (WIB) · Sesi'}</p>
+          <button type="button" className="cursor-pointer text-xs font-semibold text-sky-800 underline underline-offset-4 dark:text-sky-300" aria-expanded={showTable} onClick={() => setShowTable(!showTable)}> {showTable ? 'Sembunyikan angka' : 'Lihat angka grafik'} </button>
           {showTable && <div className="overflow-x-auto"><table className="w-full text-left text-xs">
             <caption className="sr-only">{title}</caption>
             <thead><tr className="border-b border-slate-300 dark:border-slate-700"><th scope="col" className="p-2">{rupiah ? 'Unit' : 'Tanggal'}</th>{series.map(s => <th key={s.key} scope="col" className="p-2 text-right">{s.label}</th>)}</tr></thead>
             <tbody>{rows.map(row => <tr key={row.label} className="border-b border-slate-200 dark:border-slate-800"><th scope="row" className="p-2">{row.label}</th>{series.map(s => <td key={s.key} className="p-2 text-right tabular-nums">{format(Number(row[s.key]))}</td>)}</tr>)}</tbody>
           </table></div>}
         </>
-      ) : <p className="mt-4 rounded-xl bg-slate-100 px-4 py-6 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-200">Belum ada catatan untuk pilihan ini.</p>}
+      ) : <p className="mt-4 text-sm text-slate-600 dark:text-slate-200">Belum ada catatan.</p>}
+      {note && <details className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+        <summary className="cursor-pointer">Tentang angka ini</summary><p className="mt-1">{note}</p>
+      </details>}
     </section>
   );
-}
-
-function Metric({ label, value, detail }: { label: string; value: string | number; detail: string }) {
-  return <div className={card}><dt className={muted}>{label}</dt><dd className="mt-2 text-2xl font-semibold tabular-nums break-words">{value}</dd><dd className={muted + ' mt-1 text-xs'}>{detail}</dd></div>;
 }
 
 export const AdminDashboard: React.FC = () => {
@@ -127,6 +131,11 @@ export const AdminDashboard: React.FC = () => {
   const periodScope = selectedPeriod + ' · ' + unitLabel(unit);
   const dashboardCharts: DashboardChartSnapshot = {
     month: period, unit, scopeLabel: periodScope, grouping,
+    composition: {
+      title:'Cakupan jurnal kelas', basis:'Dari sesi dengan presensi atau jurnal',
+      primary:{label:'Jurnal terisi',count:totals.journals},
+      remainder:{label:'Presensi tanpa jurnal',count:totals.journalPending},
+    },
     charts: [
       { kind:'line', title:'Tren aktivitas KBM', takeaway:'Presensi hadir dan jurnal terisi',
         note:'Jumlah yang tercatat, bukan jumlah jadwal wajib. Hari ini dan rentang terakhir yang sedang berjalan belum lengkap.',
@@ -173,11 +182,11 @@ export const AdminDashboard: React.FC = () => {
       {unit === 'UMUM' ? <StaffAttendanceReport /> : dashboardDataError ? (
         <section role="alert" className={card}>Data guru, jadwal, atau presensi gagal dimuat. Angka dashboard tidak ditampilkan agar tidak terbaca sebagai nol.</section>
       ) : <>
-        <dl className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 xl:grid-cols-4">
-          <Metric label="Sesi hadir tercatat" value={present} detail={periodScope} />
-          <Metric label="Jurnal Kelas" value={totals.journals} detail={totals.journalPending + ' sesi presensi tanpa jurnal'} />
-          <Metric label="Jadwal reguler aktif" value={regularSchedules.length} detail={regularSchedules.reduce((n, s) => n + Number(s.hours || 0), 0) + ' JP per pekan pada master jadwal'} />
-          <Metric label="Estimasi Kafa’ah bersih" value={payroll ? formatRupiah(payroll.totalNet) : '—'} detail={!payroll ? 'Belum ada aktivitas KBM dalam pilihan ini' : hasTahfidz ? 'Unit induk pegawai; bukan bukti pembayaran' : 'Honor Tahfidz belum tersedia untuk periode ini'} />
+        <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <DashboardMetricTile tone="sky" label="Sesi hadir tercatat" value={present} detail={periodScope} />
+          <DashboardMetricTile tone="teal" label="Jurnal kelas" value={totals.journals} detail={totals.journalPending + ' sesi presensi tanpa jurnal'} />
+          <DashboardMetricTile tone="violet" label="Jadwal reguler aktif" value={regularSchedules.length} detail={regularSchedules.reduce((n, s) => n + Number(s.hours || 0), 0) + ' JP per pekan pada master jadwal'} />
+          <DashboardMetricTile tone="amber" label="Estimasi Kafa’ah bersih" value={payroll ? formatRupiah(payroll.totalNet) : '—'} detail={!payroll ? 'Belum ada aktivitas KBM dalam pilihan ini' : hasTahfidz ? 'Unit induk pegawai; bukan bukti pembayaran' : 'Honor Tahfidz belum tersedia untuk periode ini'} />
         </dl>
         <section aria-label="Tren KBM">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -189,7 +198,11 @@ export const AdminDashboard: React.FC = () => {
             </label>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            {dashboardCharts.charts.map(chart => <div key={chart.title} className={chart.kind === 'line' ? 'min-w-0 lg:col-span-2' : 'min-w-0'}><ChartPanel {...chart} dark={isDarkMode} /></div>)}
+            <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] lg:col-span-2">
+              <ChartPanel {...dashboardCharts.charts[0]} dark={isDarkMode} />
+              {dashboardCharts.composition && <DashboardRecordDonut composition={dashboardCharts.composition} />}
+            </div>
+            {dashboardCharts.charts.slice(1).map(chart => <React.Fragment key={chart.title}><ChartPanel {...chart} dark={isDarkMode} /></React.Fragment>)}
           </div>
         </section>
 
@@ -262,7 +275,10 @@ export const AdminDashboard: React.FC = () => {
       </>}
       {unit !== 'UMUM' && <TeacherNotes readOnly />}
       {showPdf && unit !== 'UMUM' && <AdminOfficialReportModal initialType="foundation_summary" initialUnit={unit} dashboardCharts={dashboardDataError ? undefined : dashboardCharts}
-        dashboardPreview={dashboardCharts.charts.map(chart => <React.Fragment key={chart.title}><ChartPanel {...chart} dark={false} /></React.Fragment>)}
+        dashboardPreview={<>
+          {dashboardCharts.charts.map(chart => <React.Fragment key={chart.title}><ChartPanel {...chart} dark={false} /></React.Fragment>)}
+          {dashboardCharts.composition && <DashboardRecordDonut composition={dashboardCharts.composition} />}
+        </>}
         onClose={() => setShowPdf(false)} />}
     </div>
   );

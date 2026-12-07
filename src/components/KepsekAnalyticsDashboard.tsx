@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { DashboardRecordDonut } from './DashboardVisuals';
 import { useHRIS } from '../context/HRISContext';
 import { getRoleUnit, type ExamSession, type ExamProctor } from '../types';
 import { AssignExamBadalModal } from './AssignExamBadalModal';
@@ -96,13 +97,14 @@ export const KepsekAnalyticsDashboard: React.FC<KepsekAnalyticsDashboardProps> =
 
     {view !== 'EXAM' && (loading || failed) ? <KepsekDataNotice loading={loading} failed={failed} /> : null}
     {!loading && !failed && view === 'TODAY' && <>
-      <section aria-label="Ringkasan KBM hari ini" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl aria-label="Ringkasan KBM hari ini" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KepsekMetric label="Sesi KBM hari ini" value={today.length} detail="Jadwal reguler dan catatan hari ini" />
-        <KepsekMetric label="Presensi tercatat" value={stats.present} detail={stats.present ? `${stats.onTime} tepat waktu · ${stats.late} terlambat` : 'Belum ada check-in KBM'} />
-        <KepsekMetric label="Jurnal terisi" value={stats.journal} detail={`${stats.pending} belum diisi setelah sesi selesai`} attention={stats.pending > 0} />
-        <KepsekMetric label="Sesi selesai tanpa presensi" value={stats.noCheckIn} detail={`Di luar ${stats.excused} sesi izin/sakit tercatat`} attention={stats.noCheckIn > 0} />
-      </section>
-      <section className={kepsekPanel}>
+        <KepsekMetric label="Presensi tercatat" tone="teal" value={stats.present} detail={stats.present ? `${stats.onTime} tepat waktu · ${stats.late} terlambat` : 'Belum ada check-in KBM'} />
+        <KepsekMetric label="Jurnal terisi" tone="violet" value={stats.journal} detail={`${stats.pending} belum diisi setelah sesi selesai`} attention={stats.pending > 0} />
+        <KepsekMetric label="Sesi selesai tanpa presensi" tone="slate" value={stats.noCheckIn} detail={`Di luar ${stats.excused} sesi izin/sakit tercatat`} attention={stats.noCheckIn > 0} />
+      </dl>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
+      <section className={kepsekPanel + ' min-w-0'}>
         <div className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <div><h2 className="text-base font-bold">Sesi yang perlu ditindaklanjuti</h2><p className={kepsekMuted + ' mt-1'}>Belum tercatat bukan berarti alpa. Periksa sesi sebelum menilai ketidakhadiran.</p></div>
           <div className="flex flex-wrap gap-2">
@@ -123,6 +125,10 @@ export const KepsekAnalyticsDashboard: React.FC<KepsekAnalyticsDashboardProps> =
           </tr>)}
         </KepsekTable>
       </section>
+      <DashboardRecordDonut composition={{title:'Ketepatan presensi',basis:'Dari presensi KBM hari ini',
+        primary:{label:'Tepat waktu',count:stats.onTime},
+        remainder:{label:'Terlambat',count:stats.late}}} />
+      </div>
     </>}
 
     {!loading && !failed && view === 'TREND' && <>
@@ -131,8 +137,8 @@ export const KepsekAnalyticsDashboard: React.FC<KepsekAnalyticsDashboardProps> =
         {onNavigateToAudit && <button type="button" className={kepsekAction} onClick={onNavigateToAudit}>Buka audit jurnal bulanan</button>}
       </section>
       <div className="grid gap-4 lg:grid-cols-2">
-        <KepsekSeries title="Check-in KBM per hari" description="Jumlah sesi dengan presensi, dibagi menurut ketepatan waktu." legend={['Tepat waktu', 'Terlambat']} empty="Belum ada check-in KBM pada periode ini." values={daily.map(day => ({ ...day, first: day.onTime, second: day.late }))} />
-        <KepsekSeries title="Jurnal kelas per hari" description="Jurnal terisi dan sesi selesai yang sudah check-in tetapi belum memiliki jurnal." legend={['Jurnal terisi', 'Belum diisi']} empty="Belum ada jurnal atau sesi selesai dengan check-in pada periode ini." values={daily.map(day => ({ ...day, first: day.journal, second: day.pending }))} />
+        <KepsekSeries title="Check-in KBM per hari" description="Tepat waktu vs terlambat" legend={['Tepat waktu', 'Terlambat']} empty="Belum ada check-in KBM pada periode ini." values={daily.map(day => ({ ...day, first: day.onTime, second: day.late }))} />
+        <KepsekSeries title="Jurnal kelas per hari" description="Jurnal terisi vs presensi tanpa jurnal" legend={['Jurnal terisi', 'Belum diisi']} empty="Belum ada jurnal atau sesi selesai dengan check-in pada periode ini." values={daily.map(day => ({ ...day, first: day.journal, second: day.pending }))} />
       </div>
     </>}
 

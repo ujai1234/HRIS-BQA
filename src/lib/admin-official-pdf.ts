@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { schoolName, signatoryRoles, type OfficialReport } from './admin-official-report';
 import { foundationPercent } from './foundation-report';
-import { dashboardChartPlot, type DashboardChartSnapshot } from './dashboard-chart-print';
+import { dashboardChartPlot, dashboardCompositionTotal, type DashboardChartSnapshot } from './dashboard-chart-print';
 
 export type PrintOptions = { number: string; issuedOn: string; signatures: boolean; dashboardCharts?: DashboardChartSnapshot };
 const ink: [number, number, number] = [15, 34, 33];
@@ -162,7 +162,9 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
           doc.text(pdfText(entry.label), lx + 4.5, y);
           lx += width;
         }
-        const left = margin + 12, right = w - margin, hPlot = compactPlot ? 36 : 44;
+        const composition = chart.kind === 'line' ? snapshot.composition : undefined;
+        const compositionTotal = composition ? dashboardCompositionTotal(composition) : 0;
+        const left = margin + 12, right = w - margin - (compositionTotal ? 59 : 0), hPlot = compactPlot ? 36 : 44;
         const base = y + hPlot + 5, width = right - left, gap = width / rows.length;
         const axisY = (value: number) => base - (value / top) * hPlot;
         doc.setFontSize(8);
@@ -210,6 +212,37 @@ export function createOfficialPdf(report: OfficialReport, options: PrintOptions)
             doc.text(pdfText(row.label), center, base + 4.5, {align:'center'});
           }
         });
+        if (composition && compositionTotal) {
+          const ratio = composition.primary.count / compositionTotal;
+          const cx = right + 31, cy = y + 22, radius = 12.5;
+          doc.setTextColor(...ink);
+          doc.setFontSize(9);
+          doc.text(pdfText(composition.title), cx, y + 0.5, {align:'center'});
+          doc.setFontSize(7);
+          doc.setTextColor(...muted);
+          doc.text(pdfText(composition.basis), cx, y + 5, {align:'center', maxWidth:53});
+          doc.setFillColor(ratio === 1 ? '#0d9488' : '#818cf8');
+          doc.circle(cx, cy, radius, 'F');
+          if (ratio > 0 && ratio < 1) {
+            const points: [number,number][] = [[cx, cy]];
+            const segments = Math.max(3, Math.ceil(90 * ratio));
+            for (let i = 0; i <= segments; i++) {
+              const a = 2 * Math.PI * ratio * i / segments;
+              points.push([cx + radius * Math.sin(a), cy - radius * Math.cos(a)]);
+            }
+            doc.setFillColor('#0d9488');
+            doc.lines(points.slice(1).map((p,i) => [p[0]-points[i][0],p[1]-points[i][1]]), cx, cy, [1,1], 'F', true);
+          }
+          doc.setFillColor(255,255,255);
+          doc.circle(cx,cy,7.4,'F');
+          doc.setTextColor(...ink);
+          doc.text(compositionTotal.toLocaleString('id-ID'),cx,cy+1,{align:'center'});
+          for (const [i, part] of [composition.primary, composition.remainder].entries()) {
+            doc.setFillColor(i === 0 ? '#0d9488' : '#818cf8');
+            doc.rect(right+8,y+37+i*4-2,2,2,'F');
+            doc.text(pdfText(`${part.label}: ${part.count.toLocaleString('id-ID')} (${new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(part.count/compositionTotal)})`),right+11,y+37+i*4);
+          }
+        }
         y = base + 9;
       }
       y = paragraph(chart.note, y + 2, 8.5, false, muted) + 8;

@@ -23,6 +23,7 @@ import { UserProfileModal } from './UserProfileModal';
 import { ExamReportModal } from './ExamReportModal';
 import { preCheckDeviceGps, GpsPreCheckState } from '../services/geofenceService';
 import { formatIndonesianDate, formatShortDate, getWibClock, parsePeriodPrefix, validateScheduleTimeWindow } from '../utils/formatters';
+import { DashboardMetricTile, DashboardRecordDonut } from './DashboardVisuals';
 import { KbmTrendChart, kbmTrendSeries } from './KbmTrendChart';
 import { belongsToTeacher, buildTeacherHistory, getTeacherExamTasks, getTeacherSchedule } from '../lib/guru-dashboard-data';
 
@@ -260,12 +261,7 @@ export const TeacherDashboard: React.FC = () => {
             { label: 'Presensi KBM terbuka', value: openAttendance.length },
             { label: 'Jurnal KBM perlu diisi', value: pendingJournals.length },
             { label: 'Tugas pengawasan ujian', value: myExamTasksToday.length },
-          ].map(metric => (
-            <div key={metric.label} className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#163832] dark:bg-[#0B2B26]">
-              <dt className="text-xs font-medium text-slate-600 dark:text-[#8EB69B]">{metric.label}</dt>
-              <dd className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-[#DAF1DE]">{metric.value}</dd>
-            </div>
-          ))}
+          ].map((metric,index) => <React.Fragment key={metric.label}><DashboardMetricTile {...metric} tone={(['sky','teal','amber','violet'] as const)[index]} /></React.Fragment>)}
         </dl>
       </section>
 
@@ -819,30 +815,14 @@ function TeacherHistory({ history, period, today, onJournal }: {
         <p className="mt-1 text-xs text-slate-600 dark:text-[#8EB69B]">
           Catatan KBM reguler pada periode yang dipilih. Pengawasan ujian tidak termasuk.
         </p>
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {[
-            { name: 'Sesi presensi tercatat', value: history.presence },
-            { name: 'Jurnal terisi', value: history.journals },
-            { name: 'Hari hadir', value: history.presentDays },
-          ].map(stat => (
-            <div className="flex flex-col rounded-xl border border-slate-200 px-3 py-2.5 dark:border-[#163832]" key={stat.name}>
-              <strong className="text-xl tabular-nums text-slate-900 dark:text-[#DAF1DE]">{stat.value}</strong>
-              <span className="text-xs text-slate-600 dark:text-[#8EB69B]">{stat.name}</span>
-            </div>
-          ))}
-        </div>
-        {history.presence > 0 && (
-          <p className="mt-3 text-sm font-medium text-slate-700 dark:text-[#DAF1DE]">
-            {presensiWithoutJournal ? `${presensiWithoutJournal} dari ${history.presence} sesi dengan presensi belum memiliki jurnal.`
-              : 'Semua sesi dengan presensi tercatat sudah memiliki jurnal.'}
-          </p>
-        )}
-        {hasActivity && (
-          <figure aria-labelledby="guru-activity-chart" className="mt-5 rounded-xl border border-slate-200 p-3 sm:p-4 dark:border-[#163832]">
-            <figcaption id="guru-activity-chart" className="font-semibold text-sm text-slate-900 dark:text-[#DAF1DE]">
-              Tren aktivitas KBM saya
-            </figcaption>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-[#8EB69B]">Jumlah sesi tercatat per rentang tanggal, bukan persentase dari jadwal. Rentang berjalan bisa belum lengkap.</p>
+        <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <DashboardMetricTile label="Sesi presensi tercatat" value={history.presence} tone="sky" />
+          <DashboardMetricTile label="Jurnal terisi" value={history.journals} tone="teal" />
+          <DashboardMetricTile label="Hari hadir" value={history.presentDays} tone="violet" />
+        </dl>
+        {hasActivity && <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+          <figure aria-labelledby="guru-activity-chart" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+            <figcaption id="guru-activity-chart" className="font-bold text-slate-900 dark:text-slate-100">Tren aktivitas KBM saya</figcaption>
             <KbmTrendChart chart={{
               title: 'Tren aktivitas KBM saya', takeaway: '', note: '', series: kbmTrendSeries,
               rows: history.ranges.map(row => ({
@@ -850,7 +830,10 @@ function TeacherHistory({ history, period, today, onJournal }: {
               })),
             }} dateHeading="Rentang tanggal" />
           </figure>
-        )}
+          <DashboardRecordDonut composition={{ title:'Jurnal KBM saya', basis:'Dari presensi yang tercatat',
+            primary:{label:'Jurnal terisi',count:history.presence - presensiWithoutJournal},
+            remainder:{label:'Belum diisi',count:presensiWithoutJournal} }} />
+        </div>}
       </div>
 
       {history.rows.length === 0 ? (

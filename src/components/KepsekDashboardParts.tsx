@@ -1,4 +1,5 @@
 import React from 'react';
+import { DashboardMetricTile } from './DashboardVisuals';
 import { KbmTrendChart } from './KbmTrendChart';
 import { RefreshCw } from 'lucide-react';
 import type { KepsekUnit } from '../lib/kepsek-dashboard';
@@ -28,12 +29,10 @@ export function KepsekUnitSelect({ unit, change }: { unit: KepsekUnit; change: (
   </label>;
 }
 
-export function KepsekMetric({ label, value, detail, attention }: { label: string; value: number | string; detail: string; attention?: boolean }) {
-  return <div className={kepsekPanel + ' p-4 sm:p-5'}>
-    <div className={kepsekMuted + ' font-semibold'}>{label}</div>
-    <div className={'mt-2 text-3xl font-bold tabular-nums ' + (attention ? 'text-amber-800 dark:text-amber-300' : '')}>{value}</div>
-    <p className={kepsekMuted + ' mt-1 text-xs'}>{detail}</p>
-  </div>;
+export function KepsekMetric({ label, value, detail, attention, tone = 'sky' }: {
+  label: string; value: number | string; detail: string; attention?: boolean; tone?: 'sky' | 'teal' | 'violet' | 'slate';
+}) {
+  return <DashboardMetricTile label={label} value={value} detail={detail} tone={attention ? 'amber' : tone} />;
 }
 
 export function KepsekDataNotice({ loading, failed }: { loading: boolean; failed: boolean }) {
@@ -51,13 +50,13 @@ export function KepsekSeries({
   legend: [string, string];
   empty: string;
 }) {
-  return <figure className={kepsekPanel + ' p-4 sm:p-5'}>
+  return <figure className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-700 dark:bg-slate-900">
     <figcaption><h2 className="text-base font-bold">{title}</h2><p className={kepsekMuted + ' mt-1'}>{description}</p></figcaption>
     {values.some(point => point.first > 0 || point.second > 0) ? <KbmTrendChart chart={{
       title, takeaway: '', note: '', rows: values.map(({ label, first, second }) => ({ label, first, second })),
       series: [
-        { key: 'first', label: legend[0], color: '#0d9488' },
-        { key: 'second', label: legend[1], color: '#b45309' },
+        { key: 'first', label: legend[0], color: '#0284c7' },
+        { key: 'second', label: legend[1], color: '#ea580c' },
       ],
     }} /> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#051F20] dark:text-emerald-100/75">{empty}</p>}
   </figure>;
