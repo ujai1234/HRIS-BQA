@@ -328,6 +328,21 @@ sqliteDb.exec(`
     created_at INTEGER NOT NULL
   );
 
+  -- Keep new internal notes out of the legacy table, including if HRIS is rolled back.
+  CREATE TABLE IF NOT EXISTS student_contact_notes (
+    id TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL,
+    teacher_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    note TEXT NOT NULL,
+    visibility TEXT NOT NULL DEFAULT 'INTERNAL',
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS student_contact_notes_migrations (
+    name TEXT PRIMARY KEY
+  );
+
   CREATE TABLE IF NOT EXISTS curriculums (
     id TEXT PRIMARY KEY,
     schedule_id TEXT NOT NULL,
@@ -498,6 +513,15 @@ sqliteDb.transaction(() => {
   sqliteDb.exec('CREATE INDEX IF NOT EXISTS portal_link_parent_student ON student_parents(parent_id, student_id)');
   sqliteDb.exec('CREATE INDEX IF NOT EXISTS portal_parent_user ON parents(user_id)');
 })();
+
+sqliteDb.transaction(() => {
+  if (!sqliteDb.prepare('SELECT 1 FROM student_contact_notes_migrations WHERE name = ?').get('legacy-notes-v1')) {
+    sqliteDb.exec(`INSERT OR IGNORE INTO student_contact_notes (id,student_id,teacher_id,type,note,visibility,created_at)
+      SELECT id,student_id,teacher_id,type,note,'INTERNAL',created_at FROM student_notes`);
+    sqliteDb.prepare('INSERT INTO student_contact_notes_migrations (name) VALUES (?)').run('legacy-notes-v1');
+  }
+  sqliteDb.exec('CREATE INDEX IF NOT EXISTS portal_student_contact_notes_visibility ON student_contact_notes(student_id, visibility, created_at DESC)');
+}).immediate();
 
 export const db = drizzle(sqliteDb, { schema });
 

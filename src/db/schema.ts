@@ -245,12 +245,13 @@ export const payments = sqliteTable('payments', {
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 });
 
-export const studentNotes = sqliteTable('student_notes', {
+export const studentNotes = sqliteTable('student_contact_notes', {
   id: text('id').primaryKey(),
   studentId: text('student_id').references(() => students.id).notNull(),
   teacherId: text('teacher_id').references(() => teachers.id).notNull(),
   type: text('type').notNull(), // KEDISIPLINAN, PRESTASI, AKADEMIK
   note: text('note').notNull(),
+  visibility: text('visibility', { enum: ['INTERNAL', 'WALI'] }).notNull().default('INTERNAL'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 });
 
