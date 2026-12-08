@@ -1,0 +1,7 @@
+# Memisahkan sesi Portal Wali dari HRIS
+
+- Rilis backend HRIS lebih dulu, lalu rilis Portal Wali yang memakai `/api/portal-auth`. Lakukan berdekatan karena Portal lama tidak dapat memakai lagi sesi HRIS. Pengguna Portal masuk ulang; password, relasi, dan data santri tetap sama. Sesi HRIS yang sudah ada tidak dibatalkan massal.
+- Portal memakai cookie dan tabel sesi berbeda. Email yang sama boleh dipakai pada kedua aplikasi; login dan logoutnya tidak saling memicu. Keluar dari HRIS jika tab lama pernah ikut login sebelum perbaikan.
+- Jika memakai **Masuk dengan Google** di Portal: tambahkan `https://hris.baitulquranalikhwan.cloud/api/portal-auth/callback/google` ke **Authorized redirect URIs** pada OAuth client Google yang dipakai HRIS. Pertahankan URI HRIS lama. Setelah URI Portal ditambahkan, set `PORTAL_GOOGLE_LOGIN_ENABLED=true` sebagai runtime variable di **HRIS**. Jangan ubah/bagikan Google client secret. Tanpa langkah ini, Portal hanya menampilkan login email dan kata sandi.
+- Tidak perlu mengganti `TAHFIDZ_PORTAL_SHARED_KEY`. Rekap honor di HRIS hanya dimuat ketika Admin membuka menu Payroll Tahfidz; ini berbeda dari data hafalan santri di Portal.
+- Uji dengan akun fiktif berizin: masuk di Portal dan pastikan tab HRIS tidak ikut masuk. Masuk ke HRIS dari halamannya sendiri, lalu keluar dari Portal dan pastikan sesi HRIS tetap aktif. Gunakan akun wali terhubung untuk memeriksa data santri dan akun Admin untuk Payroll Tahfidz.

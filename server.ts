@@ -15,7 +15,7 @@ import * as schema from './src/db/schema';
 import { eq, and, or, inArray, desc, like, ne, getTableColumns } from 'drizzle-orm';
 import { calculateLatePenalty, getWibClock } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
-import { auth } from "./src/lib/auth";
+import { auth, isPortalOrigin, portalAuth, portalGoogleEnabled } from "./src/lib/auth";
 import { makeAttendanceJournalLookup } from './src/lib/attendance-journal-join';
 import { hashPassword } from "better-auth/crypto";
 import { ACADEMIC_UNITS, isAcademicUnit } from './src/utils/teachingActivity';
@@ -41,7 +41,7 @@ async function startServer() {
   app.use(cors({
     origin: (origin, callback) => {
       // Allow requests with no origin (mobile apps, curl, Postman)
-      if (!origin || allowedOrigins.includes(origin) || origin === 'https://www.keuangan.baitulquranalikhwan.cloud') {
+      if (!origin || isPortalOrigin(origin) || allowedOrigins.includes(origin) || origin === 'https://www.keuangan.baitulquranalikhwan.cloud') {
         callback(null, true);
       } else {
         callback(new Error(`CORS: origin ${origin} not allowed`));
@@ -61,8 +61,26 @@ async function startServer() {
     res.json({ status: 'ok', revision: process.env.SOURCE_COMMIT || null });
   });
 
-  // Better Auth
-  app.all(/^\/api\/auth(\/.*)?$/, toNodeHandler(auth));
+  // Portal and HRIS use different cookies, signing keys and session tables.
+  const portalAuthHandler = toNodeHandler(portalAuth);
+  app.get('/api/portal-auth/options', (_req, res) => res.json({ google: portalGoogleEnabled }));
+  const portalAuthActions = new Set([
+    'GET /api/portal-auth/get-session', 'POST /api/portal-auth/get-session',
+    'POST /api/portal-auth/sign-in/email', 'POST /api/portal-auth/sign-up/email',
+    'POST /api/portal-auth/sign-out',
+    ...(portalGoogleEnabled ? ['POST /api/portal-auth/sign-in/social', 'GET /api/portal-auth/callback/google'] : []),
+  ]);
+  app.all(/^\/api\/portal-auth(\/.*)?$/, (req, res) => {
+    if (!portalAuthActions.has(`${req.method} ${req.path}`)) {
+      return res.status(404).json({ error: 'Fitur masuk Portal tidak tersedia.' });
+    }
+    return portalAuthHandler(req, res);
+  });
+  const staffAuthHandler = toNodeHandler(auth);
+  app.all(/^\/api\/auth(\/.*)?$/, (req, res) => {
+    if (isPortalOrigin(req.get('origin'))) return res.status(403).json({ error: 'Gunakan halaman masuk Portal Wali yang baru.' });
+    return staffAuthHandler(req, res);
+  });
 
   // ====== MIDDLEWARE: PORTAL SANTRI PARENT AUTH ======
   const requireParentAuth = async (req: any, res: any, next: any) => {
@@ -73,7 +91,7 @@ async function startServer() {
           headersObj.set(key, Array.isArray(value) ? value.join(', ') : (value as string));
         }
       }
-      const session = await auth.api.getSession({ headers: headersObj });
+      const session = await portalAuth.api.getSession({ headers: headersObj });
       if (!session?.user) {
         res.status(401).json({ error: 'Sesi tidak valid. Silakan login kembali ke Portal Santri.' });
         return;
@@ -639,7 +657,7 @@ async function startServer() {
   // ========================================================
   // INTEGRASI PAYROLL TAHFIDZ (DILENGKAPI FAST-TIMEOUT & RESILIENCE)
   // ========================================================
-  const TAHFIDZ_BASE_URL = (process.env.TAHFIDZ_API_URL || 'https://tahfidz.baitulquranalikhwan.cloud').replace(/\/$/, '');
+  const TAHFIDZ_BASE_URL = (process.env.TAHFIDZ_API_URL?.trim() || 'https://tahfidz.baitulquranalikhwan.cloud').replace(/\/+$/, '').replace(/\/api$/i, '');
   let lastTahfidzCheck = { status: false, timestamp: 0 };
 
   app.get('/api/tahfidz/status', async (_req, res) => {
@@ -677,7 +695,7 @@ async function startServer() {
   app.get('/api/tahfidz/payroll', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { bulan, tahun } = req.query;
-      if (!bulan || !tahun) {
+      if (typeof bulan !== 'string' || !/^(0?[1-9]|1[0-2])$/.test(bulan) || typeof tahun !== 'string' || !/^20\d{2}$/.test(tahun)) {
         return res.status(400).json({ error: 'Parameter bulan dan tahun diperlukan' });
       }
 
@@ -685,13 +703,13 @@ async function startServer() {
       const timeout = setTimeout(() => controller.abort(), 3000);
       const tahfidzRes = await fetch(
         `${TAHFIDZ_BASE_URL}/api/payroll?bulan=${bulan}&tahun=${tahun}`,
-        { signal: controller.signal }
+        { signal: controller.signal, redirect: 'error' }
       );
       clearTimeout(timeout);
 
       if (!tahfidzRes.ok) {
-        const text = await tahfidzRes.text();
-        return res.status(502).json({ error: `Server Tahfidz error: ${text}` });
+        console.warn('[tahfidz/payroll] upstream status:', tahfidzRes.status);
+        return res.status(502).json({ error: 'Server Tahfidz belum menyediakan rekap honor.' });
       }
 
       interface TahfidzPayrollItem {

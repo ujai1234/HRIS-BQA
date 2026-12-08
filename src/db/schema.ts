@@ -322,6 +322,17 @@ export const session = sqliteTable("session", {
 	userId: text('user_id').notNull().references(() => user.id)
 });
 
+export const portalSession = sqliteTable("portal_session", {
+	id: text("id").primaryKey(),
+	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+	token: text('token').notNull().unique(),
+	createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+	updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+	ipAddress: text('ip_address'),
+	userAgent: text('user_agent'),
+	userId: text('user_id').notNull().references(() => user.id)
+});
+
 export const account = sqliteTable("account", {
 	id: text("id").primaryKey(),
 	accountId: text('account_id').notNull(),

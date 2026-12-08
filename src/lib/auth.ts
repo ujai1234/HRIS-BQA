@@ -4,7 +4,7 @@ import { db, dbPath } from "../db/index.js"; // Note: explicitly use relative pa
 import * as schema from "../db/schema.js";
 
 import fs from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 
 const productionUrl = "https://hris.baitulquranalikhwan.cloud";
 
@@ -44,8 +44,10 @@ function authSecret() {
     return fs.readFileSync(file, 'utf8').trim();
 }
 
+const staffSecret = authSecret();
+
 export const auth = betterAuth({
-    secret: authSecret(),
+    secret: staffSecret,
     baseURL: baseUrl,
     database: drizzleAdapter(db, {
         provider: "sqlite",
@@ -98,4 +100,41 @@ export const auth = betterAuth({
             enabled: true
         }
     }
+});
+
+const defaultPortalOrigin = 'https://portal.baitulquranalikhwan.cloud';
+const configuredPortalOrigin = sanitizeUrl(process.env.PORTAL_PUBLIC_URL);
+const portalOrigins = new Set([defaultPortalOrigin]);
+if (configuredPortalOrigin) {
+  try {
+    const url = new URL(configuredPortalOrigin);
+    if (url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname)) {
+      portalOrigins.add(url.origin);
+    }
+  } catch { /* Invalid configuration never relaxes Portal origin checks. */ }
+}
+
+export function isPortalOrigin(origin: string | undefined) {
+  return Boolean(origin && portalOrigins.has(origin));
+}
+
+export const portalGoogleEnabled = process.env.PORTAL_GOOGLE_LOGIN_ENABLED === 'true' &&
+  Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+
+export const portalAuth = betterAuth({
+  appName: 'Portal Wali BQA',
+  baseURL: new URL(baseUrl).origin,
+  basePath: '/api/portal-auth',
+  // Derive a stable independent signing key without copying or rotating the staff key.
+  secret: createHmac('sha256', staffSecret).update('bqa/guardian-browser-session/v1').digest('hex'),
+  database: drizzleAdapter(db, { provider: 'sqlite', schema }),
+  session: { modelName: 'portalSession' },
+  emailAndPassword: { enabled: true, minPasswordLength: 6 },
+  ...(portalGoogleEnabled ? {
+    socialProviders: {
+      google: { clientId: process.env.GOOGLE_CLIENT_ID!, clientSecret: process.env.GOOGLE_CLIENT_SECRET! },
+    },
+  } : {}),
+  trustedOrigins: [...portalOrigins],
+  advanced: { cookiePrefix: 'bqa-wali', crossSubDomainCookies: { enabled: false } },
 });

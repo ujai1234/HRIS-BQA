@@ -723,15 +723,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    fetchAllData();
-    const parts = selectedPeriod.trim().split(/\s+/);
-    const monthNamesIndo: Record<string, number> = {
-      januari: 1, februari: 2, maret: 3, april: 4, mei: 5, juni: 6,
-      juli: 7, agustus: 8, september: 9, oktober: 10, november: 11, desember: 12
-    };
-    const bNum = monthNamesIndo[parts[0]?.toLowerCase()] || 8;
-    const yNum = parseInt(parts[1]) || 2026;
-    fetchTahfidzPayroll(bNum, yNum);
+    void fetchAllData();
   }, [currentUserId, currentRole, selectedPeriod]);
 
   // Sync to local storage for auth/path only
@@ -1829,15 +1821,22 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [tahfidzPayroll, setTahfidzPayroll] = useState<import('../types').TahfidzPayrollSummary | null>(null);
 
   const fetchTahfidzPayroll = async (bulan: number, tahun: number) => {
+    if (!isAuthenticated || !currentUserId || currentRole !== 'ADMIN') {
+      throw new Error('Rekap honor Tahfidz hanya dapat dibuka oleh Admin HRIS.');
+    }
     try {
       const response = await fetch(`/api/tahfidz/payroll?bulan=${bulan}&tahun=${tahun}`);
-      if (!response.ok) throw new Error('Network response was not ok');
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('Sesi Admin HRIS tidak valid. Masuk kembali untuk membuka rekap honor.');
+      }
+      if (!response.ok) throw new Error('Rekap honor Tahfidz belum bisa dimuat. Coba lagi.');
       const data = await response.json();
       setTahfidzPayroll(data);
       return data;
     } catch (error) {
       console.error('Failed to fetch Tahfidz payroll:', error);
-      toast.error('Gagal mengambil data dari server Tahfidz');
+      toast.error(error instanceof Error && error.message.startsWith('Sesi Admin')
+        ? error.message : 'Rekap honor Tahfidz belum bisa dimuat. Coba lagi.');
       const fallback: import('../types').TahfidzPayrollSummary = {
         period: `${bulan}/${tahun}`,
         totalUstadz: 0,

@@ -32,7 +32,7 @@ const MONTH_OPTIONS = [
 const YEAR_OPTIONS = [2024, 2025, 2026, 2027, 2028];
 
 export const TahfidzPayrollView: React.FC = () => {
-  const { fetchTahfidzPayroll, tahfidzPayroll, checkTahfidzConnection, selectedPeriod, setSelectedPeriod } = useHRIS();
+  const { fetchTahfidzPayroll, tahfidzPayroll, selectedPeriod, setSelectedPeriod } = useHRIS();
   
   const periodParts = selectedPeriod ? selectedPeriod.trim().split(/\s+/) : [];
   const initMonth = MONTH_OPTIONS.find((m) => m.label.toLowerCase() === periodParts[0]?.toLowerCase())?.value || 9;
@@ -41,7 +41,7 @@ export const TahfidzPayrollView: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState<number>(initMonth);
   const [selectedYear, setSelectedYear] = useState<number>(initYear);
   const [isFetching, setIsFetching] = useState(false);
-  const [isConnected, setIsConnected] = useState(true);
+  const [isConnected, setIsConnected] = useState(false);
 
   // Sync state if selectedPeriod in context changes externally
   useEffect(() => {
@@ -71,10 +71,10 @@ export const TahfidzPayrollView: React.FC = () => {
   const loadData = async () => {
     setIsFetching(true);
     try {
-      const connected = await checkTahfidzConnection();
-      setIsConnected(connected);
-      await fetchTahfidzPayroll(selectedMonth, selectedYear);
+      const data = await fetchTahfidzPayroll(selectedMonth, selectedYear);
+      setIsConnected(data?.apiStatus === 'connected');
     } catch (error) {
+      setIsConnected(false);
       console.error(error);
     } finally {
       setIsFetching(false);
@@ -174,10 +174,10 @@ export const TahfidzPayrollView: React.FC = () => {
               <h1 className="text-lg font-bold text-[#051F20] tracking-tight">Payroll Tahfidz</h1>
               <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider ${isConnected ? 'bg-[#DAF1DE] text-[#051F20]' : 'bg-rose-100 text-rose-700'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-[#163832] animate-pulse' : 'bg-rose-500'}`} />
-                {isConnected ? 'Terhubung API' : 'Mode Sinkron'}
+                {isFetching ? 'Memuat' : isConnected ? 'Terhubung API' : 'Belum dapat dimuat'}
               </span>
             </div>
-            <p className="text-[11px] font-semibold text-[#8EB69B] mt-0.5">Rp 40.000 / JP (Subuh & Maghrib) • Periode {selectedPeriod}</p>
+            <p className="text-[11px] font-semibold text-[#8EB69B] mt-0.5">Total honor mengikuti data Tahfidz · Periode {selectedPeriod}</p>
           </div>
         </div>
 
@@ -225,7 +225,7 @@ export const TahfidzPayrollView: React.FC = () => {
           <div>
             <span className="text-[11px] font-bold text-[#8EB69B] block uppercase tracking-wider">Total Ustadz</span>
             <div className="text-base sm:text-lg font-bold text-[#051F20] tracking-tight mt-1 font-sans">
-              {tahfidzPayroll?.totalUstadz || 0}
+              {isConnected && !isFetching ? (tahfidzPayroll?.totalUstadz ?? '—') : '—'}
             </div>
           </div>
           <div className="w-9 h-9 rounded-[12px] bg-slate-50 flex items-center justify-center text-[#163832]">
@@ -237,7 +237,7 @@ export const TahfidzPayrollView: React.FC = () => {
           <div>
             <span className="text-[11px] font-bold text-[#8EB69B] block uppercase tracking-wider">Hadir Subuh</span>
             <div className="text-base sm:text-lg font-bold text-[#051F20] tracking-tight mt-1 font-sans flex items-baseline gap-1">
-              {tahfidzPayroll?.totalSubuhJP || 0} <span className="text-[10px] font-bold text-[#8EB69B]">JP</span>
+              {isConnected && !isFetching ? (tahfidzPayroll?.totalSubuhJP ?? '—') : '—'} <span className="text-[10px] font-bold text-[#8EB69B]">JP</span>
             </div>
           </div>
           <div className="w-9 h-9 rounded-[12px] bg-slate-50 flex items-center justify-center text-[#8EB69B]">
@@ -249,7 +249,7 @@ export const TahfidzPayrollView: React.FC = () => {
           <div>
             <span className="text-[11px] font-bold text-[#8EB69B] block uppercase tracking-wider">Hadir Maghrib</span>
             <div className="text-base sm:text-lg font-bold text-[#051F20] tracking-tight mt-1 font-sans flex items-baseline gap-1">
-              {tahfidzPayroll?.totalMaghribJP || 0} <span className="text-[10px] font-bold text-[#8EB69B]">JP</span>
+              {isConnected && !isFetching ? (tahfidzPayroll?.totalMaghribJP ?? '—') : '—'} <span className="text-[10px] font-bold text-[#8EB69B]">JP</span>
             </div>
           </div>
           <div className="w-9 h-9 rounded-[12px] bg-slate-50 flex items-center justify-center text-[#051F20]">
@@ -261,7 +261,7 @@ export const TahfidzPayrollView: React.FC = () => {
           <div>
             <span className="text-[11px] font-bold text-[#163832] block uppercase tracking-wider">Total Honor</span>
             <div className="text-base sm:text-lg font-bold text-[#163832] tracking-tight mt-1 font-sans truncate">
-              Rp {(tahfidzPayroll?.totalHonor || 0).toLocaleString('id-ID')}
+              {isConnected && !isFetching && tahfidzPayroll ? 'Rp ' + tahfidzPayroll.totalHonor.toLocaleString('id-ID') : '—'}
             </div>
           </div>
           <div className="w-9 h-9 rounded-[12px] bg-[#DAF1DE] flex items-center justify-center text-[#163832]">
@@ -280,7 +280,7 @@ export const TahfidzPayrollView: React.FC = () => {
           <div className="flex items-center gap-2">
             <button 
               onClick={handleExportCSV}
-              disabled={!tahfidzPayroll || tahfidzPayroll.items.length === 0}
+              disabled={isFetching || !isConnected || !tahfidzPayroll || tahfidzPayroll.items.length === 0}
               className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-[#051F20] px-3 py-1.5 rounded-[8px] text-[10px] font-bold border border-slate-200 transition-all cursor-pointer shadow-xs uppercase tracking-wider disabled:opacity-40"
               title="Export CSV"
             >
@@ -288,7 +288,7 @@ export const TahfidzPayrollView: React.FC = () => {
             </button>
             <button 
               onClick={handlePrintPDF}
-              disabled={!tahfidzPayroll || tahfidzPayroll.items.length === 0}
+              disabled={isFetching || !isConnected || !tahfidzPayroll || tahfidzPayroll.items.length === 0}
               className="inline-flex items-center justify-center gap-1.5 bg-[#051F20] hover:bg-[#163832] text-white px-3 py-1.5 rounded-[8px] text-[10px] font-bold shadow-xs transition-all cursor-pointer uppercase tracking-wider disabled:opacity-40"
               title="Cetak PDF"
             >
@@ -309,7 +309,12 @@ export const TahfidzPayrollView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {tahfidzPayroll?.items.map((item, idx) => (
+              {(isFetching || !isConnected || !tahfidzPayroll?.items.length) && (
+                <tr><td colSpan={5} className="px-5 py-6 text-center text-slate-600" role="status">
+                  {isFetching ? 'Memuat rekap honor…' : !isConnected ? 'Rekap honor belum bisa dimuat.' : 'Tidak ada catatan honor untuk periode ini.'}
+                </td></tr>
+              )}
+              {isConnected && !isFetching && tahfidzPayroll?.items.map((item, idx) => (
                 <tr key={idx} className="hover:bg-slate-50 transition-colors">
                   <td className="px-5 py-3.5">
                     <div className="font-bold text-[#051F20]">{item.teacherName}</div>
@@ -334,7 +339,7 @@ export const TahfidzPayrollView: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-            {tahfidzPayroll && tahfidzPayroll.items.length > 0 && (
+            {isConnected && !isFetching && tahfidzPayroll && tahfidzPayroll.items.length > 0 && (
               <tfoot className="bg-slate-50 font-bold text-[#051F20] border-t border-slate-200">
                 <tr>
                   <td className="px-5 py-4 font-bold uppercase text-[11px] text-[#8EB69B] tracking-wider">Total Keseluruhan</td>

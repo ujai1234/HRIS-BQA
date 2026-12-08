@@ -245,6 +245,17 @@ sqliteDb.exec(`
     user_id TEXT NOT NULL REFERENCES user(id)
   );
 
+  CREATE TABLE IF NOT EXISTS portal_session (
+    id TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    ip_address TEXT,
+    user_agent TEXT,
+    user_id TEXT NOT NULL REFERENCES user(id)
+  );
+
   CREATE TABLE IF NOT EXISTS account (
     id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL,
