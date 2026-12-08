@@ -87,3 +87,73 @@ export function journalAttendanceMonth(month: unknown) {
   const next = number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, '0')}`;
   return { start: `${month}-01`, end: `${next}-01` };
 }
+
+type PortalJournalRow = {
+  id: string;
+  status: string;
+  journalId: string;
+  journal: { date: string; scheduleId: string };
+  individualReview: string | null;
+  sourceDate: string | null;
+  sourceScheduleId: string | null;
+  subject: string | null;
+  unit: string | null;
+  startTime: string | null;
+};
+
+const journalUnits = new Set(['SMP', 'MA', 'PESANTREN']);
+const sessionDatePattern = /^20\d{2}-\d{2}-\d{2}$/;
+const sessionTimePattern = /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
+
+function isCalendarDate(date: string) {
+  if (!sessionDatePattern.test(date)) return false;
+  const parsed = new Date(date + 'T00:00:00Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+/**
+ * Portal-only projection. A KBM occurrence is schedule + actual lesson date,
+ * not a journal row or an attendance ID (multiple journals can refer to one occurrence).
+ * A historical class transfer does not invalidate explicitly recorded per-student statuses.
+ */
+export function projectPortalAttendance(records: readonly PortalJournalRow[], today: string) {
+  const occurrences = new Map<string, {
+    id: string; status: StudentAttendanceStatus | 'PERLU_KONFIRMASI';
+    journal: { date: string }; subject: string | null; unit: string | null; startTime: string | null;
+  }>();
+  for (const row of records) {
+    const date = row.journal.date;
+    if (!isCalendarDate(date) || date > today) continue;
+    const key = JSON.stringify([date, row.journal.scheduleId || row.journalId]);
+    const unit = normalizeLabel(row.unit);
+    const validUnit = journalUnits.has(unit);
+    const linked = Boolean(row.journal.scheduleId) && row.sourceDate === date && row.sourceScheduleId === row.journal.scheduleId;
+    const status = linked && validUnit && row.individualReview && isStudentAttendanceStatus(row.status) ? row.status : 'PERLU_KONFIRMASI';
+    const previous = occurrences.get(key);
+    if (previous) {
+      if (previous.status !== status) previous.status = 'PERLU_KONFIRMASI';
+      continue;
+    }
+    occurrences.set(key, {
+      id: row.id, status, journal: { date },
+      subject: validUnit ? row.subject : null, unit: validUnit ? unit : null,
+      startTime: row.startTime && sessionTimePattern.test(row.startTime) ? row.startTime.slice(0, 5) : null,
+    });
+  }
+
+  // Distinct schedules at the exact same time may reflect historical timetable edits,
+  // so preserve the reported entries but do not assume both can be certified.
+  const timeSlots = new Map<string, (typeof occurrences extends Map<string, infer Row> ? Row : never)>();
+  for (const row of occurrences.values()) {
+    if (!row.startTime) continue;
+    const slot = row.journal.date + 'T' + row.startTime;
+    const previous = timeSlots.get(slot);
+    if (previous) {
+      previous.status = 'PERLU_KONFIRMASI';
+      row.status = 'PERLU_KONFIRMASI';
+    } else {
+      timeSlots.set(slot, row);
+    }
+  }
+  return [...occurrences.values()];
+}

@@ -62,7 +62,7 @@ interface HRISContextType {
   clockIn: (scheduleId: string, timeString?: string, notes?: string, location?: { latitude: number; longitude: number; accuracy?: number }) => Promise<AttendanceRecord>;
   submitJournal: (
     attendanceId: string, 
-    journalInput: Partial<TeachingJournal> & { topic: string; studentAttendance: StudentAttendance; studentAttendancesList?: { studentId: string, status: string, notes?: string }[] }
+    journalInput: Partial<TeachingJournal> & { topic: string; studentAttendance: StudentAttendance; studentAttendanceReviewed?: boolean; studentAttendancesList?: { studentId: string, status: string, notes?: string }[] }
   ) => Promise<boolean>;
   markAttendanceDirect: (scheduleId: string, teacherId: string, status: AttendanceRecord['status'], notes?: string) => void;
   
@@ -959,7 +959,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Submit Jurnal Mengajar
   const submitJournal = async (
     attendanceId: string,
-    journalInput: Partial<TeachingJournal> & { topic: string; studentAttendance: StudentAttendance; studentAttendancesList?: { studentId: string, status: string, notes?: string }[] }
+    journalInput: Partial<TeachingJournal> & { topic: string; studentAttendance: StudentAttendance; studentAttendanceReviewed?: boolean; studentAttendancesList?: { studentId: string, status: string, notes?: string }[] }
   ) => {
     const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
     const targetAtt = attendances.find(a => a.id === attendanceId || (journalInput.scheduleId && a.scheduleId === journalInput.scheduleId && a.date === todayStr));
@@ -993,6 +993,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify({
           ...newJournal,
           studentAttendancesList: journalInput.studentAttendancesList,
+          studentAttendanceReviewed: journalInput.studentAttendanceReviewed,
           totalStudents: journalInput.studentAttendance?.totalStudents ?? 0,
           presentCount: journalInput.studentAttendance?.presentCount ?? 0,
           sickCount: journalInput.studentAttendance?.sickCount ?? 0,

@@ -73,6 +73,12 @@ export const journals = sqliteTable('journals', {
   filledAt: integer('filled_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 });
 
+export const journalAttendanceReviews = sqliteTable('journal_attendance_reviews', {
+  journalId: text('journal_id').primaryKey().references(() => journals.id, { onDelete: 'cascade' }),
+  reviewedAt: integer('reviewed_at', { mode: 'timestamp' }).notNull(),
+  reviewerId: text('reviewer_id').notNull(),
+});
+
 export const badalAssignments = sqliteTable('badal_assignments', {
   id: text('id').primaryKey(),
   date: text('date').notNull(),

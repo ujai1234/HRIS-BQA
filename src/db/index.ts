@@ -89,6 +89,12 @@ sqliteDb.exec(`
     filled_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS journal_attendance_reviews (
+    journal_id TEXT PRIMARY KEY REFERENCES journals(id) ON DELETE CASCADE,
+    reviewed_at INTEGER NOT NULL,
+    reviewer_id TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS badal_assignments (
     id TEXT PRIMARY KEY,
     date TEXT NOT NULL,
@@ -385,6 +391,8 @@ sqliteDb.exec(`
     journal_id TEXT NOT NULL,
     status TEXT NOT NULL
   );
+
+  CREATE INDEX IF NOT EXISTS student_attendances_student_journal ON student_attendances(student_id, journal_id);
 
   CREATE TABLE IF NOT EXISTS parent_feedbacks (
     id TEXT PRIMARY KEY,

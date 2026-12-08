@@ -1,10 +1,11 @@
+import { familyProfileRouter } from './src/lib/family-profile';
 import { miniReportStaffRouter, miniReportStore } from './src/lib/mini-report';
 import { initializeAdmin } from './src/lib/initial-admin';
 import { readGuardianTahfidz } from './src/lib/guardian-tahfidz-client';
 import { isPortalImage, verifySppPayment } from './src/lib/portal-payment';
 import { canSubmitKitchenMenu, kitchenMenuValues, listKitchenMenus, saveKitchenMenu } from './src/lib/kitchen-menu-store';
 import { isStaffDay, isStaffMonth } from './src/lib/staff-report-filter';
-import { belongsToJournalClass, isStudentAttendanceStatus, journalAttendanceMonth, summarizeStudentAttendance, validateJournalRoster } from './src/lib/student-journal-attendance';
+import { belongsToJournalClass, isStudentAttendanceStatus, journalAttendanceMonth, projectPortalAttendance, summarizeStudentAttendance, validateJournalRoster } from './src/lib/student-journal-attendance';
 import {
   addStudentContactNote, canAccessContactBook, isNoteVisibility, listContactBookStudents,
   listGuardianContactBook, listStaffContactBook, parseStudentNote, updateContactNoteVisibility,
@@ -102,13 +103,11 @@ async function startServer() {
         res.status(401).json({ error: 'Sesi tidak valid. Silakan login kembali ke Portal Santri.' });
         return;
       }
-      let parent = await db.query.parents.findFirst({
-        where: eq(schema.parents.userId, session.user.id)
+      const parent = await db.query.parents.findFirst({
+        where: eq(schema.parents.userId, session.user.id),
+        columns: { id: true },
       });
-      if (!parent) {
-        parent = { id: session.user.id, userId: session.user.id, isNew: true } as any;
-      }
-      req.authenticatedParent = parent;
+      req.authenticatedParent = parent || { id: session.user.id, isNew: true };
       req.authenticatedUserId = session.user.id;
       next();
     } catch (error) {
@@ -471,7 +470,8 @@ async function startServer() {
       if (userId !== (req as any).authenticatedUserId) return res.status(403).json({ error: 'Akses ditolak.' });
 
       const parentRecord = await db.query.parents.findFirst({
-        where: eq(schema.parents.userId, userId)
+        where: eq(schema.parents.userId, userId),
+        columns: { id: true, portalLinkNis: true },
       });
 
       if (!parentRecord) {
@@ -1860,6 +1860,7 @@ async function startServer() {
         assignmentGiven,
         studentAttendance,
         studentAttendancesList,
+        studentAttendanceReviewed,
         filledAt,
         totalStudents,
         presentCount,
@@ -1998,6 +1999,12 @@ async function startServer() {
           tx.insert(schema.studentAttendances).values(requestedDetails.map(sa => ({
             id: randomUUID(), studentId: sa.studentId, journalId: resultRecord.id, status: sa.status,
           }))).run();
+          tx.delete(schema.journalAttendanceReviews).where(eq(schema.journalAttendanceReviews.journalId, resultRecord.id)).run();
+          if (studentAttendanceReviewed === true) {
+            tx.insert(schema.journalAttendanceReviews).values({
+              journalId: resultRecord.id, reviewedAt: new Date(), reviewerId: staff.id,
+            }).run();
+          }
         }
 
         // Format response for frontend
@@ -2292,32 +2299,35 @@ async function startServer() {
 
   // [PROTECTED] GET /api/students/:studentId/attendances
   app.get('/api/students/:studentId/attendances', requireParentAuth, requireLinkedStudent, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
     try {
       const { studentId } = req.params;
       const period = req.query.month === undefined ? undefined : journalAttendanceMonth(req.query.month);
-      if (period === null) return res.status(400).json({ error: 'Bulan tidak valid. Gunakan format YYYY-MM.' });
+      if (period === null || (period && period.start > todayWib())) return res.status(400).json({ error: 'Bulan tidak valid. Gunakan format YYYY-MM.' });
       const rows = db.select({
         id: schema.studentAttendances.id,
         journalId: schema.studentAttendances.journalId,
         status: schema.studentAttendances.status,
-        journal: { date: schema.journals.date, topic: schema.journals.topic, scheduleId: schema.journals.scheduleId },
+        journal: { date: schema.journals.date, scheduleId: schema.journals.scheduleId },
+        individualReview: schema.journalAttendanceReviews.journalId,
+        sourceDate: schema.attendances.date,
+        sourceScheduleId: schema.attendances.scheduleId,
         subject: schema.schedules.subject,
         unit: schema.schedules.unit,
         startTime: schema.schedules.startTime,
       }).from(schema.studentAttendances)
         .innerJoin(schema.journals, eq(schema.journals.id, schema.studentAttendances.journalId))
+        .leftJoin(schema.journalAttendanceReviews, eq(schema.journalAttendanceReviews.journalId, schema.journals.id))
+        .leftJoin(schema.attendances, eq(schema.attendances.id, schema.journals.attendanceId))
         .leftJoin(schema.schedules, eq(schema.schedules.id, schema.journals.scheduleId))
         .where(and(eq(schema.studentAttendances.studentId, studentId),
           period ? gte(schema.journals.date, period.start) : undefined,
           period ? lt(schema.journals.date, period.end) : undefined))
         .orderBy(desc(schema.journals.date), desc(schema.schedules.startTime), asc(schema.studentAttendances.id)).all();
-      const unique = new Map<string, (typeof rows)[number]>();
-      for (const row of rows) {
-        const existing = unique.get(row.journalId);
-        if (!existing) unique.set(row.journalId, { ...row, status: isStudentAttendanceStatus(row.status) ? row.status : 'PERLU_KONFIRMASI' });
-        else if (existing.status !== row.status) existing.status = 'PERLU_KONFIRMASI';
-      }
-      res.json([...unique.values()]);
+      const projected = projectPortalAttendance(rows, todayWib());
+      res.json(req.query.format === 'reviewed' && period
+        ? { month: period.start.slice(0, 7), rows: projected }
+        : projected);
     } catch (err) {
       res.status(500).json({ error: 'Kehadiran santri gagal dimuat.' });
     }
@@ -3752,18 +3762,14 @@ async function startServer() {
     }
   });
 
-  // [PROTECTED] GET /api/parents/:userId — hanya data milik wali sendiri
-  app.get('/api/parents/:userId', requireParentAuth, async (req, res) => {
-    try {
-      const authenticatedUserId = (req as any).authenticatedUserId as string;
-      if (req.params.userId !== authenticatedUserId) {
-        return res.status(403).json({ error: 'Akses ditolak: bukan akun Anda.' });
-      }
-      res.json({ data: (req as any).authenticatedParent });
-    } catch (error) {
-      res.status(500).json({ error: 'Failed to fetch parent' });
-    }
-  });
+  app.use('/api/portal/family-profile', familyProfileRouter(sqliteDb, requireParentAuth, isPortalOrigin));
+
+  // Old Portal bundles must refresh; the bulk profile payload is no longer served.
+  const retiredGuardianProfile: express.RequestHandler = (_req, res) => {
+    res.status(410).json({ error: 'Muat ulang Portal Wali untuk membuka profil yang baru.' });
+  };
+  app.get('/api/parents/:userId', retiredGuardianProfile);
+  app.put('/api/parents/:id', retiredGuardianProfile);
 
   // [PROTECTED] GET /api/parents/:userId/student — hanya santri milik wali sendiri
   app.get('/api/parents/:userId/student', requireParentAuth, async (req, res) => {
@@ -3797,23 +3803,6 @@ async function startServer() {
     }
     return Object.fromEntries(entries.map(([key]) => [key, body[key]]));
   }
-
-  app.put('/api/parents/:id', requireParentAuth, async (req, res) => {
-    try {
-      const parent = (req as any).authenticatedParent;
-      if (req.params.id !== parent.id && req.params.id !== parent.userId) {
-        return res.status(403).json({ error: 'Akses ditolak: bukan profil Anda.' });
-      }
-      const input = parentProfileFields(req.body);
-      if (!input) return res.status(400).json({ error: 'Data profil atau lampiran tidak valid.' });
-      if (parent.isNew) return res.status(409).json({ error: 'Ajukan akses santri melalui TU terlebih dahulu.' });
-      const row = db.update(schema.parents).set(input).where(eq(schema.parents.id, parent.id)).returning().get();
-      res.json({ data: row });
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({ error: 'Failed to update parent' });
-    }
-  });
 
   app.put('/api/admin/parents/:id', requireStaff, requireAdmin, async (req, res) => {
     const input = parentProfileFields(req.body);

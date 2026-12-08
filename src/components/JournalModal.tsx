@@ -177,6 +177,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
         assignmentGiven: assignmentGiven.trim() || undefined,
         studentAttendance,
         studentAttendancesList,
+        studentAttendanceReviewed: studentAttendancesList.length > 0,
       });
 
       if (success) {
@@ -376,6 +377,9 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               </label>)}
             </div>}
             {detailedAttendance.length > 0 && <>
+              {!isReadOnly && <p className="text-xs text-slate-600 dark:text-emerald-200">
+                Periksa setiap status sebelum menyimpan. Kehadiran per santri dapat dilihat oleh wali yang terhubung.
+              </p>}
               {!isReadOnly && <p role="status" className="text-xs font-medium text-slate-600 dark:text-emerald-200">
                 {studentAttendancesList.length} dari {rows.length} status diisi{unfilled ? ` · ${unfilled} belum diisi` : ''}
               </p>}
