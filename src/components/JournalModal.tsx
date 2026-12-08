@@ -13,6 +13,11 @@ import { AttendanceRecord, ClassSchedule, Teacher, StudentAttendance } from '../
 import { useHRIS } from '../context/HRISContext';
 import { formatIndonesianDate } from '../utils/formatters';
 import { toast } from 'sonner';
+import { isStudentAttendanceStatus, STUDENT_ATTENDANCE_STATUSES, summarizeStudentAttendance, type StudentAttendanceStatus } from '../lib/student-journal-attendance';
+
+const attendanceLabels: Record<StudentAttendanceStatus, string> = { HADIR: 'Hadir', SAKIT: 'Sakit', IZIN: 'Izin', ALPA: 'Alpa' };
+type RosterRow = { id: string; name: string; status?: string };
+type RosterResult = { attendanceId: string; rows?: RosterRow[]; recorded?: boolean; error?: string };
 
 interface JournalModalProps {
   attendance?: AttendanceRecord | null;
@@ -58,95 +63,54 @@ export const JournalModal: React.FC<JournalModalProps> = ({
     existingJournal?.assignmentGiven || ''
   );
 
-  const [studentAttendance, setStudentAttendance] = useState<StudentAttendance>(
-    existingJournal?.studentAttendance || {
-      totalStudents: 0,
-      presentCount: 0,
-      sickCount: 0,
-      permittedCount: 0,
-      absentCount: 0,
-    }
-  );
-
-
+  const [manualAttendance, setManualAttendance] = useState<StudentAttendance>({
+    totalStudents: 0, presentCount: 0, sickCount: 0, permittedCount: 0, absentCount: 0,
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [students, setStudents] = useState<any[]>([]);
-  const [studentAttendancesList, setStudentAttendancesList] = useState<{ studentId: string, status: string, notes?: string, name?: string }[]>([]);
+  const [result, setResult] = useState<RosterResult>();
+  const [retryRoster, setRetryRoster] = useState(0);
+  const [statuses, setStatuses] = useState<Record<string, StudentAttendanceStatus>>({});
+  const attendanceId = resolvedAttendance?.id;
+  const shouldLoadRoster = Boolean(attendanceId && (existingJournal || !isReadOnly));
 
   useEffect(() => {
-    if (isReadOnly) return;
-    fetch('/api/students')
-      .then(res => {
-        if (!res.ok) throw new Error('Daftar santri gagal dimuat.');
-        return res.json();
+    if (!attendanceId || !shouldLoadRoster) return;
+    const controller = new AbortController();
+    fetch(`/api/journals/student-roster/${encodeURIComponent(attendanceId)}`, { signal: controller.signal })
+      .then(async res => {
+        const payload = await res.json();
+        if (!res.ok || !Array.isArray(payload.data)) throw new Error(payload.error || 'Daftar santri gagal dimuat.');
+        if (controller.signal.aborted) return;
+        setStatuses({});
+        setResult({ attendanceId, rows: payload.data, recorded: payload.recorded === true });
       })
-      .then(data => {
-        const rawList = Array.isArray(data) ? data : (data.data || []);
-        const schedClass = (schedule.className || '').trim().toLowerCase();
-        const filtered = rawList.filter((s: any) => {
-          const cName = (s.className || '').trim().toLowerCase();
-          const cPes = (s.classPesantren || '').trim().toLowerCase();
-          if (schedule.unit === 'PESANTREN') {
-            return cPes === schedClass || cName === schedClass;
-          }
-          return cName === schedClass || cPes === schedClass;
-        });
-        const finalStudents = filtered;
-        setStudents(finalStudents);
-        
-        if (!existingJournal) {
-          const initList = finalStudents.map((s: any) => ({
-            studentId: s.id,
-            name: s.name,
-            status: 'HADIR'
-          }));
-          setStudentAttendancesList(initList);
-          setStudentAttendance(prev => ({
-            ...prev,
-            totalStudents: finalStudents.length,
-            presentCount: finalStudents.length,
-            sickCount: 0, permittedCount: 0, absentCount: 0
-          }));
-        }
-      }).catch(() => toast.error('Daftar santri gagal dimuat. Buka ulang jurnal untuk mencoba lagi.'));
-  }, [schedule.className, schedule.id, schedule.unit, existingJournal, isReadOnly]);
-
-  const handleDetailedStatusChange = (studentId: string, status: string) => {
-    if (isReadOnly) return;
-    setStudentAttendancesList(prev => {
-      const updated = prev.map(s => s.studentId === studentId ? { ...s, status } : s);
-      const counts = { total: updated.length, present: 0, sick: 0, permit: 0, absent: 0 };
-      updated.forEach(s => {
-        if (s.status === 'HADIR') counts.present++;
-        else if (s.status === 'SAKIT') counts.sick++;
-        else if (s.status === 'IZIN') counts.permit++;
-        else counts.absent++;
+      .catch(error => {
+        if (!controller.signal.aborted) setResult({ attendanceId, error: error instanceof Error ? error.message : 'Daftar santri gagal dimuat.' });
       });
-      setStudentAttendance({
-        totalStudents: counts.total,
-        presentCount: counts.present,
-        sickCount: counts.sick,
-        permittedCount: counts.permit,
-        absentCount: counts.absent,
-      });
-      return updated;
-    });
-  };
+    return () => controller.abort();
+  }, [attendanceId, retryRoster, shouldLoadRoster]);
 
-  const handleStudentCountChange = (field: keyof StudentAttendance, value: number) => {
-    if (isReadOnly) return;
-    const val = Math.max(0, value);
-    setStudentAttendance((prev) => {
-      const updated = { ...prev, [field]: val };
-      if (field !== 'totalStudents') {
-        const sumOther = updated.presentCount + updated.sickCount + updated.permittedCount + updated.absentCount;
-        if (sumOther > updated.totalStudents) {
-          updated.totalStudents = sumOther;
-        }
-      }
-      return updated;
-    });
-  };
+  const roster = result?.attendanceId === attendanceId && shouldLoadRoster ? result : undefined;
+  const rows = roster?.rows ?? [];
+  const detailedAttendance = rows.map(row => ({
+    studentId: row.id,
+    name: row.name,
+    status: isReadOnly ? row.status : statuses[row.id],
+  }));
+  const studentAttendancesList = detailedAttendance.flatMap(row =>
+    isStudentAttendanceStatus(row.status) ? [{ studentId: row.studentId, status: row.status }] : []);
+  const studentAttendance = isReadOnly
+    ? existingJournal?.studentAttendance ?? manualAttendance
+    : rows.length ? summarizeStudentAttendance(studentAttendancesList, rows.length) : manualAttendance;
+  const unfilled = rows.length - studentAttendancesList.length;
+  const manualAllowed = !isReadOnly && Boolean(roster?.rows && rows.length === 0);
+  const summaryFields = [
+    { key: 'totalStudents', title: 'Total', color: 'bg-slate-50 text-slate-800 dark:bg-slate-800 dark:text-slate-100' },
+    { key: 'presentCount', title: 'Hadir', color: 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' },
+    { key: 'sickCount', title: 'Sakit', color: 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200' },
+    { key: 'permittedCount', title: 'Izin', color: 'bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-200' },
+    { key: 'absentCount', title: 'Alpa', color: 'bg-rose-50 text-rose-900 dark:bg-rose-950 dark:text-rose-200' },
+  ] as const;
 
   const handleFillSample = () => {
     if (isReadOnly || !schedule) return;
@@ -177,6 +141,20 @@ export const JournalModal: React.FC<JournalModalProps> = ({
     }
     if (!topic.trim()) {
       toast.error('Mohon isi pokok materi KBM terlebih dahulu.');
+      return;
+    }
+
+    if (!roster?.rows) {
+      toast.error('Tunggu daftar santri berhasil dimuat sebelum menyimpan jurnal.');
+      return;
+    }
+    if (unfilled) {
+      toast.error(`Masih ada ${unfilled} santri yang belum dipilih statusnya.`);
+      return;
+    }
+    if (manualAllowed && studentAttendance.presentCount + studentAttendance.sickCount +
+      studentAttendance.permittedCount + studentAttendance.absentCount > studentAttendance.totalStudents) {
+      toast.error('Jumlah status kehadiran tidak boleh melebihi jumlah santri.');
       return;
     }
 
@@ -360,123 +338,68 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             />
           </div>
 
-          {/* Student Attendance Summary Grid */}
-          <div className="space-y-2 pt-1">
-            <label className="font-semibold text-slate-800 dark:text-emerald-100 block">
-              Rekap Kehadiran Santri di Kelas
-            </label>
-            <div className="grid grid-cols-5 gap-2 text-center">
-              <div className="bg-slate-50 dark:bg-[#0e1713] p-2 rounded-xl border border-slate-200/80 dark:border-emerald-900/40">
-                <span className="text-[10px] text-slate-400 dark:text-emerald-400/60 block uppercase font-medium">Total</span>
-                <input
-                  type="number"
-                  disabled={isReadOnly}
-                  readOnly={isReadOnly}
-                  value={studentAttendance.totalStudents}
-                  onChange={(e) => handleStudentCountChange('totalStudents', parseInt(e.target.value) || 0)}
-                  className={`w-full text-center font-bold text-xs bg-transparent border-none focus:outline-none text-slate-900 dark:text-emerald-50 mt-0.5 ${
-                    isReadOnly ? 'cursor-not-allowed' : ''
-                  }`}
-                />
+          <section aria-label="Kehadiran santri" className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-emerald-900/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-slate-900 dark:text-emerald-100">Kehadiran Santri</h3>
+                <p className="text-xs text-slate-600 dark:text-emerald-200/70">
+                  {isReadOnly ? 'Status yang tersimpan untuk sesi ini.' : 'Pilih status tiap santri. Portal Wali menampilkan catatan per santri dari jurnal ini.'}
+                </p>
               </div>
-
-              <div className="bg-emerald-50 dark:bg-emerald-950/30 p-2 rounded-xl border border-emerald-200/80 dark:border-emerald-800/40">
-                <span className="text-[10px] text-emerald-800 dark:text-emerald-400 font-bold block uppercase">Hadir</span>
-                <input
-                  type="number"
-                  disabled={isReadOnly}
-                  readOnly={isReadOnly}
-                  value={studentAttendance.presentCount}
-                  onChange={(e) => handleStudentCountChange('presentCount', parseInt(e.target.value) || 0)}
-                  className={`w-full text-center font-bold text-xs bg-transparent border-none focus:outline-none text-emerald-800 dark:text-emerald-400 mt-0.5 ${
-                    isReadOnly ? 'cursor-not-allowed' : ''
-                  }`}
-                />
-              </div>
-
-              <div className="bg-amber-50 dark:bg-amber-950/30 p-2 rounded-xl border border-amber-200/80 dark:border-amber-800/40">
-                <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold block uppercase">Sakit</span>
-                <input
-                  type="number"
-                  disabled={isReadOnly}
-                  readOnly={isReadOnly}
-                  value={studentAttendance.sickCount}
-                  onChange={(e) => handleStudentCountChange('sickCount', parseInt(e.target.value) || 0)}
-                  className={`w-full text-center font-bold text-xs bg-transparent border-none focus:outline-none text-amber-700 dark:text-amber-400 mt-0.5 ${
-                    isReadOnly ? 'cursor-not-allowed' : ''
-                  }`}
-                />
-              </div>
-
-              <div className="bg-sky-50 dark:bg-sky-950/30 p-2 rounded-xl border border-sky-200/80 dark:border-sky-800/40">
-                <span className="text-[10px] text-sky-700 dark:text-sky-400 font-bold block uppercase">Izin</span>
-                <input
-                  type="number"
-                  disabled={isReadOnly}
-                  readOnly={isReadOnly}
-                  value={studentAttendance.permittedCount}
-                  onChange={(e) => handleStudentCountChange('permittedCount', parseInt(e.target.value) || 0)}
-                  className={`w-full text-center font-bold text-xs bg-transparent border-none focus:outline-none text-sky-700 dark:text-sky-400 mt-0.5 ${
-                    isReadOnly ? 'cursor-not-allowed' : ''
-                  }`}
-                />
-              </div>
-
-              <div className="bg-rose-50 dark:bg-rose-950/30 p-2 rounded-xl border border-rose-200/80 dark:border-rose-800/40">
-                <span className="text-[10px] text-rose-700 dark:text-rose-400 font-bold block uppercase">Alpa</span>
-                <input
-                  type="number"
-                  disabled={true}
-                  readOnly={true}
-                  value={studentAttendance.absentCount}
-                  className={`w-full text-center font-bold text-xs bg-transparent border-none focus:outline-none text-rose-700 dark:text-rose-400 mt-0.5 cursor-not-allowed`}
-                />
-              </div>
+              {!isReadOnly && rows.length > 0 && unfilled > 0 && <button type="button"
+                onClick={() => setStatuses(prev => Object.fromEntries(rows.map(row => [row.id, prev[row.id] || 'HADIR'])))}
+                className="rounded-lg border border-emerald-300 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                Tandai yang belum diisi hadir
+              </button>}
             </div>
-          </div>
-
-          {/* Detailed Student Checklist */}
-          {!isReadOnly && studentAttendancesList.length > 0 && (
-            <div className="space-y-2 pt-2">
-              <label className="font-semibold text-slate-800 dark:text-emerald-100 block">
-                Presensi Detail per Santri
-              </label>
-              <div className="border border-slate-200 dark:border-emerald-800/40 rounded-xl overflow-hidden max-h-60 overflow-y-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-slate-50 dark:bg-[#0e1713] border-b border-slate-200 dark:border-emerald-900/50 sticky top-0 z-10">
-                    <tr>
-                      <th className="py-2 px-3 text-[10px] font-bold text-slate-500 dark:text-emerald-400 uppercase">Nama Santri</th>
-                      <th className="py-2 px-3 text-[10px] font-bold text-slate-500 dark:text-emerald-400 uppercase text-center w-20">Hadir</th>
-                      <th className="py-2 px-3 text-[10px] font-bold text-slate-500 dark:text-emerald-400 uppercase text-center w-20">Sakit</th>
-                      <th className="py-2 px-3 text-[10px] font-bold text-slate-500 dark:text-emerald-400 uppercase text-center w-20">Izin</th>
-                      <th className="py-2 px-3 text-[10px] font-bold text-slate-500 dark:text-emerald-400 uppercase text-center w-20">Alpa</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-emerald-900/30">
-                    {studentAttendancesList.map((sa) => (
-                      <tr key={sa.studentId} className="hover:bg-slate-50/50 dark:hover:bg-[#13221b] transition-colors">
-                        <td className="py-2 px-3 text-xs text-slate-800 dark:text-emerald-100 font-medium">
-                          {sa.name}
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          <input type="radio" name={`att_${sa.studentId}`} checked={sa.status === 'HADIR'} onChange={() => handleDetailedStatusChange(sa.studentId, 'HADIR')} className="w-3.5 h-3.5 text-emerald-600 focus:ring-emerald-500 accent-emerald-600 cursor-pointer" />
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          <input type="radio" name={`att_${sa.studentId}`} checked={sa.status === 'SAKIT'} onChange={() => handleDetailedStatusChange(sa.studentId, 'SAKIT')} className="w-3.5 h-3.5 text-amber-500 focus:ring-amber-400 accent-amber-500 cursor-pointer" />
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          <input type="radio" name={`att_${sa.studentId}`} checked={sa.status === 'IZIN'} onChange={() => handleDetailedStatusChange(sa.studentId, 'IZIN')} className="w-3.5 h-3.5 text-sky-500 focus:ring-sky-400 accent-sky-500 cursor-pointer" />
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          <input type="radio" name={`att_${sa.studentId}`} checked={sa.status === 'ALPA'} onChange={() => handleDetailedStatusChange(sa.studentId, 'ALPA')} className="w-3.5 h-3.5 text-rose-500 focus:ring-rose-400 accent-rose-500 cursor-pointer" />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+            {shouldLoadRoster && !roster && <p role="status" className="text-xs text-slate-600 dark:text-emerald-200">Memuat daftar santri…</p>}
+            {roster?.error && <div role="alert" className="space-y-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              <p>{roster.error}</p>
+              <button type="button" onClick={() => { setResult(undefined); setRetryRoster(value => value + 1); }} className="font-semibold underline">Coba lagi</button>
+            </div>}
+            {manualAllowed && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              Tidak ada santri aktif yang cocok di Master Santri. Periksa kelas dan unit. Jika hanya mengisi rekap manual, status per santri tidak tampil di Portal Wali.
+            </p>}
+            {isReadOnly && roster?.recorded && rows.length === 0 && <p className="text-xs text-slate-600 dark:text-emerald-200">
+              Jurnal ini tidak memiliki kehadiran per santri. Angka rekap kelas tidak diterbitkan sebagai kehadiran individu.
+            </p>}
+            {(isReadOnly || roster?.rows) && <div className="grid grid-cols-5 gap-1.5 text-center" aria-label="Rekap kelas">
+              {summaryFields.map(({ key, title, color }) => <label key={key} className={`rounded-lg p-1.5 ${color}`}>
+                <span className="block text-[10px] font-semibold">{title}</span>
+                {manualAllowed ? <input type="number" min="0" step="1" value={studentAttendance[key]}
+                  onChange={event => {
+                    const value = Math.max(0, Number.parseInt(event.target.value, 10) || 0);
+                    setManualAttendance(prev => ({ ...prev, [key]: value }));
+                  }}
+                  className="mt-1 w-full rounded border border-current/15 bg-transparent px-1 py-1 text-center text-xs font-bold" />
+                  : <span className="block text-sm font-bold">{studentAttendance[key]}</span>}
+              </label>)}
+            </div>}
+            {detailedAttendance.length > 0 && <>
+              {!isReadOnly && <p role="status" className="text-xs font-medium text-slate-600 dark:text-emerald-200">
+                {studentAttendancesList.length} dari {rows.length} status diisi{unfilled ? ` · ${unfilled} belum diisi` : ''}
+              </p>}
+              <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 px-2 dark:divide-emerald-900/40 dark:border-emerald-900/50">
+                {detailedAttendance.map(row => <li key={row.studentId} className="flex items-center justify-between gap-2 py-2">
+                  <label htmlFor={`att-${row.studentId}`} className="min-w-0 break-words text-xs font-semibold text-slate-800 dark:text-emerald-100">{row.name}</label>
+                  {isReadOnly ? <span id={`att-${row.studentId}`} className="text-xs text-slate-700 dark:text-emerald-200">
+                    {isStudentAttendanceStatus(row.status) ? attendanceLabels[row.status] : 'Perlu konfirmasi'}
+                  </span> : <select id={`att-${row.studentId}`} value={row.status || ''}
+                    onChange={event => {
+                      const value = event.target.value;
+                      if (isStudentAttendanceStatus(value)) setStatuses(prev => ({ ...prev, [row.studentId]: value }));
+                      else setStatuses(prev => {
+                        const next = { ...prev }; delete next[row.studentId]; return next;
+                      });
+                    }}
+                    className="shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 dark:border-emerald-900 dark:bg-[#0e1713] dark:text-emerald-100">
+                    <option value="">Pilih status</option>
+                    {STUDENT_ATTENDANCE_STATUSES.map(status => <option key={status} value={status}>{attendanceLabels[status]}</option>)}
+                  </select>}
+                </li>)}
+              </ul>
+            </>}
+          </section>
 
           {/* Notes & Assignments */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -527,7 +450,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             {!isReadOnly && (
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !roster?.rows || unfilled > 0}
                 className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-4 py-2 rounded-xl transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.5} />

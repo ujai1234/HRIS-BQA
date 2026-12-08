@@ -1,215 +1,203 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
-import { Search, Plus, Book, Send, AlertCircle, ShieldCheck } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { BookOpen, Plus, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useHRIS } from '../context/HRISContext';
 
-export const TeacherNotes: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
-  const [notesHistory, setNotesHistory] = useState<any[]>([]);
-  const [students, setStudents] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  
-  const [formData, setFormData] = useState({
-    studentId: '',
-    type: 'KEDISIPLINAN',
-    note: ''
-  });
+const categories = { KEDISIPLINAN: 'Kedisiplinan', PRESTASI: 'Prestasi', AKADEMIK: 'Akademik' } as const;
+type Category = keyof typeof categories;
+type Visibility = 'INTERNAL' | 'WALI';
+type Student = { id: string; name: string; nis: string; className: string; classPesantren: string | null };
+type Note = { id: string; studentId: string; studentName: string | null; type: Category; note: string; visibility: Visibility; createdAt: string | null };
+type Snapshot = { key: string; students: Student[]; notes: Note[]; error?: string };
+const emptyForm = { studentId: '', type: 'AKADEMIK' as Category, visibility: 'INTERNAL' as Visibility, note: '' };
 
-  const { currentUserId } = useHRIS();
-  const teacherId = currentUserId || 'TCH-001';
+const panel = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-[#163832] dark:bg-[#0B2B26]';
+const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-[#315950] dark:bg-[#163832] dark:text-[#DAF1DE]';
+const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-[#163832] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0B2B26] disabled:opacity-50 dark:bg-[#8EB69B] dark:text-[#051F20]';
+const subtle = 'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 dark:border-[#315950] dark:hover:bg-[#163832]';
+const formatDate = (value: string | null) => {
+  const date = value ? new Date(value) : null;
+  return date && Number.isFinite(date.valueOf())
+    ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(date) + ' WIB'
+    : 'Tanggal tidak tercatat';
+};
 
-  const fetchData = async () => {
-    try {
-      setIsLoading(true);
-      const endpoint = readOnly ? '/api/students' : `/api/teachers/${teacherId}/students`;
-      const res = await fetch(endpoint);
-      if (res.ok) {
-        const data = await res.json();
-        setStudents(Array.isArray(data) ? data : data.data || []);
-      }
-      
-      const notesRes = await fetch('/api/notes');
-      if (notesRes.ok) {
-        const data = await notesRes.json();
-        setNotesHistory(data.data || []);
-      }
-    } catch (error) {
-      toast.error('Gagal memuat data');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+async function request<T>(url: string, init: RequestInit = {}) {
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(payload?.error || 'Permintaan belum berhasil. Silakan coba lagi.');
+  return payload as T;
+}
+
+export function TeacherNotes({ readOnly = false }: { readOnly?: boolean }) {
+  const { currentUserId, currentRole } = useHRIS();
+  // Reset the form and fetched content when the authenticated staff profile changes.
+  return <div key={`${currentUserId}:${currentRole}`}><ContactBookStaff readOnly={readOnly} /></div>;
+}
+
+function ContactBookStaff({ readOnly }: { readOnly: boolean }) {
+  const [version, refresh] = useState(0);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<Visibility | ''>('');
+  const [writing, setWriting] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState<string>();
+  const key = `${version}:${readOnly}`;
+  const current = snapshot?.key === key ? snapshot : undefined;
 
   useEffect(() => {
-    fetchData();
-  }, []);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const res = await fetch('/api/notes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, teacherId })
+    const controller = new AbortController();
+    const staffNotes = request<{ data: Note[] }>('/api/notes', { signal: controller.signal });
+    const roster = readOnly ? Promise.resolve({ data: [] as Student[] })
+      : request<{ data: Student[] }>('/api/notes/students', { signal: controller.signal });
+    Promise.all([staffNotes, roster])
+      .then(([notes, students]) => {
+        if (!Array.isArray(notes?.data) || !Array.isArray(students?.data)) throw new Error('Data Buku Penghubung belum dapat dimuat.');
+        if (!controller.signal.aborted) setSnapshot({ key, notes: notes.data, students: students.data });
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setSnapshot({ key, notes: [], students: [], error: reason instanceof Error ? reason.message : 'Buku Penghubung belum dapat dimuat.' });
       });
-      if (res.ok) {
-        toast.success('Catatan berhasil dikirim ke wali santri');
-        setShowModal(false);
-        setFormData({ studentId: '', type: 'KEDISIPLINAN', note: '' });
-        fetchData(); // Refresh history
-      } else {
-        toast.error('Gagal mengirim catatan');
-      }
-    } catch (error) {
-      toast.error('Terjadi kesalahan jaringan');
+    return () => controller.abort();
+  }, [key, readOnly]);
+
+  const visibleNotes = current?.notes.filter(row => (!filter || row.visibility === filter) &&
+    ((row.studentName || '').toLowerCase().includes(search.trim().toLowerCase()) || row.note.toLowerCase().includes(search.trim().toLowerCase()))) ?? [];
+  const published = form.visibility === 'WALI';
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || readOnly) return;
+    setError('');
+    setBusy(true);
+    try {
+      await request('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+      toast.success(published ? 'Catatan diterbitkan di Portal Wali.' : 'Catatan internal disimpan.');
+      setForm(emptyForm);
+      setWriting(false);
+      refresh(value => value + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Catatan belum dapat disimpan.');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const filteredStudents = students.filter(s => 
-    s.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    s.nis.includes(searchTerm)
-  );
+  const changeVisibility = async (item: Note) => {
+    if (changing || readOnly) return;
+    const publish = item.visibility !== 'WALI';
+    if (!window.confirm(publish
+      ? 'Terbitkan catatan ini? Semua akun wali yang sudah terhubung ke santri ini dapat membacanya.'
+      : 'Tarik catatan dari Portal Wali? Catatan tetap tersimpan di HRIS.')) return;
+    setChanging(item.id);
+    try {
+      await request(`/api/notes/${encodeURIComponent(item.id)}/visibility`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visibility: publish ? 'WALI' : 'INTERNAL' }),
+      });
+      toast.success(publish ? 'Catatan diterbitkan di Portal Wali.' : 'Catatan ditarik dari Portal Wali.');
+      refresh(value => value + 1);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : 'Tujuan catatan belum dapat diubah.');
+    } finally {
+      setChanging(undefined);
+    }
+  };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-[#0B2B26] p-5 rounded-[16px] border border-slate-200 dark:border-[#163832] shadow-sm">
+  return <section className="space-y-4 text-slate-800 dark:text-[#DAF1DE]">
+    <header className={`${panel} flex flex-wrap items-start justify-between gap-4`}>
+      <div className="flex items-start gap-3">
+        <span className="rounded-xl bg-emerald-50 p-2.5 text-emerald-700 dark:bg-[#163832] dark:text-[#8EB69B]"><BookOpen className="h-5 w-5" aria-hidden /></span>
         <div>
-          <h2 className="text-xl font-bold text-slate-800 dark:text-[#DAF1DE]">Catatan dan Keterangan (Buku Penghubung)</h2>
-          <p className="text-sm text-slate-500 dark:text-[#8EB69B] mt-1">Pantau catatan kedisiplinan atau prestasi ke wali santri.</p>
-        </div>
-        {!readOnly && (
-        <button 
-          onClick={() => setShowModal(true)}
-          className="flex items-center gap-2 bg-[#163832] dark:bg-[#8EB69B] hover:bg-[#0B2B26] dark:hover:bg-[#DAF1DE] text-white dark:text-[#051F20] px-4 py-2.5 rounded-[12px] font-medium transition-colors shadow-sm text-sm"
-        >
-          <Plus className="w-4 h-4" />
-          Tulis Catatan Baru
-        </button>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="md:col-span-1 bg-white dark:bg-[#0B2B26] rounded-[16px] border border-slate-200 dark:border-[#163832] p-5 shadow-sm">
-           <h3 className="font-bold text-slate-800 dark:text-[#DAF1DE] mb-4 flex items-center gap-2">
-             <Book className="w-5 h-5 text-emerald-600 dark:text-[#8EB69B]" />
-             Pilih Santri
-           </h3>
-           <div className="relative mb-4">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#8EB69B]" />
-            <input 
-              type="text" 
-              placeholder="Cari santri..." 
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-[#163832] border border-slate-200 dark:border-[#163832] rounded-[12px] text-sm focus:ring-2 focus:ring-[#8EB69B] dark:text-[#DAF1DE] outline-none"
-            />
-          </div>
-          <div className="space-y-2 max-h-[400px] overflow-y-auto pr-2">
-            {filteredStudents.map(s => (
-              <div 
-                key={s.id} 
-                onClick={() => {
-                  if (readOnly) return;
-                  setFormData({...formData, studentId: s.id});
-                  setShowModal(true);
-                }}
-                className={`p-3 rounded-[12px] border border-slate-200 dark:border-[#163832] transition-all bg-slate-50 dark:bg-[#163832]/50 ${!readOnly ? 'hover:border-emerald-500 dark:hover:border-[#8EB69B] cursor-pointer' : ''}`}
-              >
-                <p className="font-medium text-slate-800 dark:text-[#DAF1DE] text-sm">{s.name}</p>
-                <p className="text-xs text-slate-500 dark:text-[#8EB69B] mt-1">NIS: {s.nis} • {s.className}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-        
-        <div className="md:col-span-2 flex flex-col h-[500px]">
-          <div className="bg-emerald-50 dark:bg-[#163832] rounded-[16px] border border-emerald-100 dark:border-[#0B2B26] p-5 mb-4 shrink-0 flex items-center gap-4">
-            <ShieldCheck className="w-10 h-10 text-emerald-600 dark:text-[#8EB69B] hidden sm:block" />
-            <div>
-              <h3 className="text-sm font-bold text-emerald-800 dark:text-[#DAF1DE]">Komunikasi Transparan</h3>
-              <p className="text-xs text-emerald-600 dark:text-[#8EB69B] mt-1">
-                Laporan kedisiplinan, prestasi, atau info akademik terkirim otomatis ke WA wali santri.
-              </p>
-            </div>
-          </div>
-          
-          <div className="bg-white dark:bg-[#0B2B26] rounded-[16px] border border-slate-200 dark:border-[#163832] shadow-sm flex-1 overflow-hidden flex flex-col">
-             <div className="p-4 border-b border-slate-200 dark:border-[#163832] shrink-0">
-               <h3 className="font-bold text-slate-800 dark:text-[#DAF1DE] text-sm">Riwayat Catatan</h3>
-             </div>
-             <div className="p-4 overflow-y-auto flex-1 space-y-3">
-               {notesHistory.length === 0 ? (
-                  <p className="text-center text-slate-500 text-xs py-10">Belum ada catatan.</p>
-               ) : (
-                  notesHistory.map(note => {
-                    const student = students.find(s => s.id === note.studentId);
-                    return (
-                      <div key={note.id} className="p-4 border border-slate-100 dark:border-[#163832] rounded-[12px] bg-slate-50 dark:bg-[#163832]/50">
-                        <div className="flex justify-between items-start mb-2">
-                          <div>
-                            <span className="font-semibold text-slate-800 dark:text-[#DAF1DE] text-sm">{student ? student.name : 'Santri tidak diketahui'}</span>
-                            <span className={`text-[10px] ml-2 px-2 py-0.5 rounded-[8px] font-medium ${
-                              note.type === 'KEDISIPLINAN' ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200' :
-                              note.type === 'PRESTASI' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200' :
-                              'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200'
-                            }`}>{note.type}</span>
-                          </div>
-                          <span className="text-[10px] text-slate-400 dark:text-[#8EB69B]">{new Date(note.createdAt).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute:'2-digit'})}</span>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-[#DAF1DE]">{note.note}</p>
-                      </div>
-                    )
-                  })
-               )}
-             </div>
-          </div>
+          <h2 className="text-xl font-bold">Buku Penghubung</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-[#8EB69B]">Simpan catatan internal atau terbitkan untuk wali santri.</p>
         </div>
       </div>
+      {!readOnly && <button type="button" aria-expanded={writing} disabled={!current || !!current.error || !current.students.length}
+        onClick={() => { setError(''); setWriting(value => !value); }} className={primary}>
+        <Plus className="h-4 w-4" aria-hidden /> Tulis catatan
+      </button>}
+    </header>
 
-      {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-[#0B2B26] rounded-[16px] shadow-xl w-full max-w-md overflow-hidden"
-          >
-            <div className="p-5 border-b border-slate-200 dark:border-[#163832] flex justify-between items-center bg-slate-50 dark:bg-[#163832]">
-              <h3 className="font-bold text-slate-800 dark:text-[#DAF1DE]">Tulis Buku Penghubung</h3>
-            </div>
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-[#8EB69B] mb-1">Pilih Santri</label>
-                <select required value={formData.studentId} onChange={e => setFormData({...formData, studentId: e.target.value})} className="w-full px-3 py-2 bg-white dark:bg-[#163832] border border-slate-200 dark:border-[#0B2B26] rounded-[12px] text-sm dark:text-[#DAF1DE] outline-none focus:border-[#8EB69B]">
-                  <option value="">-- Pilih --</option>
-                  {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.className})</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-[#8EB69B] mb-1">Kategori Catatan</label>
-                <select value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})} className="w-full px-3 py-2 bg-white dark:bg-[#163832] border border-slate-200 dark:border-[#0B2B26] rounded-[12px] text-sm dark:text-[#DAF1DE] outline-none focus:border-[#8EB69B]">
-                  <option value="KEDISIPLINAN">Kedisiplinan & Pelanggaran</option>
-                  <option value="PRESTASI">Prestasi & Apresiasi</option>
-                  <option value="AKADEMIK">Info Akademik</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-[#8EB69B] mb-1">Isi Catatan</label>
-                <textarea required rows={4} value={formData.note} onChange={e => setFormData({...formData, note: e.target.value})} className="w-full px-3 py-2 bg-white dark:bg-[#163832] border border-slate-200 dark:border-[#0B2B26] rounded-[12px] text-sm dark:text-[#DAF1DE] outline-none focus:border-[#8EB69B]" placeholder="Ketikkan catatan untuk wali santri..." />
-              </div>
-              
-              <div className="pt-4 border-t border-slate-200 dark:border-[#163832] flex justify-end gap-3">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-[#DAF1DE] dark:hover:bg-[#163832] rounded-[12px] transition-colors">Batal</button>
-                <button type="submit" className="px-4 py-2 text-sm font-medium text-white dark:text-[#051F20] bg-[#163832] hover:bg-[#0B2B26] dark:bg-[#8EB69B] dark:hover:bg-[#DAF1DE] flex items-center gap-2 rounded-[12px] transition-colors shadow-sm">
-                  <Send className="w-4 h-4" />
-                  Kirim ke Wali
-                </button>
-              </div>
-            </form>
-          </motion.div>
+    {writing && !readOnly && <form onSubmit={save} className={`${panel} space-y-4`}>
+      <h3 className="font-bold">Tulis catatan santri</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-sm font-semibold">Santri
+          <select required value={form.studentId} onChange={event => setForm({ ...form, studentId: event.target.value })} className={input}>
+            <option value="">Pilih nama santri</option>
+            {current?.students.map(student => <option key={student.id} value={student.id}>{student.name} · {student.className}{student.classPesantren ? ` / ${student.classPesantren}` : ''} · {student.nis}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-sm font-semibold">Kategori
+          <select value={form.type} onChange={event => setForm({ ...form, type: event.target.value as Category })} className={input}>
+            {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      <fieldset className="rounded-xl border border-slate-200 p-3 text-sm dark:border-[#315950]">
+        <legend className="px-1 font-semibold">Siapa yang boleh melihat?</legend>
+        <div className="flex flex-wrap gap-3">
+          <label className="flex items-center gap-2"><input type="radio" name="note-visibility" checked={!published} onChange={() => setForm({ ...form, visibility: 'INTERNAL' })} /> Internal HRIS</label>
+          <label className="flex items-center gap-2"><input type="radio" name="note-visibility" checked={published} onChange={() => setForm({ ...form, visibility: 'WALI' })} /> Wali santri</label>
         </div>
-      )}
+        <p className="mt-2 text-xs text-slate-600 dark:text-[#8EB69B]">{published
+          ? 'Muncul di Portal untuk akun wali yang terhubung. Tidak dikirim lewat WhatsApp.'
+          : 'Hanya akun HRIS yang berwenang. Tidak tampil di Portal Wali.'}</p>
+      </fieldset>
+      <label className="block space-y-1 text-sm font-semibold">Isi catatan
+        <textarea required rows={4} maxLength={2000} value={form.note} onChange={event => setForm({ ...form, note: event.target.value })}
+          placeholder={published ? 'Tulis informasi yang boleh dibaca wali…' : 'Tulis catatan internal…'} className={input} />
+      </label>
+      {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-200">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" disabled={busy} onClick={() => setWriting(false)} className={subtle}>Batal</button>
+        <button type="submit" disabled={busy || !form.note.trim()} className={primary}>{busy ? 'Menyimpan…' : published ? 'Terbitkan ke Portal Wali' : 'Simpan internal'}</button>
+      </div>
+    </form>}
+
+    <div className={`${panel} space-y-4`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h3 className="font-bold">Riwayat catatan</h3>
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-[#8EB69B]">Menampilkan hingga 200 catatan terbaru dalam akses Anda.</p></div>
+        <button type="button" disabled={!current} onClick={() => refresh(value => value + 1)} className={subtle}><RefreshCw className="h-4 w-4" aria-hidden /> Perbarui</button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="relative">
+          <span className="sr-only">Cari nama santri atau isi catatan</span>
+          <Search aria-hidden className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+          <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Cari nama atau isi catatan…" className={`${input} pl-9`} />
+        </label>
+        <label><span className="sr-only">Saring tujuan catatan</span>
+          <select className={input} value={filter} onChange={event => setFilter(event.target.value as Visibility | '')}>
+            <option value="">Semua tujuan</option><option value="INTERNAL">Internal HRIS</option><option value="WALI">Tampil di Portal Wali</option>
+          </select>
+        </label>
+      </div>
+      {!current ? <p role="status" className="text-sm">Memuat Buku Penghubung…</p> :
+        current.error ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-200">{current.error}</p> :
+        !visibleNotes.length ? <div className="space-y-1 rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-600 dark:border-[#315950] dark:text-[#8EB69B]">
+          <p>{search || filter ? 'Tidak ada catatan yang cocok.' : 'Belum ada catatan yang tercatat.'}</p>
+          {!readOnly && !current.students.length && <p>Tidak ada santri aktif dalam cakupan kelas akun ini.</p>}
+        </div> : <ul className="space-y-3">
+          {visibleNotes.map(item => <li key={item.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#315950] dark:bg-[#163832]/60">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 break-words">
+                <h4 className="text-sm font-bold">{item.studentName || 'Santri tidak tersedia'}</h4>
+                <p className="mt-1 text-xs text-slate-600 dark:text-[#8EB69B]">{categories[item.type] || 'Catatan'} · {formatDate(item.createdAt)}</p>
+              </div>
+              <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${item.visibility === 'WALI' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-200 text-slate-800'}`}>
+                {item.visibility === 'WALI' ? 'Tampil di Portal Wali' : 'Internal HRIS'}
+              </span>
+            </div>
+            <p className="break-words whitespace-pre-wrap text-sm leading-relaxed">{item.note}</p>
+            {!readOnly && <button type="button" disabled={!!changing} onClick={() => void changeVisibility(item)} className={subtle}>
+              {changing === item.id ? 'Memproses…' : item.visibility === 'WALI' ? 'Tarik dari Portal' : 'Terbitkan ke Portal'}
+            </button>}
+          </li>)}
+        </ul>}
     </div>
-  );
-};
+  </section>;
+}
