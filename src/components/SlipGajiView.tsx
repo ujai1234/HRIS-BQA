@@ -13,30 +13,13 @@ export const SlipGajiView: React.FC = () => {
 
   const [showSlipModal, setShowSlipModal] = useState(false);
 
-  // Calculate teacher's payroll
-  const calculatedPayroll = calculateTeacherPayroll(currentUser?.id || 'T-08', selectedPeriod);
-  const targetTeacher = calculatedPayroll?.teacher || currentUser;
-
-  // Fallback safe payroll item
-  const payrollItem = calculatedPayroll || {
-    teacher: targetTeacher,
-    period: selectedPeriod,
-    baseSalary: 700000,
-    teachingHonorarium: 640000,
-    totalTaughtHours: 16,
-    totalTransport: 160000,
-    totalPresentDays: 16,
-    totalBadalHours: 0,
-    badalHonorarium: 0,
-    latePenaltyTotal: 90000,
-    emptyJournalCount: 1,
-    emptyJournalPenalty: 40000,
-    alphaPenalty: 0,
-    otherDeductions: 0,
-    totalDeductions: 130000,
-    netSalary: 1370000,
-    isPaid: true
-  };
+  const payrollItem = calculateTeacherPayroll(currentUser.id, selectedPeriod);
+  if (!payrollItem) {
+    return <div className="rounded-lg border border-slate-200 p-5" role="status">
+      Slip gaji {selectedPeriod} belum tersedia. Periksa sesi dan muat ulang halaman.
+    </div>;
+  }
+  const targetTeacher = payrollItem.teacher;
 
   const handleOpenPreview = () => {
     setShowSlipModal(true);
@@ -51,7 +34,7 @@ export const SlipGajiView: React.FC = () => {
             Slip Gaji Guru
           </h1>
           <p className="text-xs text-slate-500 dark:text-[#8EB69B] mt-0.5">
-            Periode {selectedPeriod} • {targetTeacher?.name}
+            Periode {selectedPeriod} • {targetTeacher?.name} • Payroll HRIS
           </p>
         </div>
 
@@ -155,7 +138,7 @@ export const SlipGajiView: React.FC = () => {
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-mono text-slate-400 dark:text-[#8EB69B] bg-slate-100 dark:bg-[#163832] px-2 py-0.5 rounded">
-              SLP-{selectedPeriod.replace(/\s+/g, '-').toUpperCase()}-{targetTeacher?.id || 'T-08'}
+              SLP-{selectedPeriod.replace(/\s+/g, '-').toUpperCase()}-{targetTeacher.id}
             </span>
           </div>
         </div>
@@ -169,15 +152,15 @@ export const SlipGajiView: React.FC = () => {
             </div>
             <div>
               <span className="text-[10px] text-slate-400 dark:text-[#8EB69B] block">NIP / Unit</span>
-              <p className="text-slate-700 dark:text-[#DAF1DE] font-mono mt-0.5">{targetTeacher?.nip || 'BQA-008'} • {targetTeacher?.unit || 'SMP'}</p>
+              <p className="text-slate-700 dark:text-[#DAF1DE] font-mono mt-0.5">{targetTeacher.nip || '—'} • {targetTeacher.unit}</p>
             </div>
             <div>
               <span className="text-[10px] text-slate-400 dark:text-[#8EB69B] block">Jabatan</span>
-              <p className="text-slate-700 dark:text-[#DAF1DE] mt-0.5">{targetTeacher?.position || 'Guru'}</p>
+              <p className="text-slate-700 dark:text-[#DAF1DE] mt-0.5">{targetTeacher.position}</p>
             </div>
             <div>
               <span className="text-[10px] text-slate-400 dark:text-[#8EB69B] block">Rekening Penyaluran</span>
-              <p className="text-slate-700 dark:text-[#DAF1DE] font-mono mt-0.5">{targetTeacher?.bankName || 'BSI'} - {targetTeacher?.accountNumber || '7123-4567-89'}</p>
+              <p className="text-slate-700 dark:text-[#DAF1DE] font-mono mt-0.5">Tidak ditampilkan</p>
             </div>
           </div>
         </div>
@@ -201,7 +184,7 @@ export const SlipGajiView: React.FC = () => {
                 <div>
                   <span>2. Honor Mengajar Reguler</span>
                   <span className="text-[10px] text-slate-400 dark:text-[#163832] block font-mono">
-                    {payrollItem.totalTaughtHours} JP × {formatRupiah(targetTeacher?.hourlyRate || 40000)}
+                    {payrollItem.totalTaughtHours} JP × {formatRupiah(payrollItem.hourlyRate)}
                   </span>
                 </div>
                 <span className="font-mono text-slate-900 dark:text-[#DAF1DE]">
@@ -227,7 +210,7 @@ export const SlipGajiView: React.FC = () => {
                 <div>
                   <span>3. Uang Transport</span>
                   <span className="text-[10px] text-slate-400 dark:text-[#163832] block font-mono">
-                    {payrollItem.totalPresentDays} Hari × {formatRupiah(targetTeacher?.dailyTransportRate || 10000)}
+                    {payrollItem.totalPresentDays} Hari × {formatRupiah(payrollItem.dailyTransport)}
                   </span>
                 </div>
                 <span className="font-mono text-slate-900 dark:text-[#DAF1DE]">{formatRupiah(payrollItem.totalTransport)}</span>
@@ -236,10 +219,10 @@ export const SlipGajiView: React.FC = () => {
               {payrollItem.totalBadalHours > 0 && (
                 <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-[#163832] text-slate-700 dark:text-[#8EB69B]">
                   <div>
-                    <span>4. Honor Badal (Pengganti)</span>
+                    <span>4. Sesi Badal (termasuk di honor mengajar)</span>
                     <span className="text-[10px] text-slate-400 dark:text-[#163832] block font-mono">{payrollItem.totalBadalHours} JP Badal</span>
                   </div>
-                  <span className="font-mono text-slate-900 dark:text-[#DAF1DE]">{formatRupiah(payrollItem.badalHonorarium)}</span>
+                  <span className="font-mono text-slate-900 dark:text-[#DAF1DE]">—</span>
                 </div>
               )}
 
@@ -247,10 +230,7 @@ export const SlipGajiView: React.FC = () => {
                 <span>Total Pendapatan</span>
                 <span className="font-mono">
                   {formatRupiah(
-                    payrollItem.baseSalary +
-                      payrollItem.teachingHonorarium +
-                      payrollItem.totalTransport +
-                      (payrollItem.badalHonorarium || 0)
+                    payrollItem.grossSalary
                   )}
                 </span>
               </div>
@@ -306,7 +286,7 @@ export const SlipGajiView: React.FC = () => {
                 Total Gaji Bersih (Take Home Pay)
               </span>
               <span className="text-[11px] text-slate-500 dark:text-[#8EB69B]">
-                Ditransfer ke rekening {targetTeacher?.bankName || 'BSI'} {targetTeacher?.accountNumber}
+                Rekap gaji periode {selectedPeriod}
               </span>
             </div>
             <div className="flex items-center gap-3">

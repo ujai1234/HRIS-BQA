@@ -3,18 +3,35 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import * as schema from './schema';
+import { protectCredentialStorage } from './credential-protection';
+import { installScheduleGuards } from '../lib/schedule-db';
 
 export const dbPath = process.env.DATABASE_URL || path.join(process.cwd(), 'sqlite.db');
 
 // Ensure parent folder exists if nested
 const dbDir = path.dirname(dbPath);
 if (!fs.existsSync(dbDir)) {
-  fs.mkdirSync(dbDir, { recursive: true });
+  fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
 }
 
-console.log(`Connecting to SQLite database at: ${dbPath}`);
+// Restrict the file before SQLite can create sidecars with inherited permissions.
+if (dbPath !== ':memory:' && process.platform !== 'win32') {
+  const fd = fs.openSync(dbPath, fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+  try { fs.fchmodSync(fd, 0o600); } finally { fs.closeSync(fd); }
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    try {
+      const sidecar = fs.openSync(dbPath + suffix, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try { fs.fchmodSync(sidecar, 0o600); } finally { fs.closeSync(sidecar); }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+}
+console.log('Connecting to the configured SQLite database');
 export const sqliteDb = new Database(dbPath, { timeout: 10000 });
 sqliteDb.pragma('busy_timeout = 10000');
+sqliteDb.pragma('foreign_keys = ON');
+sqliteDb.pragma('secure_delete = ON');
 sqliteDb.pragma('journal_mode = WAL');
 sqliteDb.pragma('cache_size = -64000'); // 64MB cache
 sqliteDb.pragma('synchronous = NORMAL');
@@ -541,6 +558,12 @@ sqliteDb.transaction(() => {
   }
   sqliteDb.exec('CREATE INDEX IF NOT EXISTS portal_student_contact_notes_visibility ON student_contact_notes(student_id, visibility, created_at DESC)');
 }).immediate();
+
+const legacyCredentials = protectCredentialStorage(sqliteDb);
+if (legacyCredentials.removedLegacy || legacyCredentials.resetRequired) {
+  console.warn(`Credential storage upgraded: removed ${legacyCredentials.removedLegacy} unused legacy values; ${legacyCredentials.resetRequired} credential accounts require a password reset.`);
+}
+installScheduleGuards(sqliteDb);
 
 export const db = drizzle(sqliteDb, { schema });
 

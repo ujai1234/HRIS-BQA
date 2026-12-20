@@ -23,6 +23,9 @@ export class ErrorBoundary extends React.Component<Props, State> {
     console.error('Uncaught runtime error:', error, errorInfo);
   }
 
+  // Local typing for the existing React class setter (runtime implementation is inherited).
+  declare setState: (state: Partial<State>) => void;
+
   public handleReset = () => {
     this.setState({ hasError: false, error: undefined });
   };

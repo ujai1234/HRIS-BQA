@@ -47,6 +47,7 @@ import { UserRole, isKepsekRole } from '../types';
 import { useGuruNotifications, GuruNotificationItem, GuruNotifType } from '../hooks/useGuruNotifications';
 import { BrandLogo } from './BrandLogo';
 import { TeacherAvatar } from './TeacherAvatar';
+import { PeriodSelect } from './PeriodSelect';
 import { UserProfileModal } from './UserProfileModal';
 
 interface HeaderProps {
@@ -519,33 +520,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline">Segarkan</span>
             </button>
 
-            {/* Period Selector (CoreUI Form Select) */}
-            <div className="relative">
-              <select
-                value={selectedPeriod}
-                onChange={(e) => setSelectedPeriod(e.target.value)}
-                className="bg-slate-50 border border-slate-200 text-xs font-semibold text-[#051F20] py-1.5 pl-2 pr-6 sm:pl-3 sm:pr-8 rounded-lg appearance-none cursor-pointer focus:outline-none focus:border-[#163832] shadow-xs max-w-[105px] xs:max-w-[125px] sm:max-w-none text-ellipsis"
-              >
-                {Array.from(new Set([
-                  selectedPeriod,
-                  'Desember 2026',
-                  'November 2026',
-                  'Oktober 2026',
-                  'September 2026',
-                  'Agustus 2026',
-                  'Juli 2026',
-                  'Juni 2026',
-                  'Mei 2026',
-                  'April 2026',
-                  'Maret 2026',
-                  'Februari 2026',
-                  'Januari 2026',
-                ].filter(Boolean))).map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-[#8EB69B] absolute right-2.5 top-2.5 pointer-events-none" />
-            </div>
+            <PeriodSelect compact value={selectedPeriod} onChange={setSelectedPeriod} context="HRIS" />
 
             {/* Notification Bell (Guru & Kepsek Pengajar) */}
             {(currentRole === 'GURU' || isKepsekRole(currentRole)) && (

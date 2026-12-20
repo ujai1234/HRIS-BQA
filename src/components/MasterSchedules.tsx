@@ -1,12 +1,12 @@
+import { selectedMonthBounds, scheduleIntersectsPeriod, validScheduleDate, wibScheduleDate } from '../lib/schedule-effective';
 import { addLessonHour, validateSchedule } from '../lib/schedule-input';
 import React, { useState } from 'react';
 import { 
   Search, 
   Plus, 
   Edit3, 
-  Trash2, 
+  Archive,
   UploadCloud, 
-  RotateCcw, 
   MapPin, 
   Clock, 
   BookOpen, 
@@ -26,7 +26,6 @@ import { AddExamSessionModal } from './AddExamSessionModal';
 import { AssignExamBadalModal } from './AssignExamBadalModal';
 import { AdminExamView } from './AdminExamView';
 import { ACADEMIC_UNITS, isAcademicSchedule } from '../utils/teachingActivity';
-import { useConfirm } from '../context/ConfirmContext';
 
 export const MasterSchedules: React.FC = () => {
   const { 
@@ -34,15 +33,13 @@ export const MasterSchedules: React.FC = () => {
     teachers, 
     addSchedule, 
     updateSchedule, 
-    deleteSchedule, 
-    resetSchedules,
+    retireSchedule,
     academicSettings,
     updateAcademicSettings,
     examEvents,
     examSessions,
     deleteExamSession
   } = useHRIS();
-  const { confirm } = useConfirm();
   const academicSchedules = schedules.filter(isAcademicSchedule);
   const academicTeachers = teachers.filter(t => t.role !== 'STAFF');
 
@@ -53,6 +50,11 @@ export const MasterSchedules: React.FC = () => {
   const [selectedUnitFilter, setSelectedUnitFilter] = useState<string>('ALL');
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('REGULER');
   const [searchQuery, setSearchQuery] = useState('');
+  const [period, setPeriod] = useState(wibScheduleDate().slice(0, 7));
+  const [effectiveDate, setEffectiveDate] = useState('');
+  const [retiring, setRetiring] = useState<ClassSchedule | null>(null);
+  const bounds = selectedMonthBounds(period);
+  const today = wibScheduleDate();
 
   // Exam Schedule Filters & State
   const [selectedExamEventId, setSelectedExamEventId] = useState<string>('ALL');
@@ -82,18 +84,6 @@ export const MasterSchedules: React.FC = () => {
     scheduleType: 'REGULER',
   });
 
-  const handleReset = async () => {
-    const ok = await confirm({
-      title: 'Reset Database Jadwal KBM',
-      message: 'Jadwal pelajaran dan catatan KBM terkait akan dihapus permanen. Presensi staf tidak dihapus. Lanjutkan?',
-      confirmText: 'Ya, Reset Seluruh Jadwal',
-      variant: 'danger',
-    });
-    if (ok) {
-      resetSchedules();
-    }
-  };
-
   const filteredSchedules = academicSchedules.filter((s) => {
     const teacher = teachers.find((t) => t.id === s.teacherId);
     const matchesSearch =
@@ -107,12 +97,13 @@ export const MasterSchedules: React.FC = () => {
     const schedType = s.scheduleType || 'REGULER';
     const matchesType = selectedTypeFilter === 'ALL' || schedType === selectedTypeFilter;
 
-    return matchesSearch && matchesDay && matchesUnit && matchesType;
+    return matchesSearch && matchesDay && matchesUnit && matchesType && (!bounds || scheduleIntersectsPeriod(s, ...bounds));
   });
 
   const handleOpenEdit = (sched: ClassSchedule) => {
     setSaveError('');
     setEditingSchedule(sched);
+    setEffectiveDate('');
     setFormData({
       teacherId: sched.teacherId,
       subject: sched.subject,
@@ -131,6 +122,7 @@ export const MasterSchedules: React.FC = () => {
   const handleOpenAdd = () => {
     setSaveError('');
     setIsAddingSchedule(true);
+    setEffectiveDate(today);
     setEditingSchedule(null);
     setFormData({
       teacherId: '',
@@ -158,8 +150,10 @@ export const MasterSchedules: React.FC = () => {
     setSaveError('');
     setSaving(true);
     try {
-      if (editingSchedule) await updateSchedule(editingSchedule.id, data);
-      else await addSchedule(data);
+      if (!validScheduleDate(effectiveDate)) throw new Error('Tanggal mulai berlaku wajib diisi.');
+      if (editingSchedule) await updateSchedule(editingSchedule.id, { ...data, effectiveDate });
+      else await addSchedule({ ...data, effectiveDate });
+      setPeriod(effectiveDate.slice(0, 7));
       setEditingSchedule(null);
       setIsAddingSchedule(false);
     } catch (err) {
@@ -341,13 +335,10 @@ export const MasterSchedules: React.FC = () => {
             <div className="h-6 w-[1px] bg-slate-200 hidden sm:block" />
 
             <div className="flex items-center gap-2">
-              <button
-                onClick={handleReset}
-                className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl border border-slate-200 transition-colors cursor-pointer"
-                title="Atur Ulang Semua Jadwal"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
+              <label className="text-xs font-semibold">Bulan dan tahun
+                <input type="month" className="ml-2 rounded border px-2 py-1"
+                  value={period} onChange={e => setPeriod(e.target.value)} />
+              </label>
 
               <button
                 onClick={() => setIsBulkUploadOpen(true)}
@@ -405,7 +396,7 @@ export const MasterSchedules: React.FC = () => {
 
         {/* Subtle dynamic summary of loaded data */}
         <div className="text-[11px] text-slate-500 dark:text-emerald-400/80 font-medium pl-1 pt-2">
-          <span>Ditemukan {filteredSchedules.length} jadwal aktif dari total {academicSchedules.length} slot mingguan</span>
+          <span>Ditemukan {filteredSchedules.length} slot mingguan dalam periode dan filter ini</span>
         </div>
       </div>
 
@@ -446,7 +437,10 @@ export const MasterSchedules: React.FC = () => {
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5 font-mono font-bold text-[#051F20]">
                           <Clock className="w-3.5 h-3.5 text-[#163832]" />
-                          <span>{s.startTime} - {s.endTime}</span>
+                          <span>{s.startTime} - {s.endTime}
+                        {(s.activeFrom || s.activeUntil) && (
+                          <div className="text-[10px] text-slate-500">{s.activeFrom ? `Mulai ${s.activeFrom}` : 'Jadwal lama'}{s.activeUntil ? ` · Nonaktif mulai ${s.activeUntil}` : ''}</div>
+                        )}</span>
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
@@ -506,23 +500,12 @@ export const MasterSchedules: React.FC = () => {
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           <button
-                            onClick={async () => {
-                              const teacherName = teachers.find(t => t.id === s.teacherId)?.name || 'Asatidz';
-                              const ok = await confirm({
-                                title: 'Hapus Jadwal KBM',
-                                message: `Apakah Anda yakin ingin menghapus jadwal "${s.subject}" (${s.className}, ${s.dayOfWeek} ${s.startTime}-${s.endTime}, ${teacherName})?`,
-                                confirmText: 'Ya, Hapus Jadwal',
-                                cancelText: 'Batal',
-                                variant: 'danger',
-                              });
-                              if (ok) {
-                                deleteSchedule(s.id);
-                              }
-                            }}
+                            onClick={() => { setRetiring(s); setEffectiveDate(''); setSaveError(''); }}
                             className="p-1.5 text-[#8EB69B] hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            title="Hapus"
+                            title="Akhiri Jadwal"
+                            aria-label="Akhiri Jadwal"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Archive className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -535,6 +518,32 @@ export const MasterSchedules: React.FC = () => {
         </div>
       </div>
       </>
+      )}
+
+      {retiring && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+          <form className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 text-slate-900"
+            onSubmit={async e => {
+              e.preventDefault();
+              if (saving) return;
+              setSaving(true); setSaveError('');
+              try { await retireSchedule(retiring.id, effectiveDate); setRetiring(null); }
+              catch (error) { setSaveError(error instanceof Error ? error.message : 'Jadwal belum dapat diakhiri.'); }
+              finally { setSaving(false); }
+            }}>
+            <h3 className="font-bold">Akhiri Jadwal: {retiring.subject}</h3>
+            <p className="text-sm">Jadwal berhenti berlaku mulai tanggal ini. Presensi dan jurnal sebelumnya tetap disimpan.</p>
+            <label className="block text-sm">Tanggal mulai tidak berlaku
+              <input type="date" min={today} required className="ml-2 rounded border p-2" value={effectiveDate}
+                onChange={e => setEffectiveDate(e.target.value)} />
+            </label>
+            {saveError && <p role="alert" className="text-rose-700">{saveError}</p>}
+            <div className="flex justify-end gap-3">
+              <button type="button" disabled={saving} onClick={() => setRetiring(null)}>Batal</button>
+              <button type="submit" disabled={saving} className="rounded bg-emerald-800 px-3 py-2 text-white">Simpan tanggal</button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* 4. Refined Minimalist Dialog / Form Modal */}
@@ -550,7 +559,7 @@ export const MasterSchedules: React.FC = () => {
               <div className="flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-[#B08968]" />
                 <h3 className="font-serif font-bold text-sm text-slate-900 dark:text-emerald-50">
-                  {editingSchedule ? 'Sunting Detail Jadwal' : 'Tambah Jadwal KBM Baru'}
+                  {editingSchedule ? 'Buat Versi Jadwal Baru' : 'Tambah Jadwal KBM Baru'}
                 </h3>
               </div>
               <button
@@ -566,7 +575,12 @@ export const MasterSchedules: React.FC = () => {
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs max-h-[76vh] overflow-y-auto">
+              <label className="block font-bold">Mulai berlaku (WIB)
+                <input type="date" min={today} required className="ml-2 rounded border p-2" value={effectiveDate}
+                  onChange={e => setEffectiveDate(e.target.value)} />
+              </label>
+              {editingSchedule && <p className="text-slate-500">Pilih tanggal setelah hari ini. Perubahan membuat versi baru tanpa mengubah riwayat lama.</p>}
               
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Asatidz Pengampu</label>

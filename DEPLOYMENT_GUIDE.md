@@ -114,7 +114,7 @@ cat <<EOT > .env.production
 NODE_ENV=production
 PORT=3000
 DATABASE_URL=./data/sqlite.db
-TAHFIDZ_API_URL=http://localhost:4000/api
+TAHFIDZ_API_URL=https://tahfidz.baitulquranalikhwan.cloud
 WA_GATEWAY_API_KEY=your_fonnte_key_here
 VITE_BASE_PATH=/hris
 EOT
@@ -273,7 +273,7 @@ const nextConfig = {
 Setiap kali Anda merubah konfigurasi ini, Anda perlu menjalankan `npm run build` dan `pm2 restart all` kembali.
 
 **Q: Bagaimana cara mengecek apakah integrasi Payroll HRIS berhasil membaca API Tahfidz?**
-A: Pastikan `TAHFIDZ_API_URL` di server HRIS menggunakan internal port: `http://localhost:4000/api`. Karena keduanya berada di satu VPS, proxy internal lebih cepat dan aman daripada memanggil URL publik HTTPS.
+A: Gunakan origin HTTPS tepercaya (contoh `https://tahfidz.baitulquranalikhwan.cloud`) dan ikuti [panduan pengamanan rekap honor](PAYROLL_SECURITY_SETUP.md).
 
 ```bash
 # Cek log aplikasi HRIS

@@ -1,3 +1,4 @@
+import { isScheduleEffective, wibScheduleDate } from '../lib/schedule-effective';
 import React, { useState, useMemo } from 'react';
 import { 
   Plus, 
@@ -58,7 +59,7 @@ export const BadalManagement: React.FC = () => {
 
   // Modal States
   const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [selectedDate, setSelectedDate] = useState(wibScheduleDate());
   const [modalUnit, setModalUnit] = useState<UnitType>(userUnit === 'ALL' ? 'SMP' : userUnit as UnitType);
   const [selectedScheduleId, setSelectedScheduleId] = useState('');
   const [selectedOriginalTeacherId, setSelectedOriginalTeacherId] = useState('');
@@ -100,9 +101,9 @@ export const BadalManagement: React.FC = () => {
       const matchDay = s.dayOfWeek === selectedDayOfWeek;
       const schedType = s.scheduleType || 'REGULER';
       const matchType = schedType === targetUnitMode;
-      return matchUnit && matchDay && matchType;
+      return matchUnit && matchDay && matchType && isScheduleEffective(s, selectedDate);
     });
-  }, [schedules, modalUnit, selectedDayOfWeek, userUnit, academicSettings]);
+  }, [schedules, modalUnit, selectedDayOfWeek, userUnit, academicSettings, selectedDate]);
 
   // Update schedule selection when modal unit or date changes
   const handleModalUnitOrDateChange = (newUnit: UnitType, newDate?: string) => {
@@ -112,18 +113,15 @@ export const BadalManagement: React.FC = () => {
     
     const d = newDate ? new Date(newDate) : new Date(selectedDate);
     const dayMap: DayOfWeek[] = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-    const day = dayMap[d.getDay()] || 'Senin';
+    const day = dayMap[d.getUTCDay()] || 'Senin';
 
-    const validScheds = schedules.filter(s => s.unit === effectiveUnit && s.dayOfWeek === day);
+    const validScheds = schedules.filter(s => s.unit === effectiveUnit && s.dayOfWeek === day && isScheduleEffective(s, newDate || selectedDate));
     if (validScheds.length > 0) {
       setSelectedScheduleId(validScheds[0].id);
       setSelectedOriginalTeacherId(validScheds[0].teacherId);
     } else {
-      const fallback = schedules.find(s => s.unit === effectiveUnit);
-      if (fallback) {
-        setSelectedScheduleId(fallback.id);
-        setSelectedOriginalTeacherId(fallback.teacherId);
-      }
+      setSelectedScheduleId('');
+      setSelectedOriginalTeacherId('');
     }
   };
 
@@ -143,7 +141,7 @@ export const BadalManagement: React.FC = () => {
   const handleQuickAssignFromFinder = (teacherId: string, day: DayOfWeek, unit: UnitType) => {
     const targetUnit = userUnit === 'ALL' ? unit : (userUnit as UnitType);
     setModalUnit(targetUnit);
-    const matchingSched = schedules.find(s => s.unit === targetUnit && s.dayOfWeek === day && s.teacherId !== teacherId);
+    const matchingSched = schedules.find(s => s.unit === targetUnit && s.dayOfWeek === day && s.teacherId !== teacherId && isScheduleEffective(s, selectedDate));
     if (matchingSched) {
       setSelectedScheduleId(matchingSched.id);
       setSelectedOriginalTeacherId(matchingSched.teacherId);
@@ -304,7 +302,7 @@ export const BadalManagement: React.FC = () => {
   // Smart Finder: Available teachers calculation
   const availableTeachersData = useMemo(() => {
     const effectiveUnit = userUnit === 'ALL' ? finderUnit : (userUnit as UnitType);
-    const daySchedules = schedules.filter(s => s.dayOfWeek === finderDay && s.unit === effectiveUnit);
+    const daySchedules = schedules.filter(s => s.dayOfWeek === finderDay && s.unit === effectiveUnit && isScheduleEffective(s, wibScheduleDate()));
     
     const busyTeacherMap = new Map<string, string>();
     daySchedules.forEach(s => {

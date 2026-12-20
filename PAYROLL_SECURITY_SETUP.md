@@ -1,0 +1,9 @@
+# Rilis integrasi rekap honor yang terlindungi
+
+- Buat kunci khusus payroll di komputer pengelola yang tepercaya (`openssl rand -hex 32`). Masukkan nilai yang sama sebagai **Runtime Environment Variable** `TAHFIDZ_PAYROLL_SHARED_KEY` di HRIS dan Tahfidz. Jangan gunakan nilai yang sama dengan `TAHFIDZ_PORTAL_SHARED_KEY`, jangan simpan di Git, log, chat, ataupun variabel frontend.
+- Di HRIS, `TAHFIDZ_API_URL` harus berupa origin HTTPS Tahfidz yang diverifikasi (akhiran `/api` lama diterima). Untuk pengembangan lokal saja, loopback HTTP dibolehkan. Redirect diblokir, sehingga URL harus langsung menuju layanan yang tepat.
+- Siapkan variabel **sebelum** merilis kedua layanan. Rilis Tahfidz dahulu agar data tidak lagi terbuka; selama jeda sebelum HRIS dirilis, status rekap Tahfidz belum tersedia, bukan Rp0. `TAHFIDZ_API_USERNAME` dan `TAHFIDZ_API_PASSWORD` tidak lagi dipakai oleh integrasi ini. Endpoint kesehatan umum aplikasi tetap terpisah dari status integrasi payroll.
+- Uji di staging: Admin/Bendahara dapat membaca rekap; pegawai biasa hanya dapat membaca slip sendiri; sesi Portal tidak diterima. Periksa Desember dan Januari secara terpisah, lalu cocokkan honor Tahfidz dengan sumbernya. Jika pengawas tidak terhubung karena username tidak cocok atau nama meragukan, validasi akun di master sebelum menggabungkan honor.
+- Login HRIS tetap menerima email, username, atau NIP yang cocok secara unik. Direktori pegawai, gaji, slip, dan catatan audit bukan data yang dapat dimuat sebelum login. Login Portal dan kredensial integrasi wali tidak perlu diubah karena rilis payroll ini.
+
+Uji lokal dengan dua aplikasi dan database fiktif: setelah membangun HRIS, jalankan `node scripts/check-payroll-pair.mjs <lokasi-checkout-Tahfidz>/server` dengan dependensi Tahfidz terpasang. Skrip memeriksa honor nonnol, bulan valid Rp0, dan layanan yang berhenti, tanpa menghubungi produksi. HTTPS dan variabel runtime Coolify tetap harus diverifikasi di staging.

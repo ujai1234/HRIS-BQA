@@ -1,4 +1,6 @@
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
+import { staffLoginEmail } from "./payroll-access";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { db, dbPath } from "../db/index.js"; // Note: explicitly use relative path correctly
 import * as schema from "../db/schema.js";
@@ -58,6 +60,19 @@ export const auth = betterAuth({
     emailAndPassword: {
         enabled: true,
         minPasswordLength: 6,
+    },
+    hooks: {
+        before: createAuthMiddleware(async (ctx) => {
+            if (ctx.path !== '/sign-in/email' || !ctx.body || typeof ctx.body !== 'object' || Array.isArray(ctx.body)) return;
+            const body = ctx.body as Record<string, unknown>;
+            const input = body.email;
+            if (typeof input !== 'string' || !input.toLowerCase().trim().endsWith('@bqa.local')) return;
+            const candidates = await db.query.teachers.findMany({
+                columns: { id: true, nip: true, username: true, role: true, isActive: true },
+            });
+            const email = staffLoginEmail(input, candidates);
+            return { context: { ...ctx, body: { ...body, email } } };
+        }),
     },
     socialProviders: {
         google: {

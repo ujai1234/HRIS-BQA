@@ -1,3 +1,4 @@
+import { isScheduleEffective } from './schedule-effective';
 import type { AcademicSettings, AttendanceRecord, BadalAssignment, ClassSchedule, ExamProctor, ExamSession } from '../types';
 import { isAcademicSchedule, isStaffAttendanceSchedule } from '../utils/teachingActivity';
 import { getWibClock, validateScheduleTimeWindow } from '../utils/formatters';
@@ -88,6 +89,7 @@ export function getTeacherSchedule(
   }
 
   return schedules.flatMap(schedule => {
+    if (!isScheduleEffective(schedule, clock.date) && !recordsToday.has(schedule.id)) return [];
     const mode = schedule.unit === 'SMP' ? settings?.smpMode : schedule.unit === 'MA'
       ? settings?.maMode : schedule.unit === 'PESANTREN' ? settings?.pesantrenMode : 'REGULER';
     if (weekdayName(schedule.dayOfWeek) !== selectedDay || (schedule.scheduleType || 'REGULER') !== (mode || 'REGULER')) return [];

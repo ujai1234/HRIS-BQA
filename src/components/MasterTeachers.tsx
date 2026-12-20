@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Plus, Edit3, Trash2, UploadCloud, RotateCcw, Eye, EyeOff, RefreshCw } from 'lucide-react';
+import { Search, Plus, Edit3, UserX, UploadCloud, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useHRIS } from '../context/HRISContext';
 import { Teacher } from '../types';
@@ -10,7 +10,7 @@ import { TeacherAvatar } from './TeacherAvatar';
 import { useConfirm } from '../context/ConfirmContext';
 
 export const MasterTeachers: React.FC = () => {
-  const { teachers, addTeacher, updateTeacher, deleteTeacher, resetTeachers } = useHRIS();
+  const { teachers, addTeacher, updateTeacher, deleteTeacher } = useHRIS();
   const { confirm } = useConfirm();
 
   const [activeSubView, setActiveSubView] = useState<'profil_guru' | 'tarif_kafaah'>('profil_guru');
@@ -65,18 +65,6 @@ export const MasterTeachers: React.FC = () => {
   const [dailyTransportInput, setDailyTransportInput] = useState('10.000');
   const [monthlyTransportInput, setMonthlyTransportInput] = useState('250.000');
   const [monthlyMealInput, setMonthlyMealInput] = useState('375.000');
-
-  const handleReset = async () => {
-    const ok = await confirm({
-      title: 'Reset Total Data Guru',
-      message: 'PERINGATAN: Anda akan menghapus SELURUH data guru dari sistem. Tindakan ini bersifat permanen dan tidak dapat dibatalkan. Apakah Anda yakin ingin melanjutkan?',
-      confirmText: 'Ya, Reset Seluruh Data',
-      variant: 'danger',
-    });
-    if (ok) {
-      resetTeachers();
-    }
-  };
 
   const filteredTeachers = teachers.filter((t) => {
     const tName = t.name || '';
@@ -247,14 +235,7 @@ export const MasterTeachers: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                onClick={handleReset}
-                className="inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold uppercase tracking-wider px-3 py-2 rounded-[10px] transition-colors cursor-pointer"
-                title="Hapus Semua Data Guru & Staf"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Reset Data</span>
-              </button>
+
 
               <button
                 onClick={handleSyncAuth}
@@ -380,9 +361,9 @@ export const MasterTeachers: React.FC = () => {
                           <button
                             onClick={async () => {
                               const ok = await confirm({
-                                title: 'Hapus Data Staf',
-                                message: `Apakah Anda yakin ingin menghapus data "${t.name}" (NIP: ${t.nip})? Akses akun dan jadwal mengajar staf ini akan dihapus secara permanen.`,
-                                confirmText: 'Ya, Hapus Data',
+                                title: 'Nonaktifkan Akun',
+                                message: `Nonaktifkan akses akun ${t.name}? Presensi, jadwal, dan riwayat honor tetap tersimpan. Pindahkan penugasan ke depan secara terpisah.`,
+                                confirmText: 'Nonaktifkan',
                                 cancelText: 'Batal',
                                 variant: 'danger',
                               });
@@ -391,9 +372,9 @@ export const MasterTeachers: React.FC = () => {
                               }
                             }}
                             className="p-1.5 text-[#8EB69B] hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                            title="Hapus"
+                            title="Nonaktifkan akun"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <UserX className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>

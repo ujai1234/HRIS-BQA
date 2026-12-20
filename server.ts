@@ -1,4 +1,8 @@
-import { familyProfileRouter } from './src/lib/family-profile';
+import { scheduledPayrollPlan } from './src/lib/payroll-plan';
+import { adminFamilyProfileRouter, exactGuardianProfile, familyProfileRouter, verifiedFamilyId } from './src/lib/family-profile';
+import { familyVault } from './src/lib/family-vault';
+import { mayManagePayroll, parsePayrollMonth, parsePayrollPeriod, payrollScope, teacherDirectoryRecord, teacherPayrollIdentity } from './src/lib/payroll-access';
+import { checkTahfidzPayroll, readTahfidzPayroll, linkTahfidzPayroll } from './src/lib/tahfidz-payroll-client';
 import { miniReportStaffRouter, miniReportStore } from './src/lib/mini-report';
 import { initializeAdmin } from './src/lib/initial-admin';
 import { readGuardianTahfidz } from './src/lib/guardian-tahfidz-client';
@@ -11,27 +15,31 @@ import {
   listGuardianContactBook, listStaffContactBook, parseStudentNote, updateContactNoteVisibility,
 } from './src/lib/student-note-store';
 import express from 'express';
-import { saveScheduleBatch } from './src/lib/schedule-store';
+import { planSemesterImport, retireSchedule, saveScheduleBatch } from './src/lib/schedule-store';
+import { isScheduleEffective, selectedMonthBounds, validScheduleDate } from './src/lib/schedule-effective';
+import { deleteUnrecordedExam, examStoreError, saveExamSessions } from './src/lib/exam-store';
 import { randomUUID } from 'node:crypto';
+import { clockMinutes } from './src/lib/schedule-input';
 import { calculateHaversineDistance } from './src/utils/geoUtils';
 import path from 'path';
 import cors from 'cors';
 
 import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
-import { eq, and, or, inArray, desc, asc, gte, lt, like, ne, getTableColumns } from 'drizzle-orm';
+import { eq, and, or, inArray, desc, asc, gte, lt, like, ne } from 'drizzle-orm';
 import { calculateLatePenalty, getWibClock } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth, isPortalOrigin, portalAuth, portalGoogleEnabled } from "./src/lib/auth";
 import { makeAttendanceJournalLookup } from './src/lib/attendance-journal-join';
 import { hashPassword } from "better-auth/crypto";
-import { ACADEMIC_UNITS, isAcademicUnit } from './src/utils/teachingActivity';
+import { ACADEMIC_UNITS, isAcademicSchedule, isAcademicUnit } from './src/utils/teachingActivity';
 import { calculateScheduleCompliance } from "./src/lib/teaching-schedule-compliance";
 
 
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
+  const guardianVault = familyVault(sqliteDb, process.env.WALI_PROFILE_ENCRYPTION_KEY);
 
   const allowedOrigins = [
     'http://localhost:5173',
@@ -56,11 +64,17 @@ async function startServer() {
     },
     credentials: true
   }));
-  app.use(express.json({ limit: '10mb' }));
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
     next();
   });
+  app.use(express.json({ limit: '10mb' }));
+  const handleInvalidBody: express.ErrorRequestHandler = (error, _req, res, next) => {
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Ukuran data melebihi batas.' });
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format data tidak valid.' });
+    next(error);
+  };
+  app.use(handleInvalidBody);
 
   // Health check for Cloud Run and monitoring
   app.get('/api/health', (_req, res) => {
@@ -84,13 +98,19 @@ async function startServer() {
     return portalAuthHandler(req, res);
   });
   const staffAuthHandler = toNodeHandler(auth);
-  app.all(/^\/api\/auth(\/.*)?$/, (req, res) => {
+  app.all(/^\/api\/auth(\/.*)?$/, (req, res, next) => {
     if (isPortalOrigin(req.get('origin'))) return res.status(403).json({ error: 'Gunakan halaman masuk Portal Wali yang baru.' });
+    if (req.method === 'POST' && req.path === '/api/auth/link-google-teacher') return next();
     return staffAuthHandler(req, res);
   });
 
   // ====== MIDDLEWARE: PORTAL SANTRI PARENT AUTH ======
   const requireParentAuth = async (req: any, res: any, next: any) => {
+    const origin = req.get('origin');
+    const safeRead = req.method === 'GET' || req.method === 'HEAD';
+    if ((origin || !safeRead) && !isPortalOrigin(origin)) {
+      return res.status(403).json({ error: 'Buka layanan ini dari Portal Wali.' });
+    }
     try {
       const headersObj = new Headers();
       for (const [key, value] of Object.entries(req.headers)) {
@@ -103,15 +123,11 @@ async function startServer() {
         res.status(401).json({ error: 'Sesi tidak valid. Silakan login kembali ke Portal Santri.' });
         return;
       }
-      const parent = await db.query.parents.findFirst({
-        where: eq(schema.parents.userId, session.user.id),
-        columns: { id: true },
-      });
-      req.authenticatedParent = parent || { id: session.user.id, isNew: true };
+      const parent = exactGuardianProfile(sqliteDb, session.user.id);
+      req.authenticatedParent = parent || { id: null, isNew: true };
       req.authenticatedUserId = session.user.id;
       next();
-    } catch (error) {
-      console.error('[requireParentAuth] error:', error);
+    } catch {
       res.status(401).json({ error: 'Gagal memverifikasi sesi.' });
     }
   };
@@ -413,10 +429,6 @@ async function startServer() {
       res.status(500).json({ error: 'Failed to generate payments' });
     }
   });
-  financeRouter.get('/payroll-preview', async (req, res) => {
-    res.json([]);
-  });
-
   app.use('/api/finance', financeRouter);
 
   // ==========================================
@@ -428,6 +440,7 @@ async function startServer() {
   portalPaymentsRouter.get('/', async (req, res) => {
     try {
       const parent = (req as any).authenticatedParent;
+      if (parent.isNew) return res.json({ data: [] });
       const studentLinks = await db.query.studentParents.findMany({
         where: eq(schema.studentParents.parentId, parent.id)
       });
@@ -469,12 +482,8 @@ async function startServer() {
       const { userId } = req.params;
       if (userId !== (req as any).authenticatedUserId) return res.status(403).json({ error: 'Akses ditolak.' });
 
-      const parentRecord = await db.query.parents.findFirst({
-        where: eq(schema.parents.userId, userId),
-        columns: { id: true, portalLinkNis: true },
-      });
-
-      if (!parentRecord) {
+      const parentRecord = (req as any).authenticatedParent;
+      if (parentRecord.isNew) {
         return res.json({ success: true, data: [], message: "Belum ada santri yang dihubungkan." });
       }
 
@@ -498,7 +507,6 @@ async function startServer() {
 
       res.json({ success: true, data: studentsData, pending: Boolean(parentRecord.portalLinkNis) });
     } catch (error) {
-      console.error('Error fetching parent student:', error);
       res.status(500).json({ error: 'Terjadi kesalahan pada server.' });
     }
   });
@@ -523,7 +531,6 @@ async function startServer() {
       }, { behavior: 'immediate' });
       res.status(202).json({ success: true, pending: true, message: 'Permintaan dikirim. Hubungi TU untuk verifikasi dan aktivasi akses santri.' });
     } catch (error) {
-      console.error('Error creating guardian access request:', error);
       res.status(500).json({ error: 'Permintaan belum tersimpan. Coba lagi.' });
     }
   });
@@ -579,8 +586,8 @@ async function startServer() {
       const feedbacks = await db.query.parentFeedbacks.findMany({
         orderBy: (f, { desc }) => [desc(f.createdAt)]
       });
-      const allParents = await db.query.parents.findMany();
-      const allUsers = await db.query.user.findMany();
+      const allParents = await db.query.parents.findMany({ columns: { id: true, userId: true } });
+      const allUsers = await db.query.user.findMany({ columns: { id: true, name: true } });
       
       const enrichedFeedbacks = feedbacks.map(fb => {
         const parentRecord = allParents.find(p => p.id === fb.parentId);
@@ -592,8 +599,7 @@ async function startServer() {
       });
 
       res.json({ success: true, data: enrichedFeedbacks });
-    } catch (error) {
-      console.error('Failed to fetch parent feedbacks:', error);
+    } catch {
       res.status(500).json({ error: 'Failed to fetch parent feedbacks' });
     }
   });
@@ -613,8 +619,7 @@ async function startServer() {
         .returning();
         
       res.json({ success: true, data: updated[0] });
-    } catch (error) {
-      console.error('Failed to reply feedback:', error);
+    } catch {
       res.status(500).json({ error: 'Failed to reply feedback' });
     }
   });
@@ -623,11 +628,12 @@ async function startServer() {
   app.get('/api/parents/feedbacks/me', requireParentAuth, async (req, res) => {
     try {
       const parent = (req as any).authenticatedParent;
+      if (!verifiedFamilyId(sqliteDb, (req as any).authenticatedUserId)) return res.json({ success: true, data: [] });
       const feedbacks = await db.query.parentFeedbacks.findMany({
         where: eq(schema.parentFeedbacks.parentId, parent.id),
         orderBy: (f, { desc }) => [desc(f.createdAt)]
       });
-      res.json({ success: true, data: feedbacks });
+      res.json({ success: true, data: feedbacks.filter(row => !row.studentId || verifyStudentOwnership(parent.id, row.studentId)) });
     } catch (error) {
       res.status(500).json({ error: 'Failed to fetch feedbacks' });
     }
@@ -638,8 +644,10 @@ async function startServer() {
     try {
       const parent = (req as any).authenticatedParent;
       const { studentId, category, message } = req.body;
-      if (parent.isNew) return res.status(403).json({ error: 'Akun wali belum terdaftar.' });
-      if (studentId && (typeof studentId !== 'string' || !await verifyStudentOwnership(parent.id, studentId))) {
+      if (!verifiedFamilyId(sqliteDb, (req as any).authenticatedUserId)) {
+        return res.status(403).json({ error: 'Profil tersedia setelah relasi santri diverifikasi TU.' });
+      }
+      if (studentId && (typeof studentId !== 'string' || !verifyStudentOwnership(parent.id, studentId))) {
         return res.status(403).json({ error: 'Akses ditolak: bukan santri Anda.' });
       }
       if (typeof message !== 'string' || !message.trim() || message.length > 4000) {
@@ -654,132 +662,36 @@ async function startServer() {
         status: 'BARU'
       }).returning();
       res.json({ success: true, data: newFeedback[0] });
-    } catch (error) {
-      console.error('Failed to save feedback:', error);
+    } catch {
       res.status(500).json({ error: 'Failed to save feedback' });
     }
   });
 
-  // ========================================================
-  // INTEGRASI PAYROLL TAHFIDZ (DILENGKAPI FAST-TIMEOUT & RESILIENCE)
-  // ========================================================
-  const TAHFIDZ_BASE_URL = (process.env.TAHFIDZ_API_URL?.trim() || 'https://tahfidz.baitulquranalikhwan.cloud').replace(/\/+$/, '').replace(/\/api$/i, '');
-  let lastTahfidzCheck = { status: false, timestamp: 0 };
+  // Payroll Tahfidz uses a dedicated service identity, not a staff password or Guardian secret.
+  function requirePayrollManager(req: any, res: any, next: any) {
+    if (!mayManagePayroll(req.staff)) return res.status(403).json({ error: 'Akses khusus admin dan keuangan.' });
+    next();
+  }
 
-  app.get('/api/tahfidz/status', async (_req, res) => {
-    // Fast cache 30 detik jika server tahfidz diketahui mati agar HRIS tidak lemot
-    const now = Date.now();
-    if (!lastTahfidzCheck.status && now - lastTahfidzCheck.timestamp < 30000) {
-      return res.status(503).json({ connected: false, error: 'Server Tahfidz sedang offline (cached)' });
-    }
-
+  app.get('/api/tahfidz/status', requireStaff, requirePayrollManager, async (_req, res) => {
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const response = await fetch(`${TAHFIDZ_BASE_URL}/api/payroll/status`, { signal: controller.signal });
-      clearTimeout(timeout);
-      if (response.ok) {
-        const data = await response.json() as Record<string, unknown>;
-        lastTahfidzCheck = { status: true, timestamp: now };
-        res.json({ connected: true, ...data });
-      } else {
-        lastTahfidzCheck = { status: false, timestamp: now };
-        res.status(502).json({ connected: false, error: 'Server Tahfidz merespons dengan error' });
-      }
-    } catch (err: unknown) {
-      lastTahfidzCheck = { status: false, timestamp: now };
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(503).json({ connected: false, error: `Tidak dapat menghubungi server Tahfidz: ${message}` });
+      if (await checkTahfidzPayroll()) return res.json({ connected: true });
+    } catch {
+      // Do not expose integration origin or runtime configuration.
     }
+    res.status(503).json({ connected: false, error: 'Integrasi rekap honor Tahfidz belum tersedia.' });
   });
 
-  /**
-   * GET /api/tahfidz/payroll?bulan=8&tahun=2026
-   * Proxy yang mengambil rekap honor Ustadz Tahfidz, lalu mencocokkan
-   * teacherId berdasarkan username/nama ke data guru HRIS.
-   */
-  app.get('/api/tahfidz/payroll', requireStaff, requireAdmin, async (req, res) => {
+  app.get('/api/tahfidz/payroll', requireStaff, requirePayrollManager, async (req, res) => {
+    const period = parsePayrollMonth(req.query.bulan, req.query.tahun);
+    if (!period) return res.status(400).json({ error: 'Pilih bulan dan tahun yang valid.' });
     try {
-      const { bulan, tahun } = req.query;
-      if (typeof bulan !== 'string' || !/^(0?[1-9]|1[0-2])$/.test(bulan) || typeof tahun !== 'string' || !/^20\d{2}$/.test(tahun)) {
-        return res.status(400).json({ error: 'Parameter bulan dan tahun diperlukan' });
-      }
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-      const tahfidzRes = await fetch(
-        `${TAHFIDZ_BASE_URL}/api/payroll?bulan=${bulan}&tahun=${tahun}`,
-        { signal: controller.signal, redirect: 'error' }
-      );
-      clearTimeout(timeout);
-
-      if (!tahfidzRes.ok) {
-        console.warn('[tahfidz/payroll] upstream status:', tahfidzRes.status);
-        return res.status(502).json({ error: 'Server Tahfidz belum menyediakan rekap honor.' });
-      }
-
-      interface TahfidzPayrollItem {
-        teacherName: string;
-        teacherUsername: string;
-        teacherId?: string;
-        halqah: string;
-        period: string;
-        totalSubuhHadir: number;
-        totalMaghribHadir: number;
-        totalSubuhIzin: number;
-        totalMaghribIzin: number;
-        totalSubuhSakit: number;
-        totalMaghribSakit: number;
-        totalJP: number;
-        ratePerJP: number;
-        totalHonor: number;
-        presentDates: string[];
-      }
-
-      interface TahfidzPayrollSummary {
-        period: string;
-        totalUstadz: number;
-        totalJP: number;
-        totalSubuhJP: number;
-        totalMaghribJP: number;
-        totalHonor: number;
-        generatedDate: string;
-        items: TahfidzPayrollItem[];
-        apiStatus: string;
-      }
-
-      const payrollData = await tahfidzRes.json() as TahfidzPayrollSummary;
-      const allTeachers = await db.query.teachers.findMany();
-
-      const mappedItems = payrollData.items.map((item) => {
-        let matchedTeacher = allTeachers.find(
-          (t) => String(t.username ?? '').toLowerCase() === item.teacherUsername.toLowerCase()
-        );
-        if (!matchedTeacher) {
-          const normItemName = item.teacherName.toLowerCase().replace(/\s+/g, ' ').trim();
-          matchedTeacher = allTeachers.find(
-            (t) => String(t.name).toLowerCase().replace(/\s+/g, ' ').trim() === normItemName
-          );
-        }
-        return { ...item, teacherId: matchedTeacher?.id ?? undefined };
-      });
-
-      res.json({ ...payrollData, items: mappedItems, apiStatus: 'connected' });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error('[tahfidz/payroll] Proxy error:', message);
-      res.status(503).json({
-        error: `Gagal menghubungi server Tahfidz: ${message}`,
-        period: `${req.query.bulan}/${req.query.tahun}`,
-        totalUstadz: 0,
-        totalJP: 0,
-        totalSubuhJP: 0,
-        totalMaghribJP: 0,
-        totalHonor: 0,
-        generatedDate: new Date().toISOString(),
-        items: [],
-        apiStatus: 'disconnected',
-      });
+      const data = await readTahfidzPayroll(period);
+      const roster = await db.query.teachers.findMany({ columns: { id: true, name: true, username: true } });
+      res.json(linkTahfidzPayroll(data, roster));
+    } catch {
+      console.warn('[tahfidz/payroll] Integrasi rekap tidak tersedia atau data tidak valid.');
+      res.status(503).json({ error: 'Rekap honor Tahfidz belum tersedia. Tidak ada nominal yang disimpulkan.' });
     }
   });
 
@@ -1111,7 +1023,6 @@ async function startServer() {
           accountId: targetUser.id,
           updatedAt: now
         }).where(eq(schema.account.id, existingAccount.id));
-        console.log(`[AuthSync] Password updated for ${email} (teacher ${teacher.id})`);
       } else {
         const newAccountId = `acc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
         await db.insert(schema.account).values({
@@ -1124,10 +1035,9 @@ async function startServer() {
           createdAt: now,
           updatedAt: now,
         });
-        console.log(`[AuthSync] Credential account created for ${email} (teacher ${teacher.id})`);
       }
     } catch (err) {
-      console.error(`[AuthSync] Error syncing auth for teacher ${teacher.id} (${email}):`, err);
+      console.error('[AuthSync] Credential sync failed');
       throw err;
     }
   }
@@ -1219,7 +1129,8 @@ async function startServer() {
         month, now: new Date(), records: entries,
         schedules: sqliteDb.prepare(`
           SELECT s.id, s.day_of_week AS day, s.start_time AS start, s.end_time AS end,
-            s.teacher_id AS teacherId, t.name AS teacherName, s.unit, s.subject, s.class_name AS className
+            s.teacher_id AS teacherId, t.name AS teacherName, s.unit, s.subject, s.class_name AS className,
+            s.active_from AS activeFrom, s.active_until AS activeUntil
           FROM schedules s LEFT JOIN teachers t ON t.id = s.teacher_id
           WHERE ${academicScheduleCondition} AND (? = 'ALL' OR s.unit = ?)
             AND COALESCE(s.schedule_type, 'REGULER') = 'REGULER'
@@ -1248,8 +1159,14 @@ async function startServer() {
     }
   });
 
+  // Staff identity comes from the server session, never client directory inference.
+  app.get('/api/staff/me', requireStaff, (req, res) => {
+    const { id, name, role, unit } = (req as any).staff;
+    res.json({ id, name, role, unit });
+  });
+
   // Teachers
-  app.get('/api/teachers', async (req, res) => {
+  app.get('/api/teachers', requireStaff, async (req, res) => {
     try {
       const { unit } = req.query;
       let whereClause = undefined;
@@ -1259,7 +1176,7 @@ async function startServer() {
       const teachers = await db.query.teachers.findMany({
         where: whereClause
       });
-      res.json(teachers.map(withoutTeacherPassword));
+      res.json(teachers.map(teacher => teacherDirectoryRecord(teacher, (req as any).staff)));
     } catch (error) {
       console.error('Failed to fetch teachers:', error);
       res.status(500).json({ error: 'Failed to fetch teachers' });
@@ -1268,8 +1185,9 @@ async function startServer() {
 
   app.post('/api/teachers', requireStaff, requireAdmin, async (req, res) => {
     try {
-      if (req.body.password && req.body.password.length < 6) {
-        return res.status(400).json({ error: 'Password minimal 6 karakter.' });
+      if (req.body.password !== undefined && req.body.password !== '' &&
+          (typeof req.body.password !== 'string' || req.body.password.trim().length < 8 || req.body.password.length > 128)) {
+        return res.status(400).json({ error: 'Password harus 8–128 karakter.' });
       }
 
       let cleanUsername: string | null = null;
@@ -1433,7 +1351,50 @@ async function startServer() {
       });
       if (!existingTeacher) return res.status(404).json({ error: 'Data guru tidak ditemukan' });
 
-      // Only validate password if a non-empty new password is provided and different from existing
+      const updateData: Partial<typeof schema.teachers.$inferInsert> = {};
+      for (const key of ['nip', 'name', 'position', 'phone', 'avatarColor', 'avatarUrl', 'username'] as const) {
+        if (!(key in req.body)) continue;
+        const input = req.body[key];
+        if (input !== null && typeof input !== 'string') return res.status(400).json({ error: `Nilai ${key} tidak valid.` });
+        const value = typeof input === 'string' ? input.trim() : '';
+        if (key === 'nip' || key === 'name' || key === 'position') {
+          if (!value) return res.status(400).json({ error: `Nilai ${key} wajib diisi.` });
+          updateData[key] = value;
+        } else {
+          updateData[key] = (key === 'username' ? value.toLowerCase() : value) || null;
+        }
+      }
+      for (const key of ['baseSalary', 'hourlyRate', 'dailyTransport', 'monthlyTransport', 'monthlyMealAllowance'] as const) {
+        if (!(key in req.body)) continue;
+        const value = req.body[key];
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+          return res.status(400).json({ error: `Nilai ${key} harus bilangan bulat nonnegatif.` });
+        }
+        updateData[key] = value;
+      }
+      for (const key of ['role', 'unit'] as const) {
+        if (!(key in req.body)) continue;
+        const value = req.body[key];
+        if (typeof value !== 'string' || !(key === 'unit'
+          ? ['SMP', 'MA', 'PESANTREN', 'UMUM']
+          : ['ADMIN', 'GURU', 'KEPALA_SMP', 'KEPALA_MA', 'KEPALA_PESANTREN', 'STAFF', 'KETUA_SARPRAS', 'KEUANGAN']).includes(value) && value !== existingTeacher[key]) {
+          return res.status(400).json({ error: `Nilai ${key} tidak valid.` });
+        }
+        updateData[key] = value;
+      }
+      if ('isActive' in req.body) {
+        if (typeof req.body.isActive !== 'boolean') return res.status(400).json({ error: 'Status pegawai tidak valid.' });
+        updateData.isActive = req.body.isActive;
+      }
+      if (req.body.password !== undefined && req.body.password !== '' &&
+          (typeof req.body.password !== 'string' || req.body.password.trim().length < 8 || req.body.password.length > 128)) {
+        return res.status(400).json({ error: 'Password harus 8–128 karakter.' });
+      }
+      if (!Object.keys(updateData).length && !req.body.password) return res.json(withoutTeacherPassword(existingTeacher));
+      if (!Object.keys(updateData).length) {
+        await syncTeacherAuthAccount({ ...existingTeacher, password: req.body.password });
+        return res.json(withoutTeacherPassword(existingTeacher));
+      }
 
       const result = await db.update(schema.teachers).set(updateData).where(eq(schema.teachers.id, req.params.id)).returning();
       const updatedTeacher = result[0];
@@ -1470,8 +1431,9 @@ async function startServer() {
       if (!session.user.emailVerified) {
         return res.status(403).json({ error: 'Verifikasi email Google sebelum menghubungkan akun.' });
       }
-      const allTeachers = await db.query.teachers.findMany();
-      const matched = allTeachers.find(t => t.isActive && t.username?.trim().toLowerCase() === userEmail);
+      const allTeachers = await db.query.teachers.findMany({ columns: { id: true, isActive: true, username: true, role: true, name: true } });
+      const teachersByEmail = allTeachers.filter(t => t.isActive && typeof t.username === 'string' && t.username.trim().toLowerCase() === userEmail);
+      const matched = teachersByEmail.length === 1 ? teachersByEmail[0] : null;
 
       if (!matched) {
         return res.status(404).json({
@@ -1479,14 +1441,19 @@ async function startServer() {
         });
       }
 
-      // Link teacherId in user table
+      const existing = await db.query.user.findFirst({
+        where: eq(schema.user.id, session.user.id), columns: { teacherId: true },
+      });
+      if (!existing || (existing.teacherId && existing.teacherId !== matched.id)) {
+        return res.status(403).json({ error: 'Akun sudah terhubung ke pegawai lain.' });
+      }
+
+      // Link only the exact, verified email in the staff directory.
       await db.update(schema.user).set({
         teacherId: String(matched.id),
         updatedAt: new Date()
       }).where(eq(schema.user.id, session.user.id));
 
-
-      console.log(`[GoogleLink] Successfully linked ${userEmail} to teacher ${matched.name} (${matched.id})`);
 
       res.json({
         success: true,
@@ -1517,58 +1484,32 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/teachers/:id', requireStaff, requireAdmin, async (req, res) => {
+  app.post('/api/teachers/:id/deactivate', requireStaff, requireAdmin, (req: any, res) => {
+    const id = req.params.id;
+    if (id === req.staff.id) return res.status(409).json({ error: 'Administrator tidak dapat menonaktifkan akun sendiri.' });
     try {
-      const id = req.params.id;
-      if (id === 'all') {
-        await db.delete(schema.learningNeedRequests);
-        await db.delete(schema.journals);
-        await db.delete(schema.attendances);
-        await db.delete(schema.badalAssignments);
-        await db.delete(schema.schedules);
-        
-        // Delete all Better Auth records linked to teachers
-        await db.delete(schema.session);
-        await db.delete(schema.account);
-        await db.delete(schema.user);
-        
-        await db.delete(schema.teachers);
-        return res.json({ success: true, message: 'All teachers and related data deleted' });
-      }
-      
-      // Delete dependent records first to maintain relational integrity
-      await db.delete(schema.learningNeedRequests).where(eq(schema.learningNeedRequests.teacherId, id));
-      await db.delete(schema.journals).where(eq(schema.journals.teacherId, id));
-      await db.delete(schema.attendances).where(or(eq(schema.attendances.teacherId, id), eq(schema.attendances.actualTeacherId, id)));
-      await db.delete(schema.badalAssignments).where(or(eq(schema.badalAssignments.originalTeacherId, id), eq(schema.badalAssignments.badalTeacherId, id)));
-      await db.delete(schema.schedules).where(eq(schema.schedules.teacherId, id));
-      
-      // Delete dependent staff and student records
-      await db.delete(schema.staffTasks).where(eq(schema.staffTasks.staffId, id));
-      await db.delete(schema.kitchenMenus).where(eq(schema.kitchenMenus.staffId, id));
-      await db.delete(schema.staffExpenses).where(eq(schema.staffExpenses.reporterId, id));
-      await db.delete(schema.studentNotes).where(eq(schema.studentNotes.teacherId, id));
-
-      // Delete Better-Auth user if exists
-      const existingUser = await db.query.user.findFirst({ where: eq(schema.user.teacherId, id) });
-      if (existingUser) {
-        await db.delete(schema.session).where(eq(schema.session.userId, existingUser.id));
-        await db.delete(schema.account).where(eq(schema.account.userId, existingUser.id));
-        await db.delete(schema.user).where(eq(schema.user.id, existingUser.id));
-      }
-
-      await db.delete(schema.teachers).where(eq(schema.teachers.id, id));
-      res.json({ success: true });
-    } catch (error) {
-      console.error('Delete teacher error:', error);
-      res.status(500).json({ error: 'Failed to delete teacher' });
+      const changed = sqliteDb.transaction(() => {
+        const result = sqliteDb.prepare('UPDATE teachers SET is_active = 0 WHERE id = ?').run(id);
+        if (!result.changes) return false;
+        sqliteDb.prepare('DELETE FROM session WHERE user_id IN (SELECT id FROM user WHERE teacher_id = ?)').run(id);
+        return true;
+      }).immediate();
+      if (!changed) return res.status(404).json({ error: 'Pegawai tidak ditemukan.' });
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Akun belum dapat dinonaktifkan.' });
     }
   });
 
+  app.delete('/api/teachers/:id', requireStaff, requireAdmin, (_req, res) =>
+    res.status(405).json({ error: 'Penghapusan pegawai dinonaktifkan untuk menjaga riwayat. Gunakan Nonaktifkan akun.' }));
+
   // Schedules
-  app.get('/api/schedules', async (req, res) => {
+  app.get('/api/schedules', requireStaff, async (req, res) => {
     try {
-      const { teacherId, unit, scheduleType } = req.query;
+      const { teacherId, unit, scheduleType, month } = req.query;
+      const bounds = month === undefined ? null : (typeof month === 'string' ? selectedMonthBounds(month) : null);
+      if (month !== undefined && !bounds) return res.status(400).json({ error: 'Bulan harus dalam format YYYY-MM.' });
       const conditions = [];
 
       if (teacherId && teacherId !== 'ALL' && teacherId !== 'undefined' && teacherId !== '') {
@@ -1593,13 +1534,13 @@ async function startServer() {
       const schedules = await db.query.schedules.findMany({
         where: whereClause
       });
-      res.json(schedules);
+      res.json(bounds ? schedules.filter(s => (!s.activeFrom || s.activeFrom < bounds[1]) && (!s.activeUntil || bounds[0] < s.activeUntil)) : schedules);
     } catch (error) {
       res.status(500).json({ error: 'Failed to fetch schedules' });
     }
   });
 
-  app.post('/api/schedules', (req, res) => {
+  app.post('/api/schedules', requireStaff, requireAdmin, (req, res) => {
     try {
       const result = saveScheduleBatch([req.body]);
       if ('error' in result) return res.status(result.status).json({ error: result.error });
@@ -1610,7 +1551,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/schedules/bulk', (req, res) => {
+  app.post('/api/schedules/bulk', requireStaff, requireAdmin, (req, res) => {
     if (!Array.isArray(req.body) || req.body.length === 0 || req.body.length > 1000) {
       return res.status(400).json({ error: 'Impor memerlukan 1–1.000 baris jadwal' });
     }
@@ -1624,7 +1565,7 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/schedules/:id', (req, res) => {
+  app.patch('/api/schedules/:id', requireStaff, requireAdmin, (req, res) => {
     try {
       const result = saveScheduleBatch([req.body], req.params.id);
       if ('error' in result) return res.status(result.status).json({ error: result.error });
@@ -1635,26 +1576,39 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/schedules/:id', async (req, res) => {
+  // Semester preview and activation share the same validation and write transaction.
+  app.post('/api/schedules/semester/preview', requireStaff, requireAdmin, (req, res) => {
     try {
-      const id = req.params.id;
-      if (id !== 'all' && !sqliteDb.prepare(`SELECT 1 FROM schedules s WHERE ${academicScheduleCondition} AND s.id = ?`).get(id)) {
-        return res.status(404).json({ error: 'Jadwal pelajaran tidak ditemukan' });
-      }
-      const target = `SELECT s.id FROM schedules s WHERE ${academicScheduleCondition}${id === 'all' ? '' : ' AND s.id = ?'}`;
-      const args = id === 'all' ? [] : [id];
-      sqliteDb.transaction(() => {
-        // Keep staff and exam attendance, which are not managed from Jadwal Pelajaran.
-        sqliteDb.prepare(`DELETE FROM journals WHERE schedule_id IN (${target})`).run(...args);
-        sqliteDb.prepare(`DELETE FROM attendances WHERE schedule_id IN (${target})`).run(...args);
-        sqliteDb.prepare(`DELETE FROM badal_assignments WHERE schedule_id IN (${target})`).run(...args);
-        sqliteDb.prepare(`DELETE FROM schedules WHERE id IN (${target})`).run(...args);
-      })();
-      res.json({ success: true });
-    } catch (error) {
-      console.error('Delete schedule error:', error);
-      res.status(500).json({ error: 'Failed to delete schedule' });
+      const result = planSemesterImport(req.body, true);
+      if ('error' in result) return res.status(result.status).json({ error: result.error });
+      return res.json(result.plan);
+    } catch {
+      return res.status(500).json({ error: 'Pratinjau belum dapat dibuat.' });
     }
+  });
+
+  app.post('/api/schedules/semester/activate', requireStaff, requireAdmin, (req, res) => {
+    try {
+      const result = planSemesterImport(req.body, false);
+      if ('error' in result) return res.status(result.status).json({ error: result.error });
+      return res.json(result.plan);
+    } catch {
+      return res.status(500).json({ error: 'Aktivasi gagal. Tidak ada jadwal yang diubah.' });
+    }
+  });
+
+  app.post('/api/schedules/:id/retire', requireStaff, requireAdmin, (req, res) => {
+    try {
+      const result = retireSchedule(req.params.id, req.body?.effectiveDate);
+      if ('error' in result) return res.status(result.status).json({ error: result.error });
+      return res.json(result.rows[0]);
+    } catch {
+      return res.status(500).json({ error: 'Jadwal belum dapat diakhiri.' });
+    }
+  });
+
+  app.delete('/api/schedules/:id', requireStaff, requireAdmin, (_req, res) => {
+    return res.status(405).json({ error: 'Penghapusan jadwal KBM dinonaktifkan agar riwayat tetap utuh. Gunakan Akhiri Jadwal.' });
   });
 
   // Attendances
@@ -1738,7 +1692,7 @@ async function startServer() {
   app.post('/api/attendances', requireStaff, async (req: any, res) => {
     try {
       const { scheduleId, date, status, clockInTime, notes, location, teacherId, actualTeacherId } = req.body ?? {};
-      if (typeof scheduleId !== 'string' || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      if (typeof scheduleId !== 'string' || !validScheduleDate(date)) {
         return res.status(400).json({ error: 'Jadwal dan tanggal presensi tidak valid.' });
       }
 
@@ -1761,6 +1715,9 @@ async function startServer() {
         const existing = tx.query.attendances.findFirst({
           where: and(eq(schema.attendances.scheduleId, scheduleId), eq(schema.attendances.date, date))
         }).sync();
+        if (!existing && isAcademicSchedule(schedule) && !isScheduleEffective(schedule, date)) {
+          return { code: 409, error: 'Jadwal tidak aktif pada tanggal presensi.' };
+        }
         if (isClockIn && existing?.clockInTime && existing.actualTeacherId === staff.id) return { row: existing };
         if (isClockIn && existing && ['SELESAI', 'IZIN', 'SAKIT'].includes(existing.status)) {
           return { code: 409, error: 'Presensi jadwal ini sudah ditutup.' };
@@ -1770,13 +1727,13 @@ async function startServer() {
           const settings = tx.query.geofenceSettings.findFirst({ where: eq(schema.geofenceSettings.id, 'default_geofence') }).sync()
             ?? tx.query.geofenceSettings.findFirst().sync();
           const { latitude, longitude, accuracy } = location ?? {};
-          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+          if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
             return { code: 422, error: 'Ambil ulang lokasi GPS sebelum presensi.' };
           }
           if (!settings) return { code: 503, error: 'Pengaturan GPS belum tersedia. Coba lagi atau hubungi Admin.' };
-          const distance = calculateHaversineDistance(latitude, longitude, settings.latitude, settings.longitude);
-          const tolerance = Number.isFinite(accuracy) ? Math.max(0, Math.min(60, accuracy)) : 0;
-          if (settings.strictMode && distance - tolerance > settings.radiusMeters) {
+          const distance = calculateHaversineDistance(latitude, longitude, Number(settings.latitude), Number(settings.longitude));
+          const tolerance = typeof accuracy === 'number' && Number.isFinite(accuracy) ? Math.max(0, Math.min(60, accuracy)) : 0;
+          if (settings.strictMode && distance - tolerance > Number(settings.radiusMeters)) {
             return { code: 422, error: 'Lokasi di luar radius presensi. Coba ambil ulang GPS.' };
           }
         }
@@ -2139,7 +2096,7 @@ async function startServer() {
   });
 
   // Audit Logs
-  app.get('/api/audit-logs', async (req, res) => {
+  app.get('/api/audit-logs', requireStaff, requireAdmin, async (req, res) => {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
       const logs = await db.query.auditLogs.findMany({
@@ -2254,19 +2211,15 @@ async function startServer() {
 
   // Seed Initial Data if empty or missing usernames
   /** verifyStudentOwnership — pastikan studentId benar-benar milik wali ini */
-  const verifyStudentOwnership = async (parentId, studentId) => {
-    const relation = await db.query.studentParents.findFirst({
-      where: and(
-        eq(schema.studentParents.parentId, parentId),
-        eq(schema.studentParents.studentId, studentId)
-      )
-    });
-    return !!relation;
+  const verifyStudentOwnership = (parentId: unknown, studentId: unknown) => {
+    if (typeof parentId !== 'string' || typeof studentId !== 'string') return false;
+    return !!sqliteDb.prepare(`SELECT 1 FROM student_parents sp JOIN students s ON s.id = sp.student_id
+      WHERE sp.parent_id = ? AND s.id = ? LIMIT 1`).get(parentId, studentId);
   };
 
   async function requireLinkedStudent(req: any, res: any, next: any) {
     const parent = req.authenticatedParent;
-    if (!parent || parent.isNew || !await verifyStudentOwnership(parent.id, req.params.studentId)) {
+    if (!parent || parent.isNew || !verifyStudentOwnership(parent.id, req.params.studentId)) {
       return res.status(403).json({ error: 'Akses ditolak: bukan santri Anda.' });
     }
     next();
@@ -2280,7 +2233,7 @@ async function startServer() {
     try {
       const { payId, studentId } = req.params;
       const parent = (req as any).authenticatedParent;
-      const isOwner = await verifyStudentOwnership(parent.id, studentId);
+      const isOwner = verifyStudentOwnership(parent.id, studentId);
       if (!isOwner) return res.status(403).json({ error: 'Akses ditolak: bukan santri Anda.' });
       const { receiptUrl } = req.body ?? {};
       if (receiptUrl !== 'BAYAR_CASH' && !isPortalImage(receiptUrl)) {
@@ -2352,253 +2305,6 @@ async function startServer() {
     }
   });
 
-  // ====== TAHFIDZ PAYROLL INTEGRATION ======
-  const TAHFIDZ_API_URL = process.env.TAHFIDZ_API_URL || 'http://localhost:4000/api';
-  const TAHFIDZ_RATE_PER_JP = 40000; // Rp 40.000 per Jam Pelajaran
-
-  // Health check: is Tahfidz API reachable?
-  app.get('/api/tahfidz/status', async (req, res) => {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4000);
-      
-      // Ping /health or base API endpoint (does not require Auth token)
-      let response = await fetch(`${TAHFIDZ_API_URL}/health`, {
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' }
-      }).catch(() => null);
-
-      clearTimeout(timeout);
-
-      if (response && response.ok) {
-        return res.json({ connected: true, url: TAHFIDZ_API_URL });
-      }
-
-      // Fallback ping
-      const controller2 = new AbortController();
-      const timeout2 = setTimeout(() => controller2.abort(), 3000);
-      response = await fetch(`${TAHFIDZ_API_URL}/auth/me`, {
-        signal: controller2.signal
-      }).catch(() => null);
-      clearTimeout(timeout2);
-
-      // 401 or 200 means server IS running
-      if (response && (response.ok || response.status === 401)) {
-        return res.json({ connected: true, url: TAHFIDZ_API_URL });
-      }
-
-      res.json({ connected: false, url: TAHFIDZ_API_URL, message: 'Server tidak merespons' });
-    } catch (error) {
-      res.json({ connected: false, url: TAHFIDZ_API_URL, error: String(error) });
-    }
-  });
-
-  // Helper to obtain admin token from Tahfidz API if needed
-  async function getTahfidzToken(): Promise<string | null> {
-    try {
-      const { TAHFIDZ_API_USERNAME, TAHFIDZ_API_PASSWORD } = process.env;
-      if (!TAHFIDZ_API_USERNAME || !TAHFIDZ_API_PASSWORD) return null;
-      const res = await fetch(`${TAHFIDZ_API_URL}/auth/login`, {
-        signal: AbortSignal.timeout(2500),
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usernameOrEmail: TAHFIDZ_API_USERNAME, password: TAHFIDZ_API_PASSWORD })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return data.token || null;
-      }
-    } catch (e) {
-      // Ignore login error
-    }
-    return null;
-  }
-
-  // Fetch & calculate Tahfidz payroll for a given month/year
-  app.get('/api/tahfidz/payroll', requireStaff, requireAdmin, async (req, res) => {
-    try {
-      const bulan = parseInt(req.query.bulan as string) || (new Date().getMonth() + 1);
-      const tahun = parseInt(req.query.tahun as string) || new Date().getFullYear();
-
-      const startDate = `${tahun}-${String(bulan).padStart(2, '0')}-01`;
-      const endMonth = bulan === 12 ? 1 : bulan + 1;
-      const endYear = bulan === 12 ? tahun + 1 : tahun;
-      const endDate = `${endYear}-${String(endMonth).padStart(2, '0')}-01`;
-
-      let absensiData: any[] = [];
-      let apiStatus: 'connected' | 'disconnected' = 'disconnected';
-
-      // Attempt 1: Fetch via HTTP API
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000);
-
-        let token = req.headers.authorization?.replace('Bearer ', '') || null;
-        if (!token) {
-          token = await getTahfidzToken();
-        }
-
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-
-        const response = await fetch(`${TAHFIDZ_API_URL}/absensi?limit=10000`, {
-          signal: controller.signal,
-          headers
-        });
-        clearTimeout(timeout);
-
-        if (response.ok) {
-          const result = await response.json();
-          absensiData = result.data || result || [];
-          apiStatus = 'connected';
-        } else if (response.status === 401) {
-          apiStatus = 'connected'; // Server is up but auth required
-        }
-      } catch (fetchError) {
-        console.warn('Tahfidz HTTP API fetch failed, checking local database fallback...');
-      }
-
-      // Attempt 2: Try direct SQLite read if HTTP failed or returned empty
-      if (absensiData.length === 0) {
-        const possibleDbPaths = [
-          '../scratch/Aplikasi-Tahfidz-BQA/server/data/bqa.db',
-          '../Aplikasi-Tahfidz-BQA/server/data/bqa.db',
-          './data/tahfidz.db',
-          'C:/Users/hudza/.gemini/antigravity-ide/brain/34e32b61-c544-4fa1-92b0-f688ce947898/scratch/Aplikasi-Tahfidz-BQA/server/data/bqa.db'
-        ];
-        
-        for (const dbPath of possibleDbPaths) {
-          try {
-            const fs = await import('fs');
-            if (fs.existsSync(dbPath)) {
-              const BetterSqlite = (await import('better-sqlite3')).default;
-              const tDb = new BetterSqlite(dbPath, { readonly: true });
-              absensiData = tDb.prepare('SELECT * FROM absensi_ustadz').all() || [];
-              tDb.close();
-              if (absensiData.length > 0) {
-                apiStatus = 'connected';
-                break;
-              }
-            }
-          } catch (e) {
-            // Ignore SQLite fallback errors
-          }
-        }
-      }
-
-      // Filter by the requested month/year
-      const monthlyRecords = absensiData.filter((record: any) => {
-        if (!record.tanggal) return false;
-        return record.tanggal >= startDate && record.tanggal < endDate;
-      });
-
-      // Group by ustadz username and calculate payroll
-      const ustadzMap = new Map<string, {
-        nama: string;
-        username: string;
-        halqah: string;
-        subuhHadir: number;
-        maghribHadir: number;
-        subuhIzin: number;
-        maghribIzin: number;
-        subuhSakit: number;
-        maghribSakit: number;
-        presentDates: Set<string>;
-      }>();
-
-      for (const record of monthlyRecords) {
-        const key = record.username || record.nama;
-        if (!ustadzMap.has(key)) {
-          ustadzMap.set(key, {
-            nama: record.nama || key,
-            username: record.username || key,
-            halqah: record.halqah || 'Halqah Utama',
-            subuhHadir: 0,
-            maghribHadir: 0,
-            subuhIzin: 0,
-            maghribIzin: 0,
-            subuhSakit: 0,
-            maghribSakit: 0,
-            presentDates: new Set<string>(),
-          });
-        }
-
-        const entry = ustadzMap.get(key)!;
-        const sesi = record.sesi as string;
-        const status = record.status as string;
-
-        if (sesi === 'Subuh') {
-          if (status === 'Hadir') { entry.subuhHadir++; entry.presentDates.add(record.tanggal); }
-          else if (status === 'Izin') entry.subuhIzin++;
-          else if (status === 'Sakit') entry.subuhSakit++;
-        } else if (sesi === 'Maghrib') {
-          if (status === 'Hadir') { entry.maghribHadir++; entry.presentDates.add(record.tanggal); }
-          else if (status === 'Izin') entry.maghribIzin++;
-          else if (status === 'Sakit') entry.maghribSakit++;
-        }
-      }
-
-      // Try to map Tahfidz usernames to HRIS teacher IDs
-      const teachersList = await db.query.teachers.findMany();
-
-      const bulanNames = [
-        '', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-      ];
-      const periodLabel = `${bulanNames[bulan]} ${tahun}`;
-
-      const items = Array.from(ustadzMap.values()).map((entry) => {
-        const totalJP = entry.subuhHadir + entry.maghribHadir;
-        const totalHonor = totalJP * TAHFIDZ_RATE_PER_JP;
-
-        const matchedTeacher = teachersList.find(t =>
-          (t.username && String(t.username).toLowerCase() === String(entry.username).toLowerCase()) ||
-          String(t.name).toLowerCase() === String(entry.nama).toLowerCase()
-        );
-
-        return {
-          teacherName: entry.nama,
-          teacherUsername: entry.username,
-          teacherId: matchedTeacher?.id || undefined,
-          halqah: entry.halqah,
-          period: periodLabel,
-          totalSubuhHadir: entry.subuhHadir,
-          totalMaghribHadir: entry.maghribHadir,
-          totalSubuhIzin: entry.subuhIzin,
-          totalMaghribIzin: entry.maghribIzin,
-          totalSubuhSakit: entry.subuhSakit,
-          totalMaghribSakit: entry.maghribSakit,
-          totalJP,
-          ratePerJP: TAHFIDZ_RATE_PER_JP,
-          totalHonor,
-          presentDates: Array.from(entry.presentDates),
-        };
-      });
-
-      items.sort((a, b) => a.teacherName.localeCompare(b.teacherName));
-
-      const totalJP = items.reduce((s, i) => s + i.totalJP, 0);
-      const totalSubuhJP = items.reduce((s, i) => s + i.totalSubuhHadir, 0);
-      const totalMaghribJP = items.reduce((s, i) => s + i.totalMaghribHadir, 0);
-      const totalHonor = items.reduce((s, i) => s + i.totalHonor, 0);
-
-      res.json({
-        period: periodLabel,
-        totalUstadz: items.length,
-        totalJP,
-        totalSubuhJP,
-        totalMaghribJP,
-        totalHonor,
-        generatedDate: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
-        items,
-        apiStatus,
-      });
-    } catch (error) {
-      console.error('Tahfidz payroll calculation error:', error);
-      res.status(500).json({ error: 'Failed to calculate Tahfidz payroll' });
-    }
-  });
-
   // WhatsApp Integration
   async function sendWhatsApp(target: string, message: string) {
     const apiKey = process.env.WA_GATEWAY_API_KEY;
@@ -2642,12 +2348,10 @@ async function startServer() {
   });
 
   // Automatic Reminder: Attendance (Check for missing clock-ins for today's current session)
-  app.post('/api/whatsapp/reminders/attendance', async (req, res) => {
+  app.post('/api/whatsapp/reminders/attendance', requireStaff, requireAdmin, async (_req, res) => {
     try {
-      const today = new Date().toISOString().split('T')[0];
-      const daysIndo: Record<number, string> = { 0: 'Ahad', 1: 'Senin', 2: 'Selasa', 3: 'Rabu', 4: 'Kamis', 5: 'Jumat', 6: 'Sabtu' };
-      const currentDayIndo = daysIndo[new Date().getDay()];
-      
+      const { date: today, weekday: currentDayIndo } = getWibClock();
+
       // Get all schedules for today
       const todaySchedules = await db.query.schedules.findMany({
         where: eq(schema.schedules.dayOfWeek, currentDayIndo as any)
@@ -2668,6 +2372,7 @@ async function startServer() {
       const notificationsSent = [];
 
       for (const schedule of todaySchedules) {
+        if (!isAcademicSchedule(schedule) || !isScheduleEffective(schedule, today)) continue;
         // Only remind for schedules active in current academic mode
         const activeMode = getActiveUnitMode(schedule.unit);
         const schedType = (schedule as any).scheduleType || 'REGULER';
@@ -2965,7 +2670,7 @@ async function startServer() {
   // ==========================================
   // Academic Settings API (Unit Exam/Reguler Transition)
   // ==========================================
-  app.get('/api/settings/academic', async (req, res) => {
+  app.get('/api/settings/academic', requireStaff, async (req, res) => {
     try {
       let settings: any = await db.query.academicSettings.findFirst({
         where: eq(schema.academicSettings.id, 'default_academic')
@@ -2998,7 +2703,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/settings/academic', async (req, res) => {
+  app.post('/api/settings/academic', requireStaff, requireAdmin, async (req, res) => {
     try {
       const {
         id = 'default_academic',
@@ -3070,7 +2775,7 @@ async function startServer() {
   // ==========================================
 
   // --- EXAM EVENTS ---
-  app.get('/api/exam-events', async (req, res) => {
+  app.get('/api/exam-events', requireStaff, async (req, res) => {
     try {
       const { unit, status } = req.query;
       let events = await db.query.examEvents.findMany({
@@ -3089,74 +2794,71 @@ async function startServer() {
     }
   });
 
-  app.post('/api/exam-events', async (req, res) => {
+  app.post('/api/exam-events', requireStaff, requireAdmin, async (req, res) => {
     try {
-      const { title, type, unit, startDate, endDate, defaultSessionRate, status } = req.body;
-      const id = `EVT-${Date.now()}`;
-      const newEvent = await db.insert(schema.examEvents).values({
-        id,
-        title: title || 'Ujian Tengah Semester',
-        type: type || 'UTS',
-        unit: unit || 'PESANTREN',
-        startDate: startDate || new Date().toISOString().slice(0, 10),
-        endDate: endDate || new Date().toISOString().slice(0, 10),
-        defaultSessionRate: defaultSessionRate ? Number(defaultSessionRate) : null,
-        status: status || 'ACTIVE',
-        createdAt: new Date()
+      const { title, type, unit, startDate, endDate, defaultSessionRate, status } = req.body ?? {};
+      if (typeof title !== 'string' || !title.trim() || !isAcademicUnit(unit) || !validScheduleDate(startDate)
+        || !validScheduleDate(endDate) || endDate < startDate || !['UTS','UAS','TO'].includes(type)) {
+        return res.status(400).json({ error: 'Nama, tipe, unit, atau periode kegiatan ujian tidak valid.' });
+      }
+      if (defaultSessionRate != null && defaultSessionRate !== '' && (!/^\d+$/.test(String(defaultSessionRate)) || !Number.isSafeInteger(Number(defaultSessionRate)))) {
+        return res.status(400).json({ error: 'Honor khusus harus angka rupiah bulat.' });
+      }
+      const [event] = await db.insert(schema.examEvents).values({
+        id: `EVT-${randomUUID()}`, title: title.trim(), type, unit, startDate, endDate,
+        defaultSessionRate: defaultSessionRate ? Number(defaultSessionRate) : null, status: status || 'ACTIVE', createdAt: new Date(),
       }).returning();
-      res.json(newEvent[0]);
-    } catch (error) {
-      console.error('Failed to create exam event:', error);
-      res.status(500).json({ error: 'Failed to create exam event', details: String(error) });
+      return res.json(event);
+    } catch {
+      return res.status(500).json({ error: 'Gagal membuat kegiatan ujian.' });
     }
   });
 
-  app.patch('/api/exam-events/:id', async (req, res) => {
+  function respondExamError(res: any, error: unknown, fallback: string) {
+    const known = examStoreError(error);
+    return res.status(known?.[0] ?? 500).json({ error: known?.[1] ?? fallback });
+  }
+
+  app.patch('/api/exam-events/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { id } = req.params;
-      const updates = { ...req.body };
-      delete updates.id;
-      delete updates.createdAt;
-      if (updates.defaultSessionRate !== undefined) {
-        updates.defaultSessionRate = updates.defaultSessionRate ? Number(updates.defaultSessionRate) : null;
+      const existing = await db.query.examEvents.findFirst({ where: eq(schema.examEvents.id, id) });
+      if (!existing) return res.status(404).json({ error: 'Kegiatan ujian tidak ditemukan.' });
+      const { title, type, unit, startDate, endDate, status, defaultSessionRate } = { ...existing, ...req.body };
+      if (typeof title !== 'string' || !title.trim() || !isAcademicUnit(unit) || !validScheduleDate(startDate)
+        || !validScheduleDate(endDate) || endDate < startDate || !['UTS','UAS','TO'].includes(type)) {
+        return res.status(400).json({ error: 'Nama, tipe, unit, atau periode kegiatan ujian tidak valid.' });
       }
-      const updated = await db.update(schema.examEvents)
-        .set(updates)
-        .where(eq(schema.examEvents.id, id))
-        .returning();
-      res.json(updated[0]);
+      if (defaultSessionRate != null && defaultSessionRate !== '' && (!/^\d+$/.test(String(defaultSessionRate)) || !Number.isSafeInteger(Number(defaultSessionRate)))) {
+        return res.status(400).json({ error: 'Honor khusus harus angka rupiah bulat.' });
+      }
+      const [event] = await db.update(schema.examEvents).set({
+        title: title.trim(), type, unit, startDate, endDate, status,
+        defaultSessionRate: defaultSessionRate ? Number(defaultSessionRate) : null,
+      }).where(eq(schema.examEvents.id, id)).returning();
+      return res.json(event);
     } catch (error) {
-      console.error('Failed to update exam event:', error);
-      res.status(500).json({ error: 'Failed to update exam event' });
+      return respondExamError(res, error, 'Gagal memperbarui kegiatan ujian.');
     }
   });
 
-  app.delete('/api/exam-events/:id', async (req, res) => {
+  app.delete('/api/exam-events/:id', requireStaff, requireAdmin, (req, res) => {
     try {
-      const { id } = req.params;
-      const sessions = await db.query.examSessions.findMany({
-        where: eq(schema.examSessions.eventId, id)
-      });
-      const sessionIds = sessions.map(s => s.id);
-      for (const sId of sessionIds) {
-        await db.delete(schema.examReports).where(eq(schema.examReports.sessionId, sId));
-        await db.delete(schema.examProctors).where(eq(schema.examProctors.sessionId, sId));
-        await db.delete(schema.attendances).where(eq(schema.attendances.examSessionId, sId));
-        await db.delete(schema.examSessions).where(eq(schema.examSessions.id, sId));
-      }
-      await db.delete(schema.examEvents).where(eq(schema.examEvents.id, id));
-      res.json({ success: true });
+      deleteUnrecordedExam(req.params.id, 'event');
+      return res.json({ success: true });
     } catch (error) {
-      console.error('Failed to delete exam event:', error);
-      res.status(500).json({ error: 'Failed to delete exam event' });
+      return respondExamError(res, error, 'Gagal menghapus kegiatan ujian.');
     }
   });
 
   // --- EXAM SESSIONS ---
-  app.get('/api/exam-sessions', async (req, res) => {
+  app.get('/api/exam-sessions', requireStaff, async (req, res) => {
     try {
-      const { eventId, date, unit, teacherId } = req.query;
+      const { eventId, date, unit, teacherId, month } = req.query;
+      const bounds = month === undefined ? null : (typeof month === 'string' ? selectedMonthBounds(month) : null);
+      if (month !== undefined && !bounds) return res.status(400).json({ error: 'Bulan harus dalam format YYYY-MM.' });
       let sessions = await db.query.examSessions.findMany();
+      if (bounds) sessions = sessions.filter(s => s.date >= bounds[0] && s.date < bounds[1]);
 
       if (eventId && eventId !== 'ALL') {
         sessions = sessions.filter(s => s.eventId === eventId);
@@ -3176,7 +2878,7 @@ async function startServer() {
       ]);
 
       const eventsMap = new Map(allEvents.map(e => [e.id, e]));
-      const teachersMap = new Map(allTeachers.map(t => [t.id, t]));
+      const teachersMap = new Map(allTeachers.map(t => [t.id, { id: t.id, name: t.name, unit: t.unit, position: t.position }]));
 
       if (unit && unit !== 'ALL') {
         sessions = sessions.filter(s => {
@@ -3199,7 +2901,7 @@ async function startServer() {
 
           let rep = undefined;
           if (att) {
-            rep = allReports.find(r => r.attendanceId === att.id || r.sessionId === sess.id);
+            rep = allReports.find(r => r.attendanceId === att.id);
           } else {
             rep = allReports.find(r => r.sessionId === sess.id && r.proctorId === p.id);
           }
@@ -3238,162 +2940,38 @@ async function startServer() {
     }
   });
 
-  app.post('/api/exam-sessions', async (req, res) => {
+  app.post('/api/exam-sessions', requireStaff, requireAdmin, (req, res) => {
     try {
-      const {
-        eventId,
-        date,
-        dayOfWeek,
-        sessionName,
-        startTime,
-        endTime,
-        durationMinutes,
-        subject,
-        targetClass,
-        roomName,
-        customRate,
-        proctorTeacherIds = []
-      } = req.body;
-
-      const sessionId = `EXS-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-      
-      const newSession = await db.insert(schema.examSessions).values({
-        id: sessionId,
-        eventId,
-        date,
-        dayOfWeek,
-        sessionName,
-        startTime,
-        endTime,
-        durationMinutes: durationMinutes ? Number(durationMinutes) : 90,
-        subject,
-        targetClass,
-        roomName,
-        customRate: customRate ? Number(customRate) : null
-      }).returning();
-
-      const createdProctors = [];
-      for (let i = 0; i < proctorTeacherIds.length; i++) {
-        const teacherId = proctorTeacherIds[i];
-        if (!teacherId) continue;
-        const proctorId = `EXP-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 4)}`;
-        const role = i === 0 ? 'PENGAWAS_1' : 'PENGAWAS_2';
-        const [proc] = await db.insert(schema.examProctors).values({
-          id: proctorId,
-          sessionId,
-          teacherId,
-          role,
-          status: 'ASSIGNED',
-          createdAt: new Date()
-        }).returning();
-        createdProctors.push(proc);
-      }
-
-      res.json({
-        ...newSession[0],
-        proctors: createdProctors
-      });
+      return res.json(saveExamSessions(req.body?.eventId, [req.body])[0]);
     } catch (error) {
-      console.error('Failed to create exam session:', error);
-      res.status(500).json({ error: 'Failed to create exam session', details: String(error) });
+      return respondExamError(res, error, 'Gagal menambahkan sesi ujian.');
     }
   });
 
-  // Bulk Upload Sessions & Proctors
-  app.post('/api/exam-sessions/bulk', async (req, res) => {
+  app.post('/api/exam-sessions/bulk', requireStaff, requireAdmin, (req, res) => {
     try {
-      const { eventId, sessions = [] } = req.body;
-      if (!eventId || !Array.isArray(sessions) || sessions.length === 0) {
-        return res.status(400).json({ error: 'Missing eventId or sessions list' });
-      }
-
-      const allTeachers = await db.query.teachers.findMany();
-      const teacherMapByName = new Map(allTeachers.map(t => [t.name.toLowerCase().trim(), t.id]));
-      const teacherMapByNip = new Map(allTeachers.map(t => [t.nip.trim(), t.id]));
-
-      let insertedSessionsCount = 0;
-      let insertedProctorsCount = 0;
-
-      for (let idx = 0; idx < sessions.length; idx++) {
-        const item = sessions[idx];
-        const sessionId = `EXS-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 6)}`;
-        
-        await db.insert(schema.examSessions).values({
-          id: sessionId,
-          eventId,
-          date: item.date,
-          dayOfWeek: item.dayOfWeek || 'SENIN',
-          sessionName: item.sessionName || 'Sesi Ujian',
-          startTime: item.startTime || '07:30',
-          endTime: item.endTime || '09:00',
-          durationMinutes: item.durationMinutes ? Number(item.durationMinutes) : 90,
-          subject: item.subject,
-          targetClass: item.targetClass || '-',
-          roomName: item.roomName || 'Ruang Ujian',
-          customRate: item.customRate ? Number(item.customRate) : null
-        });
-        insertedSessionsCount++;
-
-        const proctorIdsToAssign: string[] = [];
-        if (Array.isArray(item.proctorTeacherIds)) {
-          for (const tid of item.proctorTeacherIds) {
-            if (tid && !proctorIdsToAssign.includes(tid)) proctorIdsToAssign.push(tid);
-          }
-        }
-        if (Array.isArray(item.proctorNames)) {
-          for (const name of item.proctorNames) {
-            if (!name) continue;
-            const tid = teacherMapByName.get(name.toLowerCase().trim()) || teacherMapByNip.get(name.trim());
-            if (tid && !proctorIdsToAssign.includes(tid)) {
-              proctorIdsToAssign.push(tid);
-            }
-          }
-        }
-
-        for (let i = 0; i < proctorIdsToAssign.length; i++) {
-          const teacherId = proctorIdsToAssign[i];
-          const proctorId = `EXP-${Date.now()}-${idx}-${i}-${Math.random().toString(36).substr(2, 4)}`;
-          await db.insert(schema.examProctors).values({
-            id: proctorId,
-            sessionId,
-            teacherId,
-            role: i === 0 ? 'PENGAWAS_1' : 'PENGAWAS_2',
-            status: 'ASSIGNED',
-            createdAt: new Date()
-          });
-          insertedProctorsCount++;
-        }
-      }
-
-      res.json({
-        success: true,
-        sessionsCount: insertedSessionsCount,
-        proctorsCount: insertedProctorsCount
-      });
+      const { eventId, sessions, newEvent } = req.body ?? {};
+      if (!Array.isArray(sessions)) return res.status(400).json({ error: 'Daftar sesi tidak valid.' });
+      const rows = saveExamSessions(eventId, sessions, newEvent);
+      return res.json({ success: true, sessionsCount: rows.length, proctorsCount: rows.reduce((n, row) => n + row.proctors.length, 0) });
     } catch (error) {
-      console.error('Failed to bulk upload exam sessions:', error);
-      res.status(500).json({ error: 'Failed to bulk upload exam sessions', details: String(error) });
+      return respondExamError(res, error, 'Impor ujian gagal. Tidak ada sesi dari berkas ini yang disimpan.');
     }
   });
 
-  app.delete('/api/exam-sessions/:id', async (req, res) => {
+  app.delete('/api/exam-sessions/:id', requireStaff, requireAdmin, (req, res) => {
     try {
-      const { id } = req.params;
-      await db.delete(schema.examReports).where(eq(schema.examReports.sessionId, id));
-      await db.delete(schema.examProctors).where(eq(schema.examProctors.sessionId, id));
-      await db.delete(schema.attendances).where(eq(schema.attendances.examSessionId, id));
-      await db.delete(schema.examSessions).where(eq(schema.examSessions.id, id));
-      res.json({ success: true });
+      deleteUnrecordedExam(req.params.id, 'session');
+      return res.json({ success: true });
     } catch (error) {
-      console.error('Failed to delete exam session:', error);
-      res.status(500).json({ error: 'Failed to delete exam session' });
+      return respondExamError(res, error, 'Gagal menghapus sesi ujian.');
     }
   });
 
   // Quick Badal Assignment for Exam Proctor
-  app.post('/api/exam-proctors/assign-badal', async (req, res) => {
+  app.post('/api/exam-proctors/assign-badal', requireStaff, async (req: any, res) => {
     try {
-      const { proctorId, replacementTeacherId, reason, assignedBy } = req.body;
+      const { proctorId, replacementTeacherId, reason } = req.body;
       if (!proctorId || !replacementTeacherId) {
         return res.status(400).json({ error: 'Missing proctorId or replacementTeacherId' });
       }
@@ -3405,6 +2983,10 @@ async function startServer() {
         return res.status(404).json({ error: 'Proctor assignment not found' });
       }
 
+      const examination = sqliteDb.prepare(`SELECT e.unit FROM exam_sessions s JOIN exam_events e ON e.id=s.event_id WHERE s.id=?`).get(proctor.sessionId) as { unit: string } | undefined;
+      if (req.staff.role !== 'ADMIN' && req.staff.role !== `KEPALA_${examination?.unit}`) {
+        return res.status(403).json({ error: 'Akses khusus admin atau kepala unit ujian.' });
+      }
       const updated = await db.update(schema.examProctors)
         .set({
           status: 'REPLACED',
@@ -3417,9 +2999,9 @@ async function startServer() {
       try {
         await db.insert(schema.auditLogs).values({
           id: `LOG-${Date.now()}`,
-          userId: assignedBy || 'ADMIN',
-          userName: 'Admin / Kepsek',
-          userRole: 'KEPSEK',
+          userId: req.staff.id,
+          userName: req.staff.name,
+          userRole: req.staff.role,
           action: 'ASSIGN_EXAM_BADAL',
           category: 'ATTENDANCE',
           details: `Penunjukan Badal Pengawas: Proctor ${proctorId} digantikan oleh ${replacementTeacherId} alasan: ${reason || '-'}`,
@@ -3431,164 +3013,101 @@ async function startServer() {
       res.json(updated[0]);
     } catch (error) {
       console.error('Failed to assign exam badal:', error);
-      res.status(500).json({ error: 'Failed to assign exam badal' });
+      return respondExamError(res, error, 'Gagal menetapkan pengawas pengganti.');
     }
   });
 
   // Clock In for Exam Proctor (GPS + 5 Min Punctuality Tolerance)
-  app.post('/api/exam-attendances/clock-in', requireStaff, async (req: any, res) => {
+  app.post('/api/exam-attendances/clock-in', requireStaff, (req: any, res) => {
     try {
-      const { sessionId, proctorId, clockInTime, location, photoUrl } = req.body;
+      const { sessionId, proctorId, location } = req.body ?? {};
       const teacherId = req.staff.id;
-      if (!sessionId || !teacherId) {
-        return res.status(400).json({ error: 'Missing sessionId or teacherId' });
-      }
-
-      const session = await db.query.examSessions.findFirst({
-        where: eq(schema.examSessions.id, sessionId)
-      });
-      if (!session) {
-        return res.status(404).json({ error: 'Exam session not found' });
-      }
-
-      const teacher = await db.query.teachers.findFirst({
-        where: eq(schema.teachers.id, teacherId)
-      });
-
-      let proctor = null;
-      if (proctorId) {
-        proctor = await db.query.examProctors.findFirst({
-          where: eq(schema.examProctors.id, proctorId)
-        });
-      } else {
-        proctor = await db.query.examProctors.findFirst({
-          where: and(
-            eq(schema.examProctors.sessionId, sessionId),
-            or(
-              eq(schema.examProctors.teacherId, teacherId),
-              eq(schema.examProctors.replacementTeacherId, teacherId)
-            )
-          )
-        });
-      }
-
-      const isBadal = proctor && proctor.replacementTeacherId === teacherId;
-      const originalTeacherId = proctor ? proctor.teacherId : teacherId;
-
-      const actualClockIn = clockInTime || new Date().toTimeString().slice(0, 5);
-      const scheduledStartTime = session.startTime || '07:30';
-
-      const penaltyData = calculateLatePenalty(
-        actualClockIn,
-        scheduledStartTime,
-        teacher?.dailyTransport || 10000,
-        Math.round((session.durationMinutes || 90) / 45),
-        teacher?.hourlyRate || 40000
-      );
-
-      let existingAtt = await db.query.attendances.findFirst({
-        where: and(
-          eq(schema.attendances.examSessionId, sessionId),
-          eq(schema.attendances.actualTeacherId, teacherId)
-        )
-      });
-
-      let savedAtt;
-      if (existingAtt) {
-        const [updated] = await db.update(schema.attendances)
-          .set({
-            clockInTime: actualClockIn,
-            clockInLocation: location ? (typeof location === 'string' ? location : JSON.stringify(location)) : existingAtt.clockInLocation,
-            clockInPhoto: photoUrl || existingAtt.clockInPhoto,
-            lateMinutes: penaltyData.lateMinutes,
-            lateCategory: penaltyData.category,
-            latePenalty: penaltyData.penalty,
-            isLate: penaltyData.penalty > 0,
-            status: existingAtt.status === 'SELESAI' ? 'SELESAI' : 'HADIR_JURNAL_KOSONG'
-          })
-          .where(eq(schema.attendances.id, existingAtt.id))
-          .returning();
-        savedAtt = updated;
-      } else {
-        const attId = `ATT-EXAM-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-        const [inserted] = await db.insert(schema.attendances).values({
-          id: attId,
-          scheduleId: null,
-          teacherId: originalTeacherId,
-          actualTeacherId: teacherId,
-          isBadal: !!isBadal,
-          date: session.date,
-          clockInTime: actualClockIn,
-          clockInLocation: location ? (typeof location === 'string' ? location : JSON.stringify(location)) : null,
-          clockInPhoto: photoUrl || null,
-          lateMinutes: penaltyData.lateMinutes,
-          lateCategory: penaltyData.category,
-          latePenalty: penaltyData.penalty,
-          isLate: penaltyData.penalty > 0,
-          status: 'HADIR_JURNAL_KOSONG',
-          attendanceType: 'PENGAWAS_UJIAN',
-          examSessionId: sessionId,
-          examProctorId: proctor?.id || null,
-          notes: isBadal ? `Badal Pengawas Ujian (${session.subject})` : `Pengawas Ujian (${session.subject})`
-        }).returning();
-        savedAtt = inserted;
-      }
-
-      res.json(savedAtt);
-    } catch (error) {
-      console.error('Failed to clock in exam proctor:', error);
-      res.status(500).json({ error: 'Failed to clock in exam proctor', details: String(error) });
+      if (typeof sessionId !== 'string') return res.status(400).json({ error: 'Pilih sesi ujian.' });
+      const outcome = db.transaction(tx => {
+        const session = tx.query.examSessions.findFirst({ where: eq(schema.examSessions.id, sessionId) }).sync();
+        if (!session) return { status: 404, error: 'Sesi ujian tidak ditemukan.' };
+        const proctors = tx.query.examProctors.findMany({ where: eq(schema.examProctors.sessionId, sessionId) }).sync();
+        const proctor = proctors.find(p => (!proctorId || p.id === proctorId) && (p.replacementTeacherId || p.teacherId) === teacherId);
+        if (!proctor) return { status: 403, error: 'Anda bukan pengawas pada sesi ini.' };
+        const existing = tx.query.attendances.findFirst({ where: and(
+          eq(schema.attendances.examSessionId, sessionId), eq(schema.attendances.actualTeacherId, teacherId),
+        ) }).sync();
+        if (existing?.clockInTime) return { row: existing };
+        const clock = getWibClock();
+        const now = clockMinutes(clock.time)!, start = clockMinutes(session.startTime), end = clockMinutes(session.endTime);
+        if (clock.date !== session.date || start === null || end === null || now < start - 15 || now >= end) {
+          return { status: 409, error: 'Presensi dibuka 15 menit sebelum mulai hingga sesi selesai (WIB).' };
+        }
+        const { latitude, longitude, accuracy } = location ?? {};
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+          return { status: 422, error: 'Ambil ulang lokasi GPS sebelum presensi.' };
+        }
+        const settings = tx.query.geofenceSettings.findFirst({ where: eq(schema.geofenceSettings.id, 'default_geofence') }).sync()
+          ?? tx.query.geofenceSettings.findFirst().sync();
+        if (!settings) return { status: 503, error: 'Pengaturan GPS belum tersedia.' };
+        const tolerance = Number.isFinite(accuracy) ? Math.max(0, Math.min(60, Number(accuracy))) : 0;
+        if (settings.strictMode && calculateHaversineDistance(latitude, longitude, Number(settings.latitude), Number(settings.longitude)) - tolerance > Number(settings.radiusMeters)) {
+          return { status: 422, error: 'Lokasi di luar radius presensi.' };
+        }
+        const teacher = tx.query.teachers.findFirst({ where: eq(schema.teachers.id, teacherId) }).sync();
+        if (!teacher) return { status: 404, error: 'Data pengawas tidak ditemukan.' };
+        const penalty = calculateLatePenalty(clock.time, session.startTime, teacher.dailyTransport,
+          Math.max(1, Math.round(session.durationMinutes / 45)), teacher.hourlyRate);
+        const values = {
+          clockInTime: clock.time, lateMinutes: penalty.lateMinutes, lateCategory: penalty.category, latePenalty: penalty.penalty,
+          status: 'HADIR_JURNAL_KOSONG', recordedByTeacherId: teacherId,
+        };
+        if (existing) return { row: tx.update(schema.attendances).set(values).where(eq(schema.attendances.id, existing.id)).returning().get() };
+        // Existing SQLite files have a NOT NULL attendance.schedule_id. Use a non-academic FK anchor
+        // so this deployment does not rebuild and risk an existing attendance table.
+        const anchor = `SCHED-EXAM-${proctor.teacherId}`;
+        tx.insert(schema.schedules).values({
+          id: anchor, teacherId: proctor.teacherId, unit: 'UMUM', subject: 'Pengawasan ujian',
+          className: 'Pengawas ujian', room: '-', dayOfWeek: clock.weekday, startTime: session.startTime, endTime: session.endTime, hours: 0,
+        }).onConflictDoNothing().run();
+        return { row: tx.insert(schema.attendances).values({
+          ...values, id: `ATT-EXAM-${randomUUID()}`, scheduleId: anchor, teacherId: proctor.teacherId, actualTeacherId: teacherId,
+          isBadal: proctor.teacherId !== teacherId, date: session.date, attendanceType: 'PENGAWAS_UJIAN',
+          examSessionId: sessionId, examProctorId: proctor.id,
+        }).returning().get() };
+      }, { behavior: 'immediate' });
+      if ('error' in outcome) return res.status(outcome.status!).json({ error: outcome.error });
+      return res.json(outcome.row);
+    } catch {
+      return res.status(500).json({ error: 'Gagal menyimpan presensi pengawas.' });
     }
   });
 
-  // Submit Exam Report (Berita Acara Pengawasan / BAP)
-  app.post('/api/exam-reports', async (req, res) => {
+  // Submit Exam Report (Berita Acara Pengawasan / BAP).
+  app.post('/api/exam-reports', requireStaff, (req: any, res) => {
     try {
-      const {
-        sessionId,
-        attendanceId,
-        proctorId,
-        totalSantri,
-        presentCount,
-        absentCount,
-        sickCount,
-        permitCount,
-        violationNotes,
-        handoverConfirmed
-      } = req.body;
-
-      if (!sessionId || !attendanceId) {
-        return res.status(400).json({ error: 'Missing sessionId or attendanceId' });
+      const { sessionId, attendanceId, totalSantri, presentCount, absentCount, sickCount, permitCount,
+        violationNotes, handoverConfirmed } = req.body ?? {};
+      const counts = [totalSantri, presentCount, absentCount, sickCount, permitCount].map(x => Number(x ?? 0));
+      if (typeof sessionId !== 'string' || typeof attendanceId !== 'string' || counts.some(n => !Number.isSafeInteger(n) || n < 0)
+        || counts[0] !== counts.slice(1).reduce((total, n) => total + n, 0)) {
+        return res.status(400).json({ error: 'Data sesi atau rincian jumlah peserta ujian tidak valid.' });
       }
-
-      const reportId = `REP-EXAM-${Date.now()}`;
-      const [report] = await db.insert(schema.examReports).values({
-        id: reportId,
-        attendanceId,
-        sessionId,
-        proctorId: proctorId || null,
-        totalSantri: Number(totalSantri || 0),
-        presentCount: Number(presentCount || 0),
-        absentCount: Number(absentCount || 0),
-        sickCount: Number(sickCount || 0),
-        permitCount: Number(permitCount || 0),
-        violationNotes: violationNotes || null,
-        handoverConfirmed: handoverConfirmed !== false,
-        submittedAt: new Date()
-      }).returning();
-
-      // Mark attendance as SELESAI
-      await db.update(schema.attendances)
-        .set({
-          status: 'SELESAI',
-          notes: violationNotes ? `BAP Ujian Selesai. Catatan: ${violationNotes}` : 'BAP Ujian Selesai'
-        })
-        .where(eq(schema.attendances.id, attendanceId));
-
-      res.json(report);
-    } catch (error) {
-      console.error('Failed to submit exam report:', error);
-      res.status(500).json({ error: 'Failed to submit exam report', details: String(error) });
+      const outcome = db.transaction(tx => {
+        const att = tx.query.attendances.findFirst({ where: eq(schema.attendances.id, attendanceId) }).sync();
+        if (!att || att.examSessionId !== sessionId || att.actualTeacherId !== req.staff.id || !att.clockInTime) {
+          return { error: 'Laporan hanya dapat diisi untuk presensi pengawasan Anda sendiri.' };
+        }
+        const existing = tx.query.examReports.findFirst({ where: eq(schema.examReports.attendanceId, attendanceId) }).sync();
+        if (existing) return { row: existing };
+        const row = tx.insert(schema.examReports).values({
+          id: `REP-EXAM-${randomUUID()}`, attendanceId, sessionId, proctorId: att.examProctorId,
+          totalSantri: counts[0], presentCount: counts[1], absentCount: counts[2], sickCount: counts[3], permitCount: counts[4],
+          violationNotes: typeof violationNotes === 'string' ? violationNotes.slice(0, 4000) : null,
+          handoverConfirmed: handoverConfirmed !== false, submittedAt: new Date(),
+        }).returning().get();
+        tx.update(schema.attendances).set({ status: 'SELESAI' }).where(eq(schema.attendances.id, attendanceId)).run();
+        return { row };
+      }, { behavior: 'immediate' });
+      if ('error' in outcome) return res.status(403).json({ error: outcome.error });
+      return res.json(outcome.row);
+    } catch {
+      return res.status(500).json({ error: 'Gagal menyimpan berita acara ujian.' });
     }
   });
 
@@ -3600,8 +3119,14 @@ async function startServer() {
   // --- STUDENTS ---
   app.get('/api/students', requireStaff, async (req, res) => {
     try {
-      const rows = await db.query.students.findMany({ orderBy: (students, { asc }) => [asc(students.name)] });
-      res.json((req as any).staff.role === 'ADMIN' ? rows : rows.map(portalStudentSummary));
+      const includePrivate = (req as any).staff.role === 'ADMIN' && req.query.scope !== 'guardian-link';
+      const orderBy = (students: typeof schema.students, operators: { asc: typeof asc }) => [operators.asc(students.name)];
+      if (includePrivate) return res.json(await db.query.students.findMany({ orderBy }));
+      const rows = await db.query.students.findMany({
+        columns: { id: true, nis: true, name: true, gender: true, className: true, classPesantren: true, status: true, halqah: true, tingkatan: true },
+        orderBy,
+      });
+      res.json(rows);
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to fetch students' });
@@ -3623,10 +3148,30 @@ async function startServer() {
   });
 
   // --- PARENTS ---
-  app.get('/api/parents', requireStaff, requireAdmin, async (req, res) => {
+  const staffFamilyOrigins = new Set(['https://hris.baitulquranalikhwan.cloud']);
+  for (const value of [process.env.BETTER_AUTH_URL, process.env.APP_URL]) {
+    if (!value) continue;
+    try { staffFamilyOrigins.add(new URL(value.trim()).origin); } catch { /* Invalid config adds no trust. */ }
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    staffFamilyOrigins.add('http://localhost:3000');
+    staffFamilyOrigins.add('http://127.0.0.1:3000');
+    staffFamilyOrigins.add('http://localhost:5173');
+    staffFamilyOrigins.add('http://127.0.0.1:5173');
+  }
+  const fromHrisForFamily: express.RequestHandler = (req, res, next) => {
+    const origin = req.get('origin');
+    const safeRead = req.method === 'GET' || req.method === 'HEAD';
+    if ((origin || !safeRead) && (!origin || !staffFamilyOrigins.has(origin))) {
+      return res.status(403).json({ error: 'Gunakan panel HRIS untuk mengelola data wali.' });
+    }
+    next();
+  };
+  app.get('/api/parents', fromHrisForFamily, requireStaff, requireAdmin, async (req, res) => {
     try {
       const allParents = await db.select({
-        ...getTableColumns(schema.parents), accountEmail: schema.user.email, accountName: schema.user.name,
+        id: schema.parents.id, userId: schema.parents.userId, portalLinkNis: schema.parents.portalLinkNis,
+        accountEmail: schema.user.email, accountName: schema.user.name,
       }).from(schema.parents).leftJoin(schema.user, eq(schema.parents.userId, schema.user.id));
       res.json(allParents);
     } catch (error) {
@@ -3762,7 +3307,7 @@ async function startServer() {
     }
   });
 
-  app.use('/api/portal/family-profile', familyProfileRouter(sqliteDb, requireParentAuth, isPortalOrigin));
+  app.use('/api/portal/family-profile', familyProfileRouter(sqliteDb, guardianVault, requireParentAuth, isPortalOrigin));
 
   // Old Portal bundles must refresh; the bulk profile payload is no longer served.
   const retiredGuardianProfile: express.RequestHandler = (_req, res) => {
@@ -3779,6 +3324,7 @@ async function startServer() {
         return res.status(403).json({ error: 'Akses ditolak: bukan akun Anda.' });
       }
       const parent = (req as any).authenticatedParent;
+      if (parent.isNew) return res.json({ data: null });
       const relations = await db.query.studentParents.findMany({
         where: eq(schema.studentParents.parentId, parent.id)
       });
@@ -3792,25 +3338,7 @@ async function startServer() {
     }
   });
 
-  function parentProfileFields(body: any) {
-    const limits = { nik: 32, kkNumber: 32, phone: 50, address: 1000, job: 120, income: 120,
-      vehicle: 120, homeOwnership: 120, scholarshipType: 120, ktpUrl: 1800000, kkUrl: 1800000, scholarshipDocUrl: 1800000 };
-    const entries = Object.entries(limits).filter(([key]) => body?.[key] !== undefined);
-    for (const [key, limit] of entries) {
-      const value = body[key];
-      if (typeof value !== 'string' || value.length > limit ||
-          (key.endsWith('Url') && value && !isPortalImage(value))) return null;
-    }
-    return Object.fromEntries(entries.map(([key]) => [key, body[key]]));
-  }
-
-  app.put('/api/admin/parents/:id', requireStaff, requireAdmin, async (req, res) => {
-    const input = parentProfileFields(req.body);
-    if (!input) return res.status(400).json({ error: 'Data profil atau lampiran tidak valid.' });
-    const row = db.update(schema.parents).set(input).where(eq(schema.parents.id, req.params.id)).returning().get();
-    if (!row) return res.status(404).json({ error: 'Wali tidak ditemukan.' });
-    res.json({ data: row });
-  });
+  app.use('/api/admin/parents', fromHrisForFamily, requireStaff, requireAdmin, adminFamilyProfileRouter(guardianVault));
 
   app.put('/api/students/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
@@ -3970,9 +3498,10 @@ async function startServer() {
     }
   });
 
-  app.get('/api/parents/:id/linked-students', requireStaff, requireAdmin, async (req, res) => {
+  app.get('/api/parents/:id/linked-students', fromHrisForFamily, requireStaff, requireAdmin, async (req, res) => {
     try {
       const parentId = req.params.id;
+      if (typeof parentId !== 'string') return res.status(400).json({ error: 'ID wali tidak valid.' });
       const relations = await db.query.studentParents.findMany({
         where: eq(schema.studentParents.parentId, parentId)
       });
@@ -3983,7 +3512,7 @@ async function startServer() {
           where: eq(schema.students.id, rel.studentId)
         });
         if (student) {
-          linkedStudents.push({ ...student, relationType: rel.relation });
+          linkedStudents.push({ ...portalStudentSummary(student), relationType: rel.relation });
         }
       }
       res.json({ data: linkedStudents });
@@ -3992,10 +3521,14 @@ async function startServer() {
     }
   });
 
-  app.post('/api/parents/:id/link-student', requireStaff, requireAdmin, async (req, res) => {
+  app.post('/api/parents/:id/link-student', fromHrisForFamily, requireStaff, requireAdmin, async (req, res) => {
     try {
       const parentId = req.params.id;
-      const { studentId, relation } = req.body;
+      const { studentId, relation } = req.body ?? {};
+      if (typeof parentId !== 'string' || typeof studentId !== 'string' || !studentId) {
+        return res.status(400).json({ error: 'ID wali atau santri tidak valid.' });
+      }
+      const relationType = typeof relation === 'string' && ['AYAH', 'IBU', 'WALI'].includes(relation) ? relation : 'WALI';
       
       // Check if already linked
       const existing = await db.query.studentParents.findFirst({
@@ -4009,28 +3542,30 @@ async function startServer() {
         return res.status(400).json({ error: 'Santri sudah terhubung dengan wali ini.' });
       }
 
-      const parent = db.select().from(schema.parents).where(eq(schema.parents.id, parentId)).get();
-      const student = db.select().from(schema.students).where(eq(schema.students.id, studentId)).get();
+      const parent = db.select({ portalLinkNis: schema.parents.portalLinkNis }).from(schema.parents).where(eq(schema.parents.id, parentId)).get();
+      const student = db.select({ nis: schema.students.nis }).from(schema.students).where(eq(schema.students.id, studentId)).get();
       if (!parent || !student) return res.status(404).json({ error: 'Wali atau santri tidak ditemukan.' });
       db.transaction(tx => {
         const exists = tx.select({id: schema.studentParents.id}).from(schema.studentParents)
           .where(and(eq(schema.studentParents.parentId, parentId), eq(schema.studentParents.studentId, studentId))).get();
-        if (!exists) tx.insert(schema.studentParents).values({id: randomUUID(), parentId, studentId, relation: relation || 'WALI'}).run();
+        if (!exists) tx.insert(schema.studentParents).values({id: randomUUID(), parentId, studentId, relation: relationType}).run();
         if (parent.portalLinkNis === student.nis) {
           tx.update(schema.parents).set({ portalLinkNis: null }).where(eq(schema.parents.id, parentId)).run();
         }
       }, { behavior: 'immediate' });
       
       res.json({ success: true, message: 'Berhasil menghubungkan santri.' });
-    } catch (error) {
-      console.error(error);
+    } catch {
       res.status(500).json({ error: 'Failed to link student' });
     }
   });
 
-  app.delete('/api/parents/:id/link-student/:studentId', requireStaff, requireAdmin, async (req, res) => {
+  app.delete('/api/parents/:id/link-student/:studentId', fromHrisForFamily, requireStaff, requireAdmin, async (req, res) => {
     try {
       const { id, studentId } = req.params;
+      if (typeof id !== 'string' || typeof studentId !== 'string') {
+        return res.status(400).json({ error: 'ID wali atau santri tidak valid.' });
+      }
       await db.delete(schema.studentParents).where(
         and(
           eq(schema.studentParents.parentId, id),
@@ -4044,20 +3579,21 @@ async function startServer() {
   });
 
   // --- PAYROLL API (Migrated from Frontend) ---
-  app.get('/api/payroll', async (req, res) => {
+  app.get('/api/payroll', requireStaff, async (req, res) => {
     try {
-      const monthNames = [
-        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-      ];
-      const now = new Date();
-      const currentPeriod = `${monthNames[now.getMonth()]} ${now.getFullYear()}`;
-      const period = (req.query.period as string) || currentPeriod;
-      const unitFilter = (req.query.unitFilter as string) || 'ALL';
-      const singleTeacherId = req.query.teacherId as string | undefined;
+      const selection = parsePayrollPeriod(req.query);
+      if (!selection) return res.status(400).json({ error: 'Pilih bulan dan tahun yang valid.' });
+      const { period, prefix: periodPrefix } = selection;
+      const scope = payrollScope((req as any).staff, req.query);
+      if (scope.status !== 200) return res.status(scope.status).json({ error: scope.error });
+      const { teacherId: singleTeacherId, unit: unitFilter } = scope;
+      const teacherFilter = and(
+        singleTeacherId ? eq(schema.teachers.id, singleTeacherId) : undefined,
+        unitFilter ? eq(schema.teachers.unit, unitFilter) : undefined,
+      );
 
       const [teachers, schedules, rawAttendances, staffTasksList, allJournals, allExamSessions, allExamReports] = await Promise.all([
-        db.query.teachers.findMany(),
+        db.query.teachers.findMany({ where: teacherFilter }),
         db.query.schedules.findMany(),
         db.query.attendances.findMany(),
         db.query.staffTasks.findMany(),
@@ -4084,45 +3620,19 @@ async function startServer() {
         };
       });
 
-      const parts = period.trim().split(/\s+/);
-      const monthNamesIndo: Record<string, string> = {
-        januari: '01',
-        februari: '02',
-        maret: '03',
-        april: '04',
-        mei: '05',
-        juni: '06',
-        juli: '07',
-        agustus: '08',
-        september: '09',
-        oktober: '10',
-        november: '11',
-        desember: '12',
-      };
-      const monthStr = monthNamesIndo[parts[0]?.toLowerCase()] || String(now.getMonth() + 1).padStart(2, '0');
-      const yearStr = parts[1] || String(now.getFullYear());
-      const periodPrefix = `${yearStr}-${monthStr}`;
-
       // Filter attendances strictly for this selected month and year (YYYY-MM)
       const monthAttendances = attendances.filter(
-        (a: any) => typeof a.date === 'string' && a.date.startsWith(periodPrefix)
+        (a: any) => typeof a.date === 'string' && a.date.startsWith(periodPrefix + '-')
       );
       const monthStaffTasks = staffTasksList.filter(
-        (st: any) => typeof st.date === 'string' && st.date.startsWith(periodPrefix)
+        (st: any) => typeof st.date === 'string' && st.date.startsWith(periodPrefix + '-')
       );
 
-      const targetTeachers = singleTeacherId 
-        ? teachers.filter(t => t.id === singleTeacherId)
-        : (unitFilter !== 'ALL' ? teachers.filter(t => t.unit === unitFilter) : teachers);
+      const targetTeachers = teachers;
 
       const items = targetTeachers.map((teacher: any) => {
         const teacherSchedules = schedules.filter((s: any) => s.teacherId === teacher.id);
-        const regularSchedules = teacherSchedules.filter((s: any) => (!s.customRate || Number(s.customRate) <= 0) && (!s.scheduleType || s.scheduleType === 'REGULER'));
-        const customSchedules = teacherSchedules.filter((s: any) => s.customRate && Number(s.customRate) > 0 && (!s.scheduleType || s.scheduleType === 'REGULER'));
-
-        const weeklyRegularHours = regularSchedules.reduce((sum: number, s: any) => sum + Number(s.hours || 0), 0);
-        const baseMonthlyScheduledHours = weeklyRegularHours * 4;
-        const baseMonthlyCustomHonorarium = customSchedules.reduce((sum: number, s: any) => sum + (Number(s.customRate) * 4), 0);
+        const { baseMonthlyScheduledHours, baseMonthlyCustomHonorarium } = scheduledPayrollPlan(teacherSchedules, periodPrefix);
 
         // Actual teaching records: If it's a badal session, only the actual substitute teacher gets credited!
         const actualTeachingRecords = monthAttendances.filter((a: any) => {
@@ -4257,7 +3767,7 @@ async function startServer() {
         }
 
         return {
-          teacher,
+          teacher: teacherPayrollIdentity(teacher),
           period,
           baseSalary: teacher.baseSalary,
           totalScheduledHours: baseMonthlyScheduledHours,
@@ -4339,7 +3849,7 @@ async function startServer() {
   if (initialization === 'created') console.log('[Bootstrap] Administrator pertama dibuat. Hapus konfigurasi bootstrap setelah login.');
   if (initialization === 'invalid') console.warn('[Bootstrap] Konfigurasi admin awal tidak lengkap atau tidak valid.');
 
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(PORT, process.env.HOST || "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }

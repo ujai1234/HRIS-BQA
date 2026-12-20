@@ -11,7 +11,7 @@ import {
   Users
 } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
-import { DayOfWeek, UnitType } from '../types';
+import { UnitType } from '../types';
 import * as XLSX from 'xlsx';
 
 interface BulkExamUploadModalProps {
@@ -24,7 +24,7 @@ interface BulkExamUploadModalProps {
 interface ParsedExamRow {
   rowNum: number;
   date: string; // YYYY-MM-DD
-  dayOfWeek: DayOfWeek;
+  dayOfWeek: string;
   sessionName: string;
   startTime: string;
   endTime: string;
@@ -86,7 +86,7 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
   selectedEventId: initialEventId,
   defaultUnit = 'PESANTREN'
 }) => {
-  const { teachers, examEvents, createExamEvent, addExamSessionsBulk } = useHRIS();
+  const { teachers, examEvents, addExamSessionsBulk } = useHRIS();
 
   const [targetEventId, setTargetEventId] = useState<string>(initialEventId || (examEvents[0]?.id || ''));
   const [newEventTitle, setNewEventTitle] = useState('UTS Semester Ganjil 2026/2027');
@@ -116,8 +116,8 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
         'Mata Pelajaran': 'Fiqih Ibadah',
         'Kelas': 'VII-A',
         'Ruang Ujian': 'Ruang Kelas 7A',
-        'NIP / Nama Pengawas 1': teachers[0]?.nip || 'PBQ-2018-002',
-        'NIP / Nama Pengawas 2': teachers[1]?.nip || 'PBQ-2020-007',
+        'NIP / Nama Pengawas 1': '',
+        'NIP / Nama Pengawas 2': '',
         'Tarif Sesi (Opsional)': 80000
       },
       {
@@ -130,7 +130,7 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
         'Mata Pelajaran': 'Bahasa Arab',
         'Kelas': 'VII-A',
         'Ruang Ujian': 'Ruang Kelas 7A',
-        'NIP / Nama Pengawas 1': teachers[2]?.nip || 'PBQ-2020-008',
+        'NIP / Nama Pengawas 1': '',
         'NIP / Nama Pengawas 2': '',
         'Tarif Sesi (Opsional)': ''
       },
@@ -144,7 +144,7 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
         'Mata Pelajaran': 'Tahfidz Al-Qur\'an',
         'Kelas': 'VIII-B',
         'Ruang Ujian': 'Ruang Kelas 8B',
-        'NIP / Nama Pengawas 1': teachers[1]?.nip || 'PBQ-2020-007',
+        'NIP / Nama Pengawas 1': '',
         'NIP / Nama Pengawas 2': '',
         'Tarif Sesi (Opsional)': ''
       }
@@ -177,12 +177,11 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
           return;
         }
 
-        const teacherByNip = new Map<string, typeof teachers[0]>();
-        const teacherByName = new Map<string, typeof teachers[0]>();
-        teachers.forEach(t => {
-          teacherByNip.set(t.nip.trim().toLowerCase(), t);
-          teacherByName.set(t.name.trim().toLowerCase(), t);
-        });
+        const matchProctor = (id: string) => {
+          const key = id.toLowerCase();
+          return teachers.filter(t => t.isActive && t.role !== 'STAFF' &&
+            (t.nip.trim().toLowerCase() === key || t.name.trim().toLowerCase() === key));
+        };
 
         const rows: ParsedExamRow[] = [];
 
@@ -191,12 +190,12 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
           const rawDate = row['Tanggal (YYYY-MM-DD)'] || row['Tanggal'] || row['date'];
           const date = formatDateValue(rawDate);
           
-          let dayOfWeek = String(row['Hari'] || row['hari'] || row['dayOfWeek'] || 'SENIN').toUpperCase().trim() as DayOfWeek;
-          const validDays: DayOfWeek[] = ['SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU', 'AHAD'];
+          let dayOfWeek = String(row['Hari'] || row['hari'] || row['dayOfWeek'] || 'SENIN').toUpperCase().trim();
+          const validDays = ['SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU', 'AHAD'];
           if (!validDays.includes(dayOfWeek)) {
             // Infer from date
             const parsedD = new Date(date);
-            const daysMap: DayOfWeek[] = ['AHAD', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
+            const daysMap = ['AHAD', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
             dayOfWeek = daysMap[parsedD.getDay()] || 'SENIN';
           }
 
@@ -216,35 +215,16 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
           if (!subject) errors.push('Mata pelajaran tidak boleh kosong');
           if (!p1) errors.push('Pengawas 1 harus diisi');
 
-          // Match proctor 1
-          let proctor1Teacher = teacherByNip.get(p1.toLowerCase()) || teacherByName.get(p1.toLowerCase());
-          if (!proctor1Teacher && p1) {
-            // Fuzzy search by substring
-            proctor1Teacher = teachers.find(t => 
-              t.name.toLowerCase().includes(p1.toLowerCase()) || 
-              p1.toLowerCase().includes(t.name.toLowerCase()) ||
-              t.nip.toLowerCase().includes(p1.toLowerCase())
-            );
-          }
-          if (!proctor1Teacher && p1) {
-            errors.push(`Pengawas 1 ("${p1}") tidak ditemukan di Master Asatidz`);
-          }
-
-          // Match proctor 2 (if provided)
-          let proctor2Teacher = undefined;
-          if (p2) {
-            proctor2Teacher = teacherByNip.get(p2.toLowerCase()) || teacherByName.get(p2.toLowerCase());
-            if (!proctor2Teacher) {
-              proctor2Teacher = teachers.find(t => 
-                t.name.toLowerCase().includes(p2.toLowerCase()) || 
-                p2.toLowerCase().includes(t.name.toLowerCase()) ||
-                t.nip.toLowerCase().includes(p2.toLowerCase())
-              );
-            }
-            if (!proctor2Teacher) {
-              errors.push(`Pengawas 2 ("${p2}") tidak ditemukan di Master Asatidz`);
-            }
-          }
+          const matches1 = p1 ? matchProctor(p1) : [];
+          const matches2 = p2 ? matchProctor(p2) : [];
+          const proctor1Teacher = matches1.length === 1 ? matches1[0] : undefined;
+          const proctor2Teacher = matches2.length === 1 ? matches2[0] : undefined;
+          if (p1 && !proctor1Teacher) errors.push('Pengawas 1 tidak ditemukan atau namanya tidak unik. Gunakan NIP.');
+          if (p2 && !proctor2Teacher) errors.push('Pengawas 2 tidak ditemukan atau namanya tidak unik. Gunakan NIP.');
+          if (proctor1Teacher && proctor2Teacher && proctor1Teacher.id === proctor2Teacher.id) errors.push('Pengawas kedua harus berbeda.');
+          if (!/^20\d{2}-\d{2}-\d{2}$/.test(date)) errors.push('Tanggal wajib diisi.');
+          if (!startTime || !endTime || startTime >= endTime) errors.push('Jam selesai harus setelah jam mulai.');
+          if (!targetClass || targetClass === '-') errors.push('Kelas wajib diisi.');
 
           rows.push({
             rowNum,
@@ -302,8 +282,8 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
 
   const handleSubmit = async () => {
     const validRows = parsedRows.filter(r => r.isValid);
-    if (validRows.length === 0) {
-      setErrorMessage('Tidak ada data yang valid untuk diunggah.');
+    if (validRows.length === 0 || validRows.length !== parsedRows.length) {
+      setErrorMessage('Perbaiki semua baris yang belum valid sebelum mengunggah.');
       return;
     }
 
@@ -311,21 +291,8 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
     setErrorMessage(null);
 
     try {
-      let eventId = targetEventId;
-      if (isCreatingEvent || !eventId) {
-        const createdEvent = await createExamEvent({
-          title: newEventTitle || 'UTS Semester Ganjil 2026/2027',
-          type: 'UTS',
-          unit: newEventUnit,
-          startDate: validRows[0]?.date || new Date().toISOString().slice(0, 10),
-          endDate: validRows[validRows.length - 1]?.date || new Date().toISOString().slice(0, 10),
-          status: 'ACTIVE'
-        });
-        if (!createdEvent) {
-          throw new Error('Gagal membuat event ujian baru.');
-        }
-        eventId = createdEvent.id;
-      }
+      const eventId = isCreatingEvent ? '' : targetEventId;
+      const newEvent = !eventId ? { title: newEventTitle.trim() || 'Kegiatan Ujian', unit: newEventUnit, type: 'UTS' as const } : undefined;
 
       // Map rows to API payload
       const payloadSessions = validRows.map(r => ({
@@ -342,7 +309,7 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
         proctorTeacherIds: [r.proctor1TeacherId, r.proctor2TeacherId].filter(Boolean) as string[]
       }));
 
-      const res = await addExamSessionsBulk(eventId, payloadSessions);
+      const res = await addExamSessionsBulk(eventId, payloadSessions, newEvent);
       if (res.success) {
         setSuccessResult({
           sessionsCount: res.sessionsCount,
@@ -622,7 +589,7 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
           {!successResult && (
             <button
               type="button"
-              disabled={validCount === 0 || isProcessing}
+              disabled={validCount === 0 || invalidCount > 0 || isProcessing}
               onClick={handleSubmit}
               className={`px-5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
                 validCount > 0 && !isProcessing

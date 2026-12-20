@@ -1,3 +1,4 @@
+import { wibScheduleDate } from '../lib/schedule-effective';
 import React, { useState } from 'react';
 import { 
   Search, 
@@ -37,6 +38,7 @@ export const AdminExamView: React.FC = () => {
   const [selectedEventId, setSelectedEventId] = useState<string>('ALL');
   const [selectedUnitFilter, setSelectedUnitFilter] = useState<string>('ALL');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('ALL');
+  const [period, setPeriod] = useState(wibScheduleDate().slice(0, 7));
   const [searchQuery, setSearchQuery] = useState('');
 
   const [isBulkUploadOpen, setIsBulkUploadOpen] = useState(false);
@@ -44,10 +46,11 @@ export const AdminExamView: React.FC = () => {
   const [badalTarget, setBadalTarget] = useState<{ session: ExamSession; proctor: ExamProctor } | null>(null);
 
   // Extract all unique dates from exam sessions
-  const availableDates = Array.from(new Set(examSessions.map(s => s.date))).sort();
+  const availableDates = Array.from(new Set(examSessions.filter(s => !period || s.date.startsWith(period + '-')).map(s => s.date))).sort();
 
   // Active filtered sessions
   const filteredSessions = examSessions.filter(s => {
+    if (period && !s.date.startsWith(period + '-')) return false;
     if (selectedEventId !== 'ALL' && s.eventId !== selectedEventId) return false;
     
     // Check unit from event
@@ -75,7 +78,7 @@ export const AdminExamView: React.FC = () => {
   const handleDeleteSession = async (sessionId: string, subject: string) => {
     const isConfirmed = await confirm({
       title: 'Hapus Sesi Ujian?',
-      message: `Apakah Anda yakin ingin menghapus sesi ujian "${subject}"? Data penugasan pengawas dan presensi terkait akan dihapus.`,
+      message: `Apakah Anda yakin ingin menghapus sesi ujian "${subject}"? Hanya sesi tanpa presensi atau laporan yang dapat dihapus.`,
       confirmText: 'Ya, Hapus Sesi',
       cancelText: 'Batal',
       variant: 'danger',
@@ -97,8 +100,8 @@ export const AdminExamView: React.FC = () => {
         'Mata Pelajaran': 'Fiqih Ibadah',
         'Kelas': 'VII-A',
         'Ruang Ujian': 'Ruang Kelas 7A',
-        'NIP / Nama Pengawas 1': teachers[0]?.nip || 'PBQ-2018-002',
-        'NIP / Nama Pengawas 2': teachers[1]?.nip || 'PBQ-2020-007',
+        'NIP / Nama Pengawas 1': '',
+        'NIP / Nama Pengawas 2': '',
         'Tarif Sesi (Opsional)': 80000
       },
       {
@@ -111,7 +114,7 @@ export const AdminExamView: React.FC = () => {
         'Mata Pelajaran': 'Bahasa Arab',
         'Kelas': 'VII-A',
         'Ruang Ujian': 'Ruang Kelas 7A',
-        'NIP / Nama Pengawas 1': teachers[2]?.nip || 'PBQ-2020-008',
+        'NIP / Nama Pengawas 1': '',
         'NIP / Nama Pengawas 2': '',
         'Tarif Sesi (Opsional)': ''
       }
@@ -235,6 +238,10 @@ export const AdminExamView: React.FC = () => {
               ))}
             </div>
 
+            <label className="text-xs font-semibold">Bulan dan tahun
+              <input type="month" value={period} className="mx-2 rounded border p-1"
+                onChange={e => { setPeriod(e.target.value); setSelectedDateFilter('ALL'); }} />
+            </label>
             {/* Date Filter Dropdown */}
             {availableDates.length > 0 && (
               <select
@@ -251,6 +258,9 @@ export const AdminExamView: React.FC = () => {
           </div>
         </div>
 
+        <p className="text-xs text-slate-600 dark:text-emerald-300">
+          Ujian berjalan terpisah dari KBM. Periksa dan atur mode unit pada tanggal ujian agar pengawas dan guru tidak menerima dua tugas di unit yang sama.
+        </p>
         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-emerald-400/70 pt-2 border-t border-slate-100 dark:border-[#163832]">
           <span>Menampilkan <strong>{filteredSessions.length}</strong> sesi ujian dari total {examSessions.length} sesi</span>
           <span className="text-slate-400 font-medium">Toleransi kehadiran pengawas: 5 menit</span>

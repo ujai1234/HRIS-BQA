@@ -1,3 +1,4 @@
+import { isScheduleEffective, wibScheduleDate } from '../lib/schedule-effective';
 import React, { useState, useMemo } from 'react';
 import { 
   X, 
@@ -35,7 +36,7 @@ export const TeacherLeaveModal: React.FC<TeacherLeaveModalProps> = ({
     logActivity 
   } = useHRIS();
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = wibScheduleDate();
   const [selectedDate, setSelectedDate] = useState<string>(selectedDateInitial || todayStr);
   const [leaveType, setLeaveType] = useState<'Sakit' | 'Izin Keperluan' | 'Tugas Kedinasan Pesantren' | 'Urusan Mendesak'>('Sakit');
   const [scope, setScope] = useState<'SINGLE' | 'FULL_DAY'>(initialSchedule ? 'SINGLE' : 'FULL_DAY');
@@ -47,13 +48,13 @@ export const TeacherLeaveModal: React.FC<TeacherLeaveModalProps> = ({
   const dayName = useMemo<DayOfWeek>(() => {
     const d = new Date(selectedDate);
     const dayMap: DayOfWeek[] = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-    return dayMap[d.getDay()] || 'Senin';
+    return dayMap[d.getUTCDay()] || 'Senin';
   }, [selectedDate]);
 
   // Find all teaching schedules for current user on this day
   const mySchedulesOnDate = useMemo(() => {
-    return schedules.filter(s => s.teacherId === currentUser.id && s.dayOfWeek === dayName);
-  }, [schedules, currentUser.id, dayName]);
+    return schedules.filter(s => s.teacherId === currentUser.id && s.dayOfWeek === dayName && isScheduleEffective(s, selectedDate));
+  }, [schedules, currentUser.id, dayName, selectedDate]);
 
   // Helper to check if a schedule on selectedDate is already processed (attended, permitted, or has badal)
   const getScheduleStatusOnDate = (scheduleId: string) => {

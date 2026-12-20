@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { parseHrisPeriod, periodLabel } from '../lib/hris-period';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { 
   Teacher, 
@@ -31,8 +32,11 @@ import {
   ExamReport,
   DayOfWeek
 } from '../types';
-import { calculateLatePenalty, validateScheduleTimeWindow, getCurrentIndonesianPeriod, getWibClock, parsePeriodPrefix } from '../utils/formatters';
+import { calculateLatePenalty, validateScheduleTimeWindow, getCurrentIndonesianPeriod, getWibClock } from '../utils/formatters';
 import { authClient } from '../lib/auth-client';
+
+type PreviewLesson = Pick<ClassSchedule, 'subject' | 'className' | 'dayOfWeek' | 'startTime' | 'endTime' | 'room' | 'teacherId'>;
+export type SemesterPreview = { token: string; retained: PreviewLesson[]; ending: PreviewLesson[]; newRows: PreviewLesson[] };
 
 interface HRISContextType {
   teachers: Teacher[];
@@ -76,16 +80,17 @@ interface HRISContextType {
   addTeachersBulk: (teachers: Omit<Teacher, 'id'>[]) => Promise<{ success: boolean; count: number }>;
   updateTeacher: (id: string, updates: Partial<Teacher>) => void;
   deleteTeacher: (id: string) => void;
-  addSchedule: (schedule: Omit<ClassSchedule, 'id'>) => Promise<void>;
-  updateSchedule: (id: string, updates: Partial<ClassSchedule>) => Promise<void>;
-  deleteSchedule: (id: string) => void;
+  addSchedule: (schedule: Omit<ClassSchedule, 'id'> & { effectiveDate?: string }) => Promise<void>;
+  updateSchedule: (id: string, updates: Partial<ClassSchedule> & { effectiveDate?: string }) => Promise<void>;
+  retireSchedule: (id: string, effectiveDate: string) => Promise<void>;
+  previewSemester: (input: unknown) => Promise<SemesterPreview>;
+  activateSemester: (input: unknown) => Promise<SemesterPreview>;
   addSchedulesBulk: (schedules: Omit<ClassSchedule, 'id'>[]) => Promise<{ success: boolean; count: number }>;
   resetTeachers: () => Promise<void>;
-  resetSchedules: () => Promise<void>;
   
   // Payroll Engine
   payrollSummary: MonthlyPayrollSummary | null;
-  calculateTeacherPayroll: (teacherId: string, period?: string) => TeacherPayrollItem;
+  calculateTeacherPayroll: (teacherId: string, period?: string) => TeacherPayrollItem | null;
   calculateAllPayroll: (period?: string, unitFilter?: UnitType | 'ALL') => MonthlyPayrollSummary;
   
   // Audit Logs
@@ -139,7 +144,6 @@ interface HRISContextType {
   createExamSession: (session: {
     eventId: string;
     date: string;
-    dayOfWeek: DayOfWeek;
     sessionName: string;
     startTime: string;
     endTime: string;
@@ -150,7 +154,7 @@ interface HRISContextType {
     customRate?: number;
     proctorTeacherIds: string[];
   }) => Promise<ExamSession | null>;
-  addExamSessionsBulk: (eventId: string, sessions: any[]) => Promise<{ success: boolean; sessionsCount: number; proctorsCount: number }>;
+  addExamSessionsBulk: (eventId: string, sessions: any[], newEvent?: Pick<ExamEvent, 'title' | 'unit' | 'type'>) => Promise<{ success: boolean; sessionsCount: number; proctorsCount: number }>;
   deleteExamSession: (id: string) => Promise<boolean>;
   assignExamBadal: (proctorId: string, replacementTeacherId: string, reason?: string) => Promise<boolean>;
   clockInExamProctor: (sessionId: string, proctorId?: string, location?: any, photoUrl?: string) => Promise<AttendanceRecord | null>;
@@ -205,7 +209,9 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [academicSettings, setAcademicSettings] = useState<AcademicSettings>(DEFAULT_ACADEMIC_SETTINGS);
   const [examEvents, setExamEvents] = useState<ExamEvent[]>([]);
   const [examSessions, setExamSessions] = useState<ExamSession[]>([]);
-  const [payrollSummary, setPayrollSummary] = useState<MonthlyPayrollSummary | null>(null);
+  const [payrollResult, setPayrollResult] = useState<{ key: string; data: MonthlyPayrollSummary } | null>(null);
+  const payrollGeneration = useRef(0);
+  const tahfidzGeneration = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
 
   // Derived current user object - with array check safety
@@ -243,9 +249,12 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selectedPeriod, setSelectedPeriod] = useState<string>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.PERIOD);
     const current = getCurrentIndonesianPeriod();
-    if (!saved || saved === 'Agustus 2026') return current;
-    return saved;
+    const parsed = parseHrisPeriod(saved);
+    return parsed ? periodLabel(parsed) : current;
   });
+
+  const payrollKey = isAuthenticated && currentUserId ? JSON.stringify([currentUserId, currentRole, selectedPeriod]) : '';
+  const payrollSummary = payrollKey && payrollResult?.key === payrollKey ? payrollResult.data : null;
 
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
@@ -267,6 +276,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const fetchAllData = async (keepView = false) => {
     if (!keepView) setIsLoading(true);
     let loaded = false;
+    const payrollRequest = ++payrollGeneration.current;
     try {
       const [tRes, sRes, aRes, bRes, lRes, lnRes, gRes, acRes, stRes, seRes, saRes, pRes, eeRes, esRes] = await Promise.all([
         fetch('/api/teachers'),
@@ -280,7 +290,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetch('/api/staff-tasks'),
         fetch('/api/staff-expenses'),
         fetch('/api/staff-assignments'),
-        fetch(`/api/payroll?period=${selectedPeriod}`),
+        payrollKey ? fetch('/api/payroll?' + new URLSearchParams({ period: selectedPeriod }), { cache: 'no-store' }) : Promise.resolve(null),
         fetch('/api/exam-events'),
         fetch('/api/exam-sessions')
       ]);
@@ -297,7 +307,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         stRes.ok ? stRes.json() : [],
         seRes.ok ? seRes.json() : [],
         saRes.ok ? saRes.json() : [],
-        pRes.ok ? pRes.json() : null,
+        pRes?.ok ? pRes.json() : null,
         eeRes.ok ? eeRes.json() : [],
         esRes.ok ? esRes.json() : []
       ]);
@@ -310,7 +320,9 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStaffAssignments(Array.isArray(sa) ? sa : []);
       if (Array.isArray(ee)) setExamEvents(ee);
       if (Array.isArray(es)) setExamSessions(es);
-      if (p) setPayrollSummary(p);
+      if (payrollRequest === payrollGeneration.current) {
+        setPayrollResult(p?.period === selectedPeriod && Array.isArray(p.items) ? { key: payrollKey, data: p } : null);
+      }
 
       setTeachers(Array.isArray(t) ? t : []);
       setSchedules(Array.isArray(s) ? s : []);
@@ -432,7 +444,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
       });
-      if (!res.ok) throw new Error('Gagal memperbarui event ujian');
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Gagal memperbarui event ujian');
       await fetchExamEvents();
       toast.success('Event Ujian Diperbarui');
       return true;
@@ -445,7 +457,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteExamEvent = async (id: string): Promise<boolean> => {
     try {
       const res = await fetch(`/api/exam-events/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Gagal menghapus event ujian');
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Gagal menghapus event ujian');
       await fetchExamEvents();
       await fetchExamSessions();
       toast.success('Event Ujian Dihapus Beserta Sesi & Pengawasnya');
@@ -463,7 +475,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(session)
       });
-      if (!res.ok) throw new Error('Gagal membuat sesi ujian');
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Gagal membuat sesi ujian');
       const data = await res.json();
       await fetchExamSessions();
       toast.success('Sesi Ujian Berhasil Ditambahkan');
@@ -474,18 +486,19 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const addExamSessionsBulk = async (eventId: string, sessions: any[]): Promise<{ success: boolean; sessionsCount: number; proctorsCount: number }> => {
+  const addExamSessionsBulk = async (eventId: string, sessions: any[], newEvent?: Pick<ExamEvent, 'title' | 'unit' | 'type'>): Promise<{ success: boolean; sessionsCount: number; proctorsCount: number }> => {
     try {
       const res = await fetch('/api/exam-sessions/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eventId, sessions })
+        body: JSON.stringify({ eventId, sessions, newEvent })
       });
       if (!res.ok) {
         const errData = await res.json();
         throw new Error(errData.error || 'Gagal mengunggah jadwal ujian massal');
       }
       const result = await res.json();
+      if (newEvent) await fetchExamEvents();
       await fetchExamSessions();
       toast.success('Jadwal Ujian Berhasil Diunggah!', {
         description: `Berhasil menambahkan ${result.sessionsCount} sesi ujian & ${result.proctorsCount} penugasan pengawas.`
@@ -500,7 +513,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteExamSession = async (id: string): Promise<boolean> => {
     try {
       const res = await fetch(`/api/exam-sessions/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Gagal menghapus sesi ujian');
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Gagal menghapus sesi ujian');
       await fetchExamSessions();
       toast.success('Sesi Ujian Dihapus');
       return true;
@@ -724,7 +737,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     void fetchAllData();
-  }, [currentUserId, currentRole, selectedPeriod]);
+    return () => { payrollGeneration.current++; tahfidzGeneration.current++; };
+  }, [currentUserId, currentRole, selectedPeriod, isAuthenticated]);
 
   // Sync to local storage for auth/path only
   useEffect(() => {
@@ -1266,43 +1280,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const resetTeachers = async () => {
-    try {
-      const res = await fetch('/api/teachers/all', { method: 'DELETE' });
-      if (res.ok) {
-        await fetchAllData();
-        toast.success('Data asatidz berhasil di-reset');
-        await logActivity(
-          'RESET_TEACHERS',
-          'SYSTEM',
-          'Admin melakukan reset total data guru (menghapus seluruh asatidz)',
-          'CRITICAL'
-        );
-      }
-    } catch (err) {
-      console.error('Reset teachers error:', err);
-      toast.error('Gagal melakukan reset data guru');
-    }
-  };
-
-  const resetSchedules = async () => {
-    try {
-      const res = await fetch('/api/schedules/all', { method: 'DELETE' });
-      if (res.ok) {
-        await fetchAllData();
-        toast.success('Seluruh jadwal KBM berhasil di-reset');
-        await logActivity(
-          'RESET_SCHEDULES',
-          'SYSTEM',
-          'Admin melakukan reset total jadwal pelajaran (menghapus seluruh sesi KBM)',
-          'CRITICAL'
-        );
-      }
-    } catch (err) {
-      console.error('Reset schedules error:', err);
-      toast.error('Gagal melakukan reset jadwal');
-    }
-  };
+  const resetTeachers = async () => { toast.info('Reset data pegawai dinonaktifkan untuk menjaga riwayat.'); };
 
   const updateTeacher = (id: string, updates: Partial<Teacher>) => {
     const origTeacher = teachers.find(t => t.id === id);
@@ -1343,20 +1321,16 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const deleteTeacher = (id: string) => {
-    const origTeacher = teachers.find(t => t.id === id);
-    fetch(`/api/teachers/${id}`, {
-      method: 'DELETE'
-    }).then(() => {
-      fetchAllData();
-      toast.success('Data guru berhasil dihapus');
-    });
-
-    logActivity(
-      'DELETE_TEACHER',
-      'SYSTEM',
-      `Penghapusan data guru: ${origTeacher?.name || id} (NIP: ${origTeacher?.nip || '-'})`,
-      'CRITICAL'
-    );
+    void fetch(`/api/teachers/${encodeURIComponent(id)}/deactivate`, { method: 'POST' })
+      .then(async response => {
+        if (!response.ok) {
+          const result = await response.json().catch(() => null);
+          throw new Error(result?.error || 'Akun belum dapat dinonaktifkan.');
+        }
+        await fetchAllData();
+        toast.success('Akun dinonaktifkan. Riwayat tetap tersimpan.');
+      })
+      .catch(error => toast.error(error instanceof Error ? error.message : 'Akun belum dapat dinonaktifkan.'));
   };
 
   // Master Schedule CRUD
@@ -1369,7 +1343,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return data;
   };
 
-  const addSchedule = async (schedule: Omit<ClassSchedule, 'id'>) => {
+  const addSchedule = async (schedule: Omit<ClassSchedule, 'id'> & { effectiveDate?: string }) => {
     const entry = await requestSchedule('/api/schedules', 'POST', schedule);
     if (!entry?.id) throw new Error('Hasil penyimpanan belum diketahui. Periksa daftar jadwal sebelum mencoba lagi.');
     void fetchAllData();
@@ -1389,258 +1363,57 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true, count: saved.length };
   };
 
-  const updateSchedule = async (id: string, updates: Partial<ClassSchedule>) => {
+  const updateSchedule = async (id: string, updates: Partial<ClassSchedule> & { effectiveDate?: string }) => {
     const entry = await requestSchedule(`/api/schedules/${id}`, 'PATCH', updates);
-    if (entry?.id !== id) throw new Error('Hasil penyimpanan belum diketahui. Periksa daftar jadwal sebelum mencoba lagi.');
+    if (!entry?.id) throw new Error('Hasil penyimpanan belum diketahui. Periksa daftar jadwal sebelum mencoba lagi.');
     void fetchAllData();
     toast.success('Jadwal KBM berhasil diperbarui');
     void logActivity('UPDATE_SCHEDULE', 'KBM', `Pembaruan jadwal KBM ID ${id}: ${Object.keys(updates).join(', ')}`, 'INFO');
   };
 
-  const deleteSchedule = (id: string) => {
-    fetch(`/api/schedules/${id}`, {
-      method: 'DELETE'
-    }).then(() => {
-      fetchAllData();
-      toast.success('Jadwal berhasil dihapus');
-    });
-
-    logActivity(
-      'DELETE_SCHEDULE',
-      'KBM',
-      `Penghapusan jadwal KBM ID ${id}`,
-      'WARNING'
-    );
+  const retireSchedule = async (id: string, effectiveDate: string) => {
+    const entry = await requestSchedule(`/api/schedules/${encodeURIComponent(id)}/retire`, 'POST', { effectiveDate });
+    if (!entry?.id) throw new Error('Jadwal belum dapat diakhiri.');
+    await fetchAllData();
+    toast.success('Tanggal berakhir jadwal disimpan. Riwayat tetap tersedia.');
+  };
+  const previewSemester = (input: unknown): Promise<SemesterPreview> =>
+    requestSchedule('/api/schedules/semester/preview', 'POST', input);
+  const activateSemester = async (input: unknown): Promise<SemesterPreview> => {
+    const result = await requestSchedule('/api/schedules/semester/activate', 'POST', input);
+    await fetchAllData();
+    return result;
   };
 
-  // Payroll Calculation Engine for a specific teacher
-  const calculateTeacherPayroll = (teacherId: string, _period = selectedPeriod): TeacherPayrollItem => {
-    // If backend payrollSummary exists for this exact period, use its verified item if present
-    if (payrollSummary && payrollSummary.period === _period) {
-      const item = payrollSummary.items.find((i) => i.teacher.id === teacherId);
-      if (item) {
-        // Ensure Tahfidz honor is also merged if available
-        let tahfidzHonor = item.tahfidzHonorarium || 0;
-        if (tahfidzPayroll && tahfidzPayroll.period === _period) {
-          const tItem = tahfidzPayroll.items.find((ti) => ti.teacherId === teacherId);
-          if (tItem) tahfidzHonor = tItem.totalHonor;
-        }
-        return {
-          ...item,
-          tahfidzHonorarium: tahfidzHonor,
-          grossSalary: item.grossSalary + (tahfidzHonor > (item.tahfidzHonorarium || 0) ? tahfidzHonor - (item.tahfidzHonorarium || 0) : 0),
-          netSalary: item.netSalary + (tahfidzHonor > (item.tahfidzHonorarium || 0) ? tahfidzHonor - (item.tahfidzHonorarium || 0) : 0),
-        };
-      }
-    }
-    
-    // Dynamic client-side calculation directly from verified attendance records in state
-    const teacher = teachers.find((t) => t.id === teacherId) || { ...currentUser, id: teacherId, name: '', baseSalary: 0, hourlyRate: 0, dailyTransport: 0, monthlyTransport: 0, monthlyMealAllowance: 0 };
-    const periodPrefix = parsePeriodPrefix(_period);
-
-    const teacherSchedules = schedules.filter((s) => s.teacherId === teacher.id);
-    const regularSchedules = teacherSchedules.filter((s) => (!s.customRate || Number(s.customRate) <= 0) && (!s.scheduleType || s.scheduleType === 'REGULER'));
-    const customSchedules = teacherSchedules.filter((s) => s.customRate && Number(s.customRate) > 0 && (!s.scheduleType || s.scheduleType === 'REGULER'));
-
-    const weeklyRegularHours = regularSchedules.reduce((sum, s) => sum + Number(s.hours || 0), 0);
-    const baseMonthlyScheduledHours = weeklyRegularHours * 4;
-    const baseMonthlyCustomHonorarium = customSchedules.reduce((sum, s) => sum + (Number(s.customRate) * 4), 0);
-
-    // Filter attendances strictly for this selected month and year (YYYY-MM)
-    const monthAttendances = attendances.filter(
-      (a) => typeof a.date === 'string' && a.date.startsWith(periodPrefix)
-    );
-
-    // Actual teaching records:
-    // If it's a badal session, only the actual substitute teacher gets credited!
-    const actualTeachingRecords = monthAttendances.filter((a) => {
-      if (a.isBadal) {
-        return a.actualTeacherId === teacher.id && (a.status === 'SELESAI' || a.status === 'HADIR_JURNAL_KOSONG' || !!a.clockInTime);
-      }
-      return (a.actualTeacherId === teacher.id || (!a.actualTeacherId && a.teacherId === teacher.id)) &&
-             (a.status === 'SELESAI' || a.status === 'HADIR_JURNAL_KOSONG' || !!a.clockInTime);
-    });
-
-    const badalSessions = actualTeachingRecords.filter((a) => a.isBadal);
-
-    let actualRegularHoursCount = 0;
-    let actualCustomHonorarium = 0;
-    let customSessionsCount = 0;
-
-    for (const a of actualTeachingRecords) {
-      if (a.attendanceType === 'PENGAWAS_UJIAN' || a.examSessionId) {
-        const exSession = examSessions.find((es) => es.id === a.examSessionId);
-        if (exSession && exSession.customRate && Number(exSession.customRate) > 0) {
-          actualCustomHonorarium += Number(exSession.customRate);
-          customSessionsCount += 1;
-        } else {
-          const durMinutes = exSession ? Number(exSession.durationMinutes || 90) : 90;
-          const hours = Math.max(1, Math.round(durMinutes / 45));
-          actualRegularHoursCount += hours;
-        }
-      } else {
-        const sched = schedules.find((s) => s.id === a.scheduleId);
-        if (sched && sched.customRate && Number(sched.customRate) > 0) {
-          actualCustomHonorarium += Number(sched.customRate);
-          customSessionsCount += 1;
-        } else {
-          actualRegularHoursCount += Number(sched ? sched.hours : 2);
-        }
-      }
-    }
-
-    const badalHoursCount = badalSessions.reduce((sum, a) => {
-      if (a.attendanceType === 'PENGAWAS_UJIAN' || a.examSessionId) {
-        const exSession = examSessions.find((es) => es.id === a.examSessionId);
-        const durMinutes = exSession ? Number(exSession.durationMinutes || 90) : 90;
-        return sum + Math.max(1, Math.round(durMinutes / 45));
-      }
-      const sched = schedules.find((s) => s.id === a.scheduleId);
-      return sum + Number(sched ? sched.hours : 2);
-    }, 0);
-
-    const totalTaughtHours = actualRegularHoursCount;
-    const presentDates = new Set(actualTeachingRecords.map((a) => a.date));
-    let totalPresentDays = presentDates.size;
-
-    const regularHonorarium = totalTaughtHours * Number(teacher.hourlyRate || 0);
-    const customRateHonorarium = actualCustomHonorarium;
-    let teachingHonorarium = regularHonorarium + customRateHonorarium;
-    let totalTransport = totalPresentDays * Number(teacher.dailyTransport || 0);
-
-    // Penalties
-    const lateRecords = monthAttendances.filter((a) => {
-      const isTarget = a.isBadal ? a.actualTeacherId === teacher.id : (a.actualTeacherId === teacher.id || a.teacherId === teacher.id);
-      return isTarget && Number(a.latePenalty || 0) > 0;
-    });
-    const latePenaltyTotal = lateRecords.reduce((sum, a) => sum + Number(a.latePenalty || 0), 0);
-    const lateCountLight = lateRecords.filter((a) => a.lateCategory === 'TERLAMBAT_RINGAN').length;
-    const lateCountMedium = lateRecords.filter((a) => a.lateCategory === 'TERLAMBAT_SEDANG').length;
-    const lateCountHeavy = lateRecords.filter((a) => a.lateCategory === 'TERLAMBAT_BERAT').length;
-
-    const emptyJournalRecords = monthAttendances.filter((a) => {
-      const isTarget = a.isBadal ? a.actualTeacherId === teacher.id : (a.actualTeacherId === teacher.id || a.teacherId === teacher.id);
-      if (a.attendanceType === 'PENGAWAS_UJIAN' || a.examSessionId) return false;
-      return isTarget && a.status === 'HADIR_JURNAL_KOSONG' && !a.journal;
-    });
-    const emptyJournalCount = emptyJournalRecords.length;
-    const emptyJournalPenalty = emptyJournalRecords.reduce((sum, a) => {
-      const sched = schedules.find((s) => s.id === a.scheduleId);
-      if (sched && sched.customRate && Number(sched.customRate) > 0) {
-        return sum + (0.5 * Number(sched.customRate));
-      }
-      const hours = sched ? Number(sched.hours) : 2;
-      return sum + (0.5 * hours * Number(teacher.hourlyRate || 0));
-    }, 0);
-
-    const alphaRecords = monthAttendances.filter((a) => a.teacherId === teacher.id && a.status === 'ALPA');
-    const alphaDays = alphaRecords.length;
-    const alphaPenalty = alphaRecords.reduce((sum, a) => {
-      const sched = schedules.find((s) => s.id === a.scheduleId);
-      if (sched && sched.customRate && Number(sched.customRate) > 0) {
-        return sum + Number(teacher.dailyTransport || 0) + Number(sched.customRate) + (0.05 * Number(teacher.baseSalary || 0));
-      }
-      const hours = sched ? Number(sched.hours) : 2;
-      return sum + Number(teacher.dailyTransport || 0) + (hours * Number(teacher.hourlyRate || 0)) + (0.05 * Number(teacher.baseSalary || 0));
-    }, 0);
-
-    const izinRecords = monthAttendances.filter((a) => a.teacherId === teacher.id && a.status === 'IZIN');
-    const izinDays = izinRecords.length;
-    const izinPenalty = izinRecords.reduce((sum, a) => {
-      const sched = schedules.find((s) => s.id === a.scheduleId);
-      if (sched && sched.customRate && Number(sched.customRate) > 0) {
-        return sum + Number(teacher.dailyTransport || 0) + Number(sched.customRate);
-      }
-      const hours = sched ? Number(sched.hours) : 2;
-      return sum + Number(teacher.dailyTransport || 0) + (hours * Number(teacher.hourlyRate || 0));
-    }, 0);
-
-    let totalDeductions = latePenaltyTotal + emptyJournalPenalty + alphaPenalty + izinPenalty;
-    let grossSalary = Number(teacher.baseSalary || 0) + teachingHonorarium + totalTransport;
-    let netSalary = Math.max(0, grossSalary - totalDeductions);
-    let mealAllowance = 0;
-
-    if (teacher.role === 'STAFF' || teacher.role === 'KETUA_SARPRAS') {
-      const teacherStaffTasks = (staffJournals || []).filter(
-        (st) => st.staffId === teacher.id && typeof st.date === 'string' && st.date.startsWith(periodPrefix)
-      );
-      const staffTaskDates = new Set(teacherStaffTasks.map((st) => st.date));
-      const combinedStaffPresentDays = Math.max(totalPresentDays, staffTaskDates.size);
-      totalPresentDays = combinedStaffPresentDays;
-
-      if (combinedStaffPresentDays > 0) {
-        const staffTransport = Number(teacher.monthlyTransport !== undefined && teacher.monthlyTransport !== null ? teacher.monthlyTransport : 250000);
-        mealAllowance = Number(teacher.monthlyMealAllowance !== undefined && teacher.monthlyMealAllowance !== null ? teacher.monthlyMealAllowance : 375000);
-        totalTransport = staffTransport;
-        grossSalary = Number(teacher.baseSalary || 0) + staffTransport + mealAllowance;
-      } else {
-        totalTransport = 0;
-        mealAllowance = 0;
-        grossSalary = Number(teacher.baseSalary || 0);
-      }
-
-      totalDeductions = 0;
-      netSalary = grossSalary;
-      teachingHonorarium = 0;
-    }
-
-    // Merge tahfidz honorarium dynamically
-    let tahfidzHonor = 0;
-    if (tahfidzPayroll && tahfidzPayroll.period === _period && Array.isArray(tahfidzPayroll.items)) {
-      const tItem = tahfidzPayroll.items.find((ti) => ti.teacherId === teacher.id);
-      if (tItem) tahfidzHonor = tItem.totalHonor;
-    }
-    grossSalary += tahfidzHonor;
-    netSalary += tahfidzHonor;
-
-    return {
-      teacher,
-      period: _period,
-      baseSalary: teacher.baseSalary,
-      totalScheduledHours: baseMonthlyScheduledHours,
-      totalTaughtHours,
-      totalBadalHours: badalHoursCount,
-      hourlyRate: teacher.hourlyRate,
-      teachingHonorarium,
-      customRateHonorarium,
-      customSessionsCount,
-      totalPresentDays,
-      dailyTransport: teacher.dailyTransport,
-      totalTransport,
-      lateCountLight,
-      lateCountMedium,
-      lateCountHeavy,
-      latePenaltyTotal,
-      emptyJournalCount,
-      emptyJournalPenalty,
-      izinDays,
-      izinPenalty,
-      alphaDays,
-      alphaPenalty,
-      otherDeductions: 0,
-      totalDeductions,
-      grossSalary,
-      netSalary,
-      monthlyMealAllowance: mealAllowance,
-      tahfidzHonorarium: tahfidzHonor,
-    };
+  // Authoritative pay is server scoped. Do not derive another employee's pay from global UI data.
+  const calculateTeacherPayroll = (teacherId: string, period = selectedPeriod): TeacherPayrollItem | null => {
+    if (!isAuthenticated || !currentUserId || (currentRole !== 'ADMIN' && currentRole !== 'KEUANGAN' && teacherId !== currentUserId)
+      || payrollSummary?.period !== period) return null;
+    const item = payrollSummary.items.find(row => row.teacher.id === teacherId);
+    if (!item) return null;
+    const tahfidzHonorarium = tahfidzPayroll?.period === period
+      ? tahfidzPayroll.items.find(row => row.teacherId === teacherId)?.totalHonor ?? item.tahfidzHonorarium ?? 0
+      : item.tahfidzHonorarium ?? 0;
+    const adjustment = tahfidzHonorarium - (item.tahfidzHonorarium ?? 0);
+    return { ...item, tahfidzHonorarium, grossSalary: item.grossSalary + adjustment,
+      netSalary: Math.max(0, item.grossSalary + adjustment - item.totalDeductions) };
   };
 
-  // Calculate full payroll table for all teachers or filtered by unit
   const calculateAllPayroll = (period = selectedPeriod, unitFilter?: UnitType | 'ALL'): MonthlyPayrollSummary => {
-    const targetTeachers = (unitFilter && unitFilter !== 'ALL') 
-      ? teachers.filter(t => t.unit === unitFilter) 
-      : teachers;
-
-    const items = targetTeachers.map(t => calculateTeacherPayroll(t.id, period));
+    const items = (payrollSummary?.period === period ? payrollSummary.items : [])
+      .filter(row => !unitFilter || unitFilter === 'ALL' || row.teacher.unit === unitFilter)
+      .flatMap(row => {
+        const item = calculateTeacherPayroll(row.teacher.id, period);
+        return item ? [item] : [];
+      });
     return {
       period,
       totalGross: items.reduce((sum, i) => sum + i.grossSalary, 0),
       totalDeductions: items.reduce((sum, i) => sum + i.totalDeductions, 0),
       totalNet: items.reduce((sum, i) => sum + i.netSalary, 0),
       totalTeachingHours: items.reduce((sum, i) => sum + i.totalTaughtHours, 0),
-      totalTeachers: targetTeachers.length,
-      generatedDate: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
+      totalTeachers: items.length,
+      generatedDate: payrollSummary?.period === period ? payrollSummary.generatedDate : '',
       items,
     };
   };
@@ -1819,20 +1592,22 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // ====== TAHFIDZ PAYROLL INTEGRATION ======
-  const [tahfidzPayroll, setTahfidzPayroll] = useState<import('../types').TahfidzPayrollSummary | null>(null);
+  const [tahfidzResult, setTahfidzResult] = useState<{ actor: string; data: import('../types').TahfidzPayrollSummary } | null>(null);
+  const canViewTahfidz = isAuthenticated && Boolean(currentUserId) && (currentRole === 'ADMIN' || currentRole === 'KEUANGAN');
+  const tahfidzPayroll = canViewTahfidz && tahfidzResult?.actor === currentUserId && tahfidzResult.data.period === selectedPeriod
+    ? tahfidzResult.data : null;
 
   const fetchTahfidzPayroll = async (bulan: number, tahun: number) => {
-    if (!isAuthenticated || !currentUserId || currentRole !== 'ADMIN') {
-      throw new Error('Rekap honor Tahfidz hanya dapat dibuka oleh Admin HRIS.');
-    }
+    if (!canViewTahfidz) throw new Error('Rekap honor Tahfidz hanya tersedia untuk Admin dan Bendahara.');
+    const generation = ++tahfidzGeneration.current;
     try {
-      const response = await fetch(`/api/tahfidz/payroll?bulan=${bulan}&tahun=${tahun}`);
+      const response = await fetch(`/api/tahfidz/payroll?bulan=${bulan}&tahun=${tahun}`, { cache: 'no-store' });
       if (response.status === 401 || response.status === 403) {
         throw new Error('Sesi Admin HRIS tidak valid. Masuk kembali untuk membuka rekap honor.');
       }
       if (!response.ok) throw new Error('Rekap honor Tahfidz belum bisa dimuat. Coba lagi.');
       const data = await response.json();
-      setTahfidzPayroll(data);
+      if (generation === tahfidzGeneration.current) setTahfidzResult({ actor: currentUserId, data });
       return data;
     } catch (error) {
       console.error('Failed to fetch Tahfidz payroll:', error);
@@ -1849,7 +1624,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         items: [],
         apiStatus: 'disconnected'
       };
-      setTahfidzPayroll(fallback);
+      if (generation === tahfidzGeneration.current) setTahfidzResult(null);
       return fallback;
     }
   };
@@ -1918,12 +1693,13 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addTeachersBulk,
         addSchedulesBulk,
         resetTeachers,
-        resetSchedules,
         updateTeacher,
         deleteTeacher,
         addSchedule,
         updateSchedule,
-        deleteSchedule,
+        retireSchedule,
+        previewSemester,
+        activateSemester,
         calculateTeacherPayroll,
         calculateAllPayroll,
         payrollSummary,

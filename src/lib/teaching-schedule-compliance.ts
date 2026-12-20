@@ -1,6 +1,7 @@
+import { isScheduleEffective, type EffectiveSchedule } from './schedule-effective';
 import { HRIS_FIRST_MONTH, isAcademicSchedule } from '../utils/teachingActivity';
 
-type Schedule = {
+type Schedule = EffectiveSchedule & {
   id: string; day: string; start: string; end: string; teacherId: string; teacherName: string | null;
   unit: string; subject: string; className: string;
 };
@@ -118,7 +119,8 @@ export function calculateScheduleCompliance(input: {
     const weekday = weekdays[schedule.day.trim().toLowerCase().replace(/[’']/g, '')];
     const datedEvidence = recordedDatesBySchedule.get(schedule.id) ?? new Set<string>();
     const historicalOnly = [...datedEvidence].some(iso =>
-      new Date(iso + 'T00:00:00Z').getUTCDay() !== weekday && !substituteBySlot.has(key(schedule.id, iso))
+      (!isScheduleEffective(schedule, iso) || new Date(iso + 'T00:00:00Z').getUTCDay() !== weekday)
+      && !substituteBySlot.has(key(schedule.id, iso))
     );
     if (historicalOnly) partialTeachers.add(schedule.teacherId);
     for (const date = new Date(monthStart + 'T00:00:00Z'); date.toISOString().slice(0, 10) <= maxDate; date.setUTCDate(date.getUTCDate() + 1)) {
@@ -126,6 +128,7 @@ export function calculateScheduleCompliance(input: {
       const id = key(schedule.id, iso);
       const sub = substituteBySlot.get(id);
       const evidenced = datedEvidence.has(iso);
+      if (!isScheduleEffective(schedule, iso) && !evidenced && !sub) continue;
       if (!sub && (historicalOnly ? !evidenced : date.getUTCDay() !== weekday)) continue;
       if (iso === clock.date && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.end) || schedule.end > clock.time)) continue;
       const records = recordsBySlot.get(id) ?? [];

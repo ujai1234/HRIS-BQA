@@ -29,6 +29,13 @@ test('blank or invalid day, unit, time and JP are not silently substituted',()=>
  assert.equal(invalid.errors.length,4);
  assert.throws(()=>parseScheduleSheet([['wrong'],line],t,[]),/Baris pertama/);
 });
+test('optional honor and type headers cannot be swapped or omitted when data exists',()=>{
+ const headers=[...SCHEDULE_HEADERS];
+ [headers[9],headers[10]]=[headers[10],headers[9]];
+ assert.throws(()=>parseScheduleSheet([headers,line],t,[]),/urutan/);
+ assert.throws(()=>parseScheduleSheet([SCHEDULE_HEADERS.slice(0,9),line],t,[]),/tanpa judul/);
+ assert.equal(parseScheduleSheet([SCHEDULE_HEADERS.slice(0,9),line.slice(0,9)],t,[])[0].isValid,true);
+});
 test('repeated lessons are flagged, but a second teacher is a separate assignment',()=>{
  const [saved]=parseScheduleSheet([SCHEDULE_HEADERS,line],t,[]);
  const t2=[...t,{id:'FICT-2',nip:'00124',name:'Guru Uji 2'}];
@@ -38,10 +45,10 @@ test('repeated lessons are flagged, but a second teacher is a separate assignmen
  const parts=parseScheduleSheet([SCHEDULE_HEADERS,line,line],t,[]);
  assert.deepEqual(parts.map(x=>x.isValid),[true,false]);
 });
-test('manual regular validation requires 60 minutes and 1 JP but does not impose exam rate policy',()=>{
+test('weekly timetable validation requires 1 JP per slot; regular slots must be 60 minutes',()=>{
  const [row]=parseScheduleSheet([SCHEDULE_HEADERS,line],t,[]);
  assert.equal(addLessonHour('07:30'),'08:30');
  assert.equal(addLessonHour('23:30'),'');
  assert.match(validateSchedule({...row,endTime:'08:10',hours:2}).errors.join(' '),/60 menit.*1 JP/);
- assert.deepEqual(validateSchedule({...row,scheduleType:'UTS',endTime:'09:00',hours:2}).errors,[]);
+ assert.match(validateSchedule({...row,scheduleType:'UTS',endTime:'09:00',hours:2}).errors.join(' '),/1 JP/);
 });

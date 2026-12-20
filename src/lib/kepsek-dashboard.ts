@@ -1,3 +1,4 @@
+import { isScheduleEffective } from './schedule-effective';
 import { isAcademicSchedule } from '../utils/teachingActivity';
 import type { AcademicSettings, AttendanceRecord, BadalAssignment, ClassSchedule, ExamEvent, ExamSession, UnitType } from '../types';
 
@@ -108,6 +109,7 @@ export function buildKepsekSessions({
     const id = key(schedule.id, clock.date);
     const records = groups.get(id) ?? [];
     const didRun = records.some(r => isPresent(r) || Boolean(r.journal));
+    if (!didRun && !isScheduleEffective(schedule, clock.date)) return [];
     const weekday = weekdays[new Date(clock.date + 'T00:00:00Z').getUTCDay()];
     const isScheduled = (schedule.dayOfWeek || '').trim().toLowerCase().replace(/[’']/g, '') === weekday || badalByKey.has(id);
     if (!didRun && (!isScheduled || academicMode(schedule.unit, settings) !== 'REGULER')) return [];

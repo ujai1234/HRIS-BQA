@@ -50,7 +50,7 @@ export function validateSchedule(input: Record<string,unknown>) {
  if (start === null || end === null) errors.push('Jam wajib diisi dengan format HH:mm');
  else if (end <= start) errors.push('Jam selesai harus setelah jam mulai');
  else if (scheduleType === 'REGULER' && end - start !== 60) errors.push('KBM reguler harus 60 menit');
- if (hours < 1 || hours > 6 || (scheduleType === 'REGULER' && hours !== 1)) errors.push(scheduleType === 'REGULER'?'KBM reguler harus 1 JP':'JP harus bilangan bulat 1–6');
+ if (hours !== 1) errors.push('Setiap slot jadwal pelajaran harus 1 JP');
  if (!types.includes(scheduleType)) errors.push('Tipe jadwal tidak valid');
  if (customRate !== null && !Number.isSafeInteger(customRate)) errors.push('Honor khusus harus angka rupiah bulat (tanpa titik atau koma)');
  const data={teacherId,subject,className,unit,dayOfWeek,startTime,endTime,hours,room:room||'-',customRate,scheduleType} as ScheduleInput;
@@ -59,8 +59,17 @@ export function validateSchedule(input: Record<string,unknown>) {
 type ImportTeacher = Pick<Teacher,'id'|'nip'|'name'>;
 export function parseScheduleSheet(rows: unknown[][], teachers: ImportTeacher[], existing: ClassSchedule[]) {
  const header = (rows[0] || []).map(keyText);
- if (SCHEDULE_HEADERS.slice(0,9).some((s,i)=>header[i]?.split(' (')[0]!==keyText(s).split(' (')[0])) {
+ const baseHeader = (value = '') => value.split(' (')[0];
+ if (SCHEDULE_HEADERS.some((label, i) => {
+   const supplied = baseHeader(header[i]);
+   // Older CSV exports may omit optional fields, but any supplied column must
+   // match the expected position so a swapped honor/type field cannot be applied.
+   return (i < 9 || supplied !== '') && supplied !== baseHeader(keyText(label));
+ }) || header.slice(SCHEDULE_HEADERS.length).some(Boolean)) {
    throw new Error('Baris pertama harus memakai kolom template jadwal dengan urutan yang sama.');
+ }
+ if (rows.slice(1).some(row => row.slice(9).some((cell, i) => cleanScheduleText(cell) && !header[i + 9]))) {
+   throw new Error('Ada nilai pada kolom tanpa judul. Gunakan template jadwal terbaru.');
  }
  const taken = new Set(existing.map(lessonKey));
  return rows.slice(1).flatMap((row,index)=>{

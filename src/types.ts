@@ -114,6 +114,8 @@ export interface ClassSchedule {
   room: string;
   customRate?: number | null;
   scheduleType?: ScheduleType;
+  activeFrom?: string | null;
+  activeUntil?: string | null;
 }
 
 export type AttendanceStatus = 

@@ -25,22 +25,22 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
   const handleDownloadPDF = () => {
     printSalarySlipDocument({
       teacherName: teacher.name,
-      nip: teacher.nip || 'BQA-008',
+      nip: teacher.nip || '—',
       unit: teacher.unit,
       position: teacher.position,
-      bankName: teacher.bankName,
-      accountNumber: teacher.accountNumber,
+      bankName: "Tidak ditampilkan",
+      accountNumber: "Tidak ditampilkan",
       period: payroll.period,
       isPrivacyMode: isPrivacyMode,
       baseSalary: payroll.baseSalary,
       totalTaughtHours: payroll.totalTaughtHours,
-      hourlyRate: teacher.hourlyRate || 40000,
+      hourlyRate: payroll.hourlyRate,
       teachingHonorarium: payroll.teachingHonorarium,
       totalPresentDays: payroll.totalPresentDays,
-      dailyTransportRate: teacher.dailyTransportRate || 10000,
+      dailyTransportRate: payroll.dailyTransport,
       totalTransport: payroll.totalTransport,
       totalBadalHours: payroll.totalBadalHours,
-      badalHonorarium: payroll.badalHonorarium,
+      grossSalary: payroll.grossSalary,
       latePenaltyTotal: payroll.latePenaltyTotal,
       emptyJournalPenalty: payroll.emptyJournalPenalty,
       alphaPenalty: payroll.alphaPenalty,
@@ -190,7 +190,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
               <div>
                 <span className="text-[10px] text-slate-400 block font-medium">Nama Asatidz</span>
                 <p className="font-semibold text-slate-950 mt-0.5">{teacher.name}</p>
-                <p className="text-[10px] text-slate-500 font-mono">NIP: {teacher.nip || 'BQA-008'}</p>
+                <p className="text-[10px] text-slate-500 font-mono">NIP: {teacher.nip || '—'}</p>
               </div>
 
               <div>
@@ -207,8 +207,8 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
 
               <div>
                 <span className="text-[10px] text-slate-400 block font-medium">Rekening Penyaluran</span>
-                <p className="font-medium text-slate-800 mt-0.5">{teacher.bankName || 'BSI'}</p>
-                <p className="text-[10px] text-slate-500 font-mono">{teacher.accountNumber || '7123-4567-89'}</p>
+                <p className="font-medium text-slate-800 mt-0.5">Tidak ditampilkan</p>
+                <p className="text-[10px] text-slate-500 font-mono">—</p>
               </div>
             </div>
 
@@ -230,7 +230,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
                   <div>
                     <span>2. Honor Mengajar Reguler</span>
                     <span className="text-[10px] text-slate-400 block font-mono">
-                      {payroll.totalTaughtHours} JP × {formatRupiah(teacher.hourlyRate || 40000)}
+                      {payroll.totalTaughtHours} JP × {formatRupiah(payroll.hourlyRate)}
                     </span>
                   </div>
                   <span className="font-mono font-medium text-slate-900">{maskNumber(payroll.teachingHonorarium - (payroll.customRateHonorarium || 0))}</span>
@@ -252,7 +252,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
                   <div>
                     <span>3. Uang Transport</span>
                     <span className="text-[10px] text-slate-400 block font-mono">
-                      {payroll.totalPresentDays} Hari × {formatRupiah(teacher.dailyTransportRate || 10000)}
+                      {payroll.totalPresentDays} Hari × {formatRupiah(payroll.dailyTransport)}
                     </span>
                   </div>
                   <span className="font-mono font-medium text-slate-900">{maskNumber(payroll.totalTransport)}</span>
@@ -264,7 +264,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
                       <span>4. Honor Badal (Pengganti)</span>
                       <span className="text-[10px] text-slate-400 block font-mono">{payroll.totalBadalHours} JP Badal</span>
                     </div>
-                    <span className="font-mono font-medium text-slate-900">{maskNumber(payroll.badalHonorarium)}</span>
+                    <span className="font-mono font-medium text-slate-900">—</span>
                   </div>
                 )}
 
@@ -272,10 +272,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
                   <span>Total Pendapatan (Gross)</span>
                   <span className="font-mono text-[#1B4332]">
                     {maskNumber(
-                      payroll.baseSalary +
-                        payroll.teachingHonorarium +
-                        payroll.totalTransport +
-                        (payroll.badalHonorarium || 0)
+                      payroll.grossSalary
                     )}
                   </span>
                 </div>
@@ -352,18 +349,18 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
             {/* 6. Signature & Digital Verification Block */}
             <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-200 text-center text-xs">
               <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 block">Diverifikasi oleh,</span>
+                <span className="text-[10px] text-slate-400 block">Untuk pengesahan,</span>
                 <p className="font-semibold text-slate-900 text-[11px]">Bendahara HRD Pesantren</p>
                 
                 <div className="py-2 flex items-center justify-center">
                   <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-[9px] font-bold">
                     <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                    <span>VERIFIED & TRANSFERRED</span>
+                    <span>MENUNGGU PENGESAHAN</span>
                   </div>
                 </div>
 
-                <p className="font-bold text-slate-900 text-[11px]">Ust. Ahmad Syahid, M.Pd.</p>
-                <p className="text-[10px] text-slate-400 font-mono">NIP: BQA-2021-003</p>
+                <p className="font-bold text-slate-900 text-[11px]">Nama penandatangan: __________________</p>
+                <p className="text-[10px] text-slate-400 font-mono">NIP: __________________</p>
               </div>
 
               <div className="space-y-1">
@@ -378,7 +375,7 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({ payroll, onClo
                 </div>
 
                 <p className="font-bold text-slate-900 text-[11px]">{teacher.name}</p>
-                <p className="text-[10px] text-slate-400 font-mono">NIP: {teacher.nip || 'BQA-008'}</p>
+                <p className="text-[10px] text-slate-400 font-mono">NIP: {teacher.nip || '—'}</p>
               </div>
             </div>
 

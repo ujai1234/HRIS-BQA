@@ -1,30 +1,20 @@
-import React, { useState } from 'react';
+import { currentWibPeriod, parseHrisPeriod } from '../lib/hris-period';
+import * as XLSX from 'xlsx';
+import React, { useEffect, useState } from 'react';
 import { Calendar, Download, Printer, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useHRIS } from '../context/HRISContext';
-import { formatRupiah, exportToCSV } from '../utils/formatters';
+import { formatRupiah } from '../utils/formatters';
 import { AdminOfficialReportModal } from './AdminOfficialReportModal';
 
-const MONTH_OPTIONS = [
-  { value: 1, label: 'Januari' },
-  { value: 2, label: 'Februari' },
-  { value: 3, label: 'Maret' },
-  { value: 4, label: 'April' },
-  { value: 5, label: 'Mei' },
-  { value: 6, label: 'Juni' },
-  { value: 7, label: 'Juli' },
-  { value: 8, label: 'Agustus' },
-  { value: 9, label: 'September' },
-  { value: 10, label: 'Oktober' },
-  { value: 11, label: 'November' },
-  { value: 12, label: 'Desember' }
-];
-
-const YEAR_OPTIONS = [2024, 2025, 2026, 2027, 2028];
+import { PeriodSelect } from './PeriodSelect';
 
 export const PayrollRecap: React.FC = () => {
   const { 
-    calculateAllPayroll, 
+    calculateAllPayroll,
+    payrollSummary: authoritativePayroll,
+    tahfidzPayroll,
+    fetchTahfidzPayroll,
     selectedPeriod, 
     setSelectedPeriod 
   } = useHRIS();
@@ -33,27 +23,16 @@ export const PayrollRecap: React.FC = () => {
   const [unitFilter, setUnitFilter] = useState<string>('ALL');
   const [showOfficialPdfModal, setShowOfficialPdfModal] = useState(false);
 
-  // Parse current selected month & year from selectedPeriod (e.g. "September 2026")
-  const periodParts = selectedPeriod.trim().split(/\s+/);
-  const currentMonthNum = MONTH_OPTIONS.find(
-    (m) => m.label.toLowerCase() === periodParts[0]?.toLowerCase()
-  )?.value || 9;
-  const currentYearNum = parseInt(periodParts[1]) || 2026;
-
-  const handleMonthChange = (newMonthNum: number) => {
-    const m = MONTH_OPTIONS.find((opt) => opt.value === newMonthNum);
-    if (m) {
-      setSelectedPeriod(`${m.label} ${currentYearNum}`);
-    }
-  };
-
-  const handleYearChange = (newYearNum: number) => {
-    const m = MONTH_OPTIONS.find((opt) => opt.value === currentMonthNum);
-    const label = m ? m.label : 'September';
-    setSelectedPeriod(`${label} ${newYearNum}`);
-  };
-
   const payrollSummary = calculateAllPayroll(selectedPeriod);
+  const hasMainPayroll = authoritativePayroll?.period === selectedPeriod;
+  const hasTahfidzPayroll = tahfidzPayroll?.period === selectedPeriod && tahfidzPayroll.apiStatus === 'connected';
+  const unmatchedPaid = hasTahfidzPayroll ? tahfidzPayroll.items.filter(item => item.totalHonor > 0 && !item.teacherId).length : 0;
+  const canFinalize = hasMainPayroll && hasTahfidzPayroll && !unmatchedPaid;
+  const loadHonor = () => {
+    const { month, year } = parseHrisPeriod(selectedPeriod) ?? currentWibPeriod();
+    void fetchTahfidzPayroll(month, year).catch(() => {});
+  };
+  useEffect(loadHonor, [selectedPeriod]);
 
   // Filter items
   const filteredItems = payrollSummary.items.filter((item) => {
@@ -71,6 +50,7 @@ export const PayrollRecap: React.FC = () => {
   });
 
   const handleExportExcel = () => {
+    if (!canFinalize || !filteredItems.length) return;
     const headers = [
       'No',
       'NIP',
@@ -111,32 +91,32 @@ export const PayrollRecap: React.FC = () => {
       item.period,
     ]);
 
+    const total = (field: keyof typeof filteredItems[number]) =>
+      filteredItems.reduce((sum, row) => sum + (Number(row[field]) || 0), 0);
     rows.push([
-      'TOTAL',
+      'TOTAL TERFILTER',
       '',
       '',
       '',
       '',
-      payrollSummary.items.reduce((s, i) => s + i.baseSalary, 0),
-      payrollSummary.totalTeachingHours,
-      payrollSummary.items.reduce((s, i) => s + i.teachingHonorarium, 0),
-      payrollSummary.items.reduce((s, i) => s + (i.tahfidzHonorarium || 0), 0),
-      payrollSummary.items.reduce((s, i) => s + i.totalPresentDays, 0),
-      payrollSummary.items.reduce((s, i) => s + i.totalTransport, 0),
-      payrollSummary.items.reduce((s, i) => s + i.latePenaltyTotal, 0),
-      payrollSummary.items.reduce((s, i) => s + i.emptyJournalPenalty, 0),
-      payrollSummary.items.reduce((s, i) => s + i.alphaPenalty, 0),
-      payrollSummary.totalDeductions,
-      payrollSummary.totalNet,
+      total('baseSalary'),
+      total('totalTaughtHours'),
+      total('teachingHonorarium'),
+      total('tahfidzHonorarium'),
+      total('totalPresentDays'),
+      total('totalTransport'),
+      total('latePenaltyTotal'),
+      total('emptyJournalPenalty'),
+      total('alphaPenalty'),
+      total('totalDeductions'),
+      total('netSalary'),
       payrollSummary.period,
     ]);
 
-    exportToCSV(`Rekapitulasi_Gaji_${selectedPeriod.replace(/\s+/g, '_')}.csv`, [
-      headers,
-      ...rows,
-    ]);
-
-    toast.success('Laporan penggajian berhasil diekspor ke CSV');
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, ...rows]), 'Payroll');
+    XLSX.writeFile(workbook, `Rekapitulasi_Gaji_${selectedPeriod.replace(/\s+/g, '_')}.xlsx`);
+    toast.success('Laporan penggajian berhasil diekspor ke Excel');
   };
 
   return (
@@ -160,36 +140,25 @@ export const PayrollRecap: React.FC = () => {
           </div>
         </div>
 
-        {/* Filter Bulan & Tahun Controls */}
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-[12px]">
-            <span className="text-[10px] font-bold text-[#8EB69B] uppercase tracking-wider">Bulan:</span>
-            <select
-              value={currentMonthNum}
-              onChange={(e) => handleMonthChange(Number(e.target.value))}
-              className="bg-transparent text-xs font-bold text-[#051F20] focus:outline-none cursor-pointer"
-            >
-              {MONTH_OPTIONS.map((m) => (
-                <option key={m.value} value={m.value}>{m.label}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-[12px]">
-            <span className="text-[10px] font-bold text-[#8EB69B] uppercase tracking-wider">Tahun:</span>
-            <select
-              value={currentYearNum}
-              onChange={(e) => handleYearChange(Number(e.target.value))}
-              className="bg-transparent text-xs font-bold text-[#051F20] focus:outline-none cursor-pointer"
-            >
-              {YEAR_OPTIONS.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <PeriodSelect value={selectedPeriod} onChange={setSelectedPeriod} context="Payroll utama" />
       </div>
 
+      {!hasMainPayroll ? (
+        <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
+          Rekap payroll {selectedPeriod} belum tersedia dari server. Gunakan tombol Segarkan untuk mencoba kembali.
+        </p>
+      ) : <>
+      {!hasTahfidzPayroll && (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Honor Tahfidz belum terverifikasi untuk periode ini. Angka di bawah baru mencakup payroll utama.{' '}
+          <button className="underline" type="button" onClick={loadHonor}>Coba lagi</button>
+        </p>
+      )}
+      {unmatchedPaid > 0 && (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          {unmatchedPaid} penerima honor Tahfidz belum cocok dengan akun HRIS. Verifikasi akun sebelum ekspor atau cetak.
+        </p>
+      )}
       {/* Aggregate Payroll Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs">
@@ -261,14 +230,16 @@ export const PayrollRecap: React.FC = () => {
 
         <div className="flex items-center gap-2 shrink-0">
           <button
+            disabled={!canFinalize || !filteredItems.length}
             onClick={handleExportExcel}
             className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-[#051F20] px-4 py-2.5 rounded-[12px] text-xs font-bold border border-slate-200 transition-all cursor-pointer shadow-xs uppercase tracking-wider"
           >
             <Download className="w-3.5 h-3.5 text-[#051F20]" strokeWidth={2} />
-            <span>Ekspor CSV</span>
+            <span>Ekspor Excel</span>
           </button>
 
           <button
+            disabled={!canFinalize}
             onClick={() => setShowOfficialPdfModal(true)}
             className="inline-flex items-center justify-center gap-1.5 bg-[#051F20] hover:bg-[#163832] text-white px-4 py-2.5 rounded-[12px] text-xs font-bold shadow-xs transition-all cursor-pointer uppercase tracking-wider"
           >
@@ -322,7 +293,7 @@ export const PayrollRecap: React.FC = () => {
                     {formatRupiah(item.teachingHonorarium)}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-[#8EB69B]">
-                    {formatRupiah(item.tahfidzHonorarium || 0)}
+                    {hasTahfidzPayroll && (!unmatchedPaid || item.tahfidzHonorarium > 0) ? formatRupiah(item.tahfidzHonorarium || 0) : '—'}
                   </td>
                   <td className="py-3.5 px-4 text-center font-mono font-bold text-[#163832]">
                     {item.totalPresentDays}
@@ -344,13 +315,14 @@ export const PayrollRecap: React.FC = () => {
       </div>
 
       {/* Official PDF Report Modal */}
-      {showOfficialPdfModal && (
+      {canFinalize && showOfficialPdfModal && (
         <AdminOfficialReportModal
           initialType="payroll"
           initialUnit={unitFilter}
           onClose={() => setShowOfficialPdfModal(false)}
         />
       )}
+      </>}
     </div>
   );
 };

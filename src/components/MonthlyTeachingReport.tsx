@@ -1,3 +1,4 @@
+import { PeriodSelect } from './PeriodSelect';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CalendarDays, ChevronLeft, ChevronRight, FileSpreadsheet, LoaderCircle, Search } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
@@ -108,11 +109,10 @@ export function MonthlyTeachingReport() {
 
       <div className={panel + ' space-y-4 p-4 sm:p-5'}>
         <div className="grid gap-4 sm:grid-cols-3">
-          <label className="grid gap-1.5 text-sm font-semibold">Bulan laporan
-            <input type="month" aria-label="Bulan laporan" className={field} value={month} onChange={event => {
-              if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) setSelectedPeriod(reportMonthLabel(event.target.value));
-            }} />
-          </label>
+          <div className="grid gap-1.5 text-sm font-semibold">
+            <span>Bulan dan tahun laporan</span>
+            <PeriodSelect value={selectedPeriod} onChange={setSelectedPeriod} context="Laporan KBM" />
+          </div>
           <label className="grid gap-1.5 text-sm font-semibold">Unit
             <select aria-label="Unit" className={field} value={unit} onChange={event => setUnit(event.target.value)}>
               {['ALL', ...ACADEMIC_UNITS].map(value => <option key={value} value={value}>{unitLabel(value)}</option>)}

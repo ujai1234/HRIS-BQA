@@ -1,3 +1,4 @@
+import { selectedMonthBounds, scheduleIntersectsPeriod } from '../lib/schedule-effective';
 import React, { useId, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useHRIS } from '../context/HRISContext';
@@ -82,7 +83,7 @@ function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = 
 
 export const AdminDashboard: React.FC = () => {
   const { teachers, schedules, attendances, selectedPeriod, calculateAllPayroll, learningNeedRequests, badalAssignments, expenses,
-    setCurrentPath, refreshData, dashboardDataError, isDarkMode, tahfidzPayroll } = useHRIS();
+    setCurrentPath, refreshData, dashboardDataError, isDarkMode, tahfidzPayroll, payrollSummary } = useHRIS();
   const [unit, setUnit] = useState<DashboardUnit>('ALL');
   const [grouping, setGrouping] = useState<DashboardGrouping>('week');
   const [search, setSearch] = useState('');
@@ -109,13 +110,15 @@ export const AdminDashboard: React.FC = () => {
   const journalRate = percent(totals.journals, totals.journals + totals.journalPending);
   const punctuality = percent(totals.onTime, totals.onTime + totals.late);
   // Payroll uses staff home unit, while KBM uses the unit where the class ran.
-  const payroll = !dashboardDataError && (present || totals.journals) ? calculateAllPayroll(selectedPeriod, unit) : null;
-  const payrollGroups = dashboardUnits.filter(u => unit === 'ALL' || u === unit).map(u =>
+  const payroll = !dashboardDataError && payrollSummary?.period === selectedPeriod ? calculateAllPayroll(selectedPeriod, unit) : null;
+  const payrollGroups = (payroll ? dashboardUnits : []).filter(u => unit === 'ALL' || u === unit).map(u =>
     (payroll?.items ?? []).filter(item => item.teacher.unit === u).reduce((total, item) => ({
       label: total.label, base: total.base + Number(item.baseSalary || 0), honor: total.honor + item.teachingHonorarium,
       transport: total.transport + item.totalTransport, other: total.other + (item.monthlyMealAllowance ?? 0) + (item.tahfidzHonorarium ?? 0),
     }), { label: unitLabel(u), base: 0, honor: 0, transport: 0, other: 0 }));
-  const regularSchedules = academicSchedules.filter(s => (!s.scheduleType || s.scheduleType === 'REGULER') && (unit === 'ALL' || s.unit === unit));
+  const bounds = selectedMonthBounds(period);
+  const regularSchedules = academicSchedules.filter(s => (!s.scheduleType || s.scheduleType === 'REGULER')
+    && (unit === 'ALL' || s.unit === unit) && !!bounds && scheduleIntersectsPeriod(s, ...bounds));
   const pendingLearning = learningNeedRequests.filter(r => r.status === 'PENDING').length;
   const pendingExpenses = expenses.filter(e => e.status === 'PENDING').length;
   const pendingBadal = badalAssignments.filter(b => b.status === 'PENDING').length;
@@ -148,7 +151,7 @@ export const AdminDashboard: React.FC = () => {
     ],
   };
   const highestPending = data.classes.find(c => c.journalPending > 0);
-  const hasTahfidz = tahfidzPayroll?.period === selectedPeriod && Array.isArray(tahfidzPayroll.items);
+  const hasTahfidz = tahfidzPayroll?.period === selectedPeriod && tahfidzPayroll.apiStatus === 'connected';
   return (
     <div className="space-y-5 text-slate-900 dark:text-slate-100">
       <header className={card + ' flex flex-wrap items-start justify-between gap-4'}>
@@ -185,8 +188,8 @@ export const AdminDashboard: React.FC = () => {
         <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <DashboardMetricTile tone="sky" label="Sesi hadir tercatat" value={present} detail={periodScope} />
           <DashboardMetricTile tone="teal" label="Jurnal kelas" value={totals.journals} detail={totals.journalPending + ' sesi presensi tanpa jurnal'} />
-          <DashboardMetricTile tone="violet" label="Jadwal reguler aktif" value={regularSchedules.length} detail={regularSchedules.reduce((n, s) => n + Number(s.hours || 0), 0) + ' JP per pekan pada master jadwal'} />
-          <DashboardMetricTile tone="amber" label="Estimasi Kafa’ah bersih" value={payroll ? formatRupiah(payroll.totalNet) : '—'} detail={!payroll ? 'Belum ada aktivitas KBM dalam pilihan ini' : hasTahfidz ? 'Unit induk pegawai; bukan bukti pembayaran' : 'Honor Tahfidz belum tersedia untuk periode ini'} />
+          <DashboardMetricTile tone="violet" label="Jadwal reguler" value={regularSchedules.length} detail="Versi jadwal yang berlaku dalam bulan pilihan; bukan jumlah sesi" />
+          <DashboardMetricTile tone="amber" label="Estimasi Kafa’ah bersih" value={payroll ? formatRupiah(payroll.totalNet) : '—'} detail={!payroll ? 'Data payroll belum tersedia untuk periode ini' : hasTahfidz ? 'Unit induk pegawai; bukan bukti pembayaran' : 'Honor Tahfidz belum tersedia untuk periode ini'} />
         </dl>
         <section aria-label="Tren KBM">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">

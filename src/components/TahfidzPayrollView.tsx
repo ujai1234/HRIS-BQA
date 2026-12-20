@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import React, { useState, useEffect } from 'react';
 import { useHRIS } from '../context/HRISContext';
 import { 
@@ -14,67 +15,20 @@ import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import { toast } from 'sonner';
 
-const MONTH_OPTIONS = [
-  { value: 1, label: 'Januari' },
-  { value: 2, label: 'Februari' },
-  { value: 3, label: 'Maret' },
-  { value: 4, label: 'April' },
-  { value: 5, label: 'Mei' },
-  { value: 6, label: 'Juni' },
-  { value: 7, label: 'Juli' },
-  { value: 8, label: 'Agustus' },
-  { value: 9, label: 'September' },
-  { value: 10, label: 'Oktober' },
-  { value: 11, label: 'November' },
-  { value: 12, label: 'Desember' }
-];
-
-const YEAR_OPTIONS = [2024, 2025, 2026, 2027, 2028];
-
+import { PeriodSelect } from './PeriodSelect';
+import { currentWibPeriod, parseHrisPeriod } from '../lib/hris-period';
 export const TahfidzPayrollView: React.FC = () => {
-  const { fetchTahfidzPayroll, tahfidzPayroll, selectedPeriod, setSelectedPeriod } = useHRIS();
+  const { fetchTahfidzPayroll, tahfidzPayroll: storedPayroll, selectedPeriod, setSelectedPeriod } = useHRIS();
+  const tahfidzPayroll = storedPayroll?.period === selectedPeriod ? storedPayroll : null;
+  const isConnected = tahfidzPayroll?.apiStatus === "connected";
   
-  const periodParts = selectedPeriod ? selectedPeriod.trim().split(/\s+/) : [];
-  const initMonth = MONTH_OPTIONS.find((m) => m.label.toLowerCase() === periodParts[0]?.toLowerCase())?.value || 9;
-  const initYear = parseInt(periodParts[1]) || 2026;
-
-  const [selectedMonth, setSelectedMonth] = useState<number>(initMonth);
-  const [selectedYear, setSelectedYear] = useState<number>(initYear);
+  const { month: selectedMonth, year: selectedYear } = parseHrisPeriod(selectedPeriod) ?? currentWibPeriod();
   const [isFetching, setIsFetching] = useState(false);
-  const [isConnected, setIsConnected] = useState(false);
-
-  // Sync state if selectedPeriod in context changes externally
-  useEffect(() => {
-    if (!selectedPeriod) return;
-    const parts = selectedPeriod.trim().split(/\s+/);
-    const m = MONTH_OPTIONS.find((opt) => opt.label.toLowerCase() === parts[0]?.toLowerCase());
-    if (m && m.value !== selectedMonth) setSelectedMonth(m.value);
-    const y = parseInt(parts[1]);
-    if (y && y !== selectedYear) setSelectedYear(y);
-  }, [selectedPeriod]);
-
-  const handleMonthChange = (newMonth: number) => {
-    setSelectedMonth(newMonth);
-    const mObj = MONTH_OPTIONS.find((m) => m.value === newMonth);
-    if (mObj) {
-      setSelectedPeriod(`${mObj.label} ${selectedYear}`);
-    }
-  };
-
-  const handleYearChange = (newYear: number) => {
-    setSelectedYear(newYear);
-    const mObj = MONTH_OPTIONS.find((m) => m.value === selectedMonth);
-    const mLabel = mObj ? mObj.label : 'September';
-    setSelectedPeriod(`${mLabel} ${newYear}`);
-  };
-
   const loadData = async () => {
     setIsFetching(true);
     try {
-      const data = await fetchTahfidzPayroll(selectedMonth, selectedYear);
-      setIsConnected(data?.apiStatus === 'connected');
+      await fetchTahfidzPayroll(selectedMonth, selectedYear);
     } catch (error) {
-      setIsConnected(false);
       console.error(error);
     } finally {
       setIsFetching(false);
@@ -86,7 +40,7 @@ export const TahfidzPayrollView: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMonth, selectedYear]);
 
-  const handleExportCSV = () => {
+  const handleExportExcel = () => {
     if (!tahfidzPayroll || tahfidzPayroll.items.length === 0) return;
     
     const headers = [
@@ -105,20 +59,9 @@ export const TahfidzPayrollView: React.FC = () => {
       item.totalHonor
     ]);
 
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(r => r.join(','))
-    ].join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    const url = URL.createObjectURL(blob);
-    link.setAttribute('href', url);
-    link.setAttribute('download', `Payroll_Tahfidz_${tahfidzPayroll.period.replace(' ', '_')}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, ...rows]), 'Payroll Tahfidz');
+    XLSX.writeFile(workbook, `Payroll_Tahfidz_${tahfidzPayroll.period.replace(' ', '_')}.xlsx`);
   };
 
   const handlePrintPDF = () => {
@@ -182,31 +125,7 @@ export const TahfidzPayrollView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-[12px]">
-            <span className="text-[10px] font-bold text-[#8EB69B] uppercase tracking-wider">Bulan:</span>
-            <select
-              value={selectedMonth}
-              onChange={(e) => handleMonthChange(Number(e.target.value))}
-              className="bg-transparent text-xs font-bold text-[#051F20] focus:outline-none cursor-pointer"
-            >
-              {MONTH_OPTIONS.map((m) => (
-                <option key={m.value} value={m.value}>{m.label}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-[12px]">
-            <span className="text-[10px] font-bold text-[#8EB69B] uppercase tracking-wider">Tahun:</span>
-            <select
-              value={selectedYear}
-              onChange={(e) => handleYearChange(Number(e.target.value))}
-              className="bg-transparent text-xs font-bold text-[#051F20] focus:outline-none cursor-pointer"
-            >
-              {YEAR_OPTIONS.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-          </div>
+          <PeriodSelect value={selectedPeriod} onChange={setSelectedPeriod} context="Payroll Tahfidz" />
 
           <button 
             onClick={loadData}
@@ -279,12 +198,12 @@ export const TahfidzPayrollView: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <button 
-              onClick={handleExportCSV}
+              onClick={handleExportExcel}
               disabled={isFetching || !isConnected || !tahfidzPayroll || tahfidzPayroll.items.length === 0}
               className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-[#051F20] px-3 py-1.5 rounded-[8px] text-[10px] font-bold border border-slate-200 transition-all cursor-pointer shadow-xs uppercase tracking-wider disabled:opacity-40"
-              title="Export CSV"
+              title="Unduh Excel"
             >
-              <Download className="w-3 h-3 text-[#051F20]" strokeWidth={2} /> CSV
+              <Download className="w-3 h-3 text-[#051F20]" strokeWidth={2} /> Excel
             </button>
             <button 
               onClick={handlePrintPDF}

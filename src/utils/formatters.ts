@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { LateCategory } from '../types';
+import { currentWibPeriod, monthPrefix, parseHrisPeriod, periodLabel } from '../lib/hris-period';
 
 export function formatRupiah(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -14,26 +15,14 @@ export function formatNumber(amount: number): string {
   return new Intl.NumberFormat('id-ID').format(amount);
 }
 
-export const INDONESIAN_MONTHS = [
-  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-];
+export { INDONESIAN_MONTHS } from '../lib/hris-period';
 
 export function getCurrentIndonesianPeriod(): string {
-  const now = new Date();
-  return `${INDONESIAN_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+  return periodLabel(currentWibPeriod());
 }
 
 export function parsePeriodPrefix(period: string): string {
-  const parts = (period || '').trim().split(/\s+/);
-  const monthMap: Record<string, string> = {
-    januari: '01', februari: '02', maret: '03', april: '04',
-    mei: '05', juni: '06', juli: '07', agustus: '08',
-    september: '09', oktober: '10', november: '11', desember: '12'
-  };
-  const m = monthMap[parts[0]?.toLowerCase()] || String(new Date().getMonth() + 1).padStart(2, '0');
-  const y = parts[1] || String(new Date().getFullYear());
-  return `${y}-${m}`;
+  return monthPrefix(parseHrisPeriod(period) ?? currentWibPeriod());
 }
 
 export function formatIndonesianDate(dateString: string): string {
@@ -425,33 +414,35 @@ export interface PrintSlipData {
   otherDeductions?: number;
   totalDeductions?: number;
   netSalary?: number;
+  grossSalary?: number;
 }
 
 export function generateSalarySlipPDF(data: PrintSlipData): jsPDF {
   const {
     teacherName,
-    nip = 'BQA-008',
+    nip = '—',
     unit = 'SMP',
     position = 'Guru Pengampu',
-    bankName = 'BSI (Bank Syariah Indonesia)',
-    accountNumber = '7123-4567-89',
+    bankName = '—',
+    accountNumber = '—',
     period,
     isPrivacyMode = false,
-    baseSalary = 700000,
-    totalTaughtHours = 16,
-    hourlyRate = 40000,
-    teachingHonorarium = 640000,
-    totalPresentDays = 16,
-    dailyTransportRate = 10000,
-    totalTransport = 160000,
+    baseSalary = 0,
+    totalTaughtHours = 0,
+    hourlyRate = 0,
+    teachingHonorarium = 0,
+    totalPresentDays = 0,
+    dailyTransportRate = 0,
+    totalTransport = 0,
     totalBadalHours = 0,
     badalHonorarium = 0,
-    latePenaltyTotal = 90000,
-    emptyJournalPenalty = 40000,
+    latePenaltyTotal = 0,
+    emptyJournalPenalty = 0,
     alphaPenalty = 0,
     otherDeductions = 0,
-    totalDeductions = 130000,
-    netSalary = 1370000,
+    totalDeductions = 0,
+    netSalary = 0,
+    grossSalary,
   } = data;
 
   const mask = (val: string) => isPrivacyMode ? '••••••••' : val;
@@ -574,7 +565,7 @@ export function generateSalarySlipPDF(data: PrintSlipData): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(bankName.split(' ')[0] || 'BSI', 154, 66);
+  doc.text(bankName || '—', 154, 66);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
@@ -651,7 +642,7 @@ export function generateSalarySlipPDF(data: PrintSlipData): jsPDF {
   // 4. Honor Badal (if any)
   yLeft += 9;
   doc.setFont('helvetica', 'normal');
-  doc.text("4. Honor Badal / Pengganti", 21, yLeft);
+  doc.text("4. Sesi Badal (sudah tercakup)", 21, yLeft);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);
@@ -659,14 +650,13 @@ export function generateSalarySlipPDF(data: PrintSlipData): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(30, 41, 59);
-  doc.text(maskNumber(badalHonorarium), 98, yLeft, { align: 'right' });
 
   // Subtotal Pendapatan Line
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.3);
   doc.line(18, 126, 102, 126);
 
-  const totalGross = baseSalary + teachingHonorarium + totalTransport + badalHonorarium;
+  const totalGross = grossSalary ?? (baseSalary + teachingHonorarium + totalTransport + badalHonorarium);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(27, 67, 50);
@@ -772,7 +762,7 @@ export function generateSalarySlipPDF(data: PrintSlipData): jsPDF {
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.text("Diverifikasi & Disahkan,", 58, 178, { align: 'center' });
+  doc.text("Untuk pengesahan,", 58, 178, { align: 'center' });
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.text("Bendahara HRD Pesantren", 58, 183, { align: 'center' });
@@ -784,19 +774,19 @@ export function generateSalarySlipPDF(data: PrintSlipData): jsPDF {
   doc.setTextColor(22, 101, 52);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text("VERIFIED & TRANSFERRED", 58, 194.5, { align: 'center' });
+  doc.text("MENUNGGU PENGESAHAN", 58, 194.5, { align: 'center' });
   doc.setFontSize(6.5);
   doc.setFont('helvetica', 'normal');
-  doc.text("Sistem HRIS Terenkripsi", 58, 199.5, { align: 'center' });
+  doc.text("Dicetak dari HRIS", 58, 199.5, { align: 'center' });
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text("Ust. Ahmad Syahid, M.Pd.", 58, 211, { align: 'center' });
+  doc.text("Nama penandatangan: __________________", 58, 211, { align: 'center' });
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text("NIP: BQA-2021-003", 58, 215.5, { align: 'center' });
+  doc.text("NIP: __________________", 58, 215.5, { align: 'center' });
 
   // Signature Right: Asatidz Penerima
   doc.setTextColor(100, 116, 139);

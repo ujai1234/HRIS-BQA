@@ -10,6 +10,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
+import type { UserRole } from '../types';
 import { authClient } from '../lib/auth-client';
 import { RegisterPage } from './auth/RegisterPage';
 import { ForgotPasswordPage } from './auth/ForgotPasswordPage';
@@ -18,7 +19,7 @@ import { Page500 } from './pages/Page500';
 import { BrandLogo } from './BrandLogo';
 
 export const LoginPage: React.FC = () => {
-  const { login, isDarkMode, toggleDarkMode, teachers } = useHRIS();
+  const { login, isDarkMode, toggleDarkMode } = useHRIS();
   const { data: session, isPending: sessionPending } = authClient.useSession();
 
   const [authView, setAuthView] = useState<'LOGIN' | 'REGISTER' | 'FORGOT' | 'PREVIEW_404' | 'PREVIEW_500'>('LOGIN');
@@ -27,218 +28,59 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Auto-login jika session Better-Auth terdeteksi (seperti setelah Google Login)
+  const readStaffIdentity = async () => {
+    const res = await fetch('/api/staff/me', { cache: 'no-store' });
+    if (res.status === 401 || res.status === 403) return null;
+    if (!res.ok) throw new Error('Identitas HRIS belum dapat diperiksa.');
+    return await res.json() as { id: string; role: UserRole };
+  };
+
+  // Google login still uses Better Auth. Only the server may resolve an unlinked identity.
+  const processingSession = React.useRef(false);
+  const activeSessionUserId = (session as unknown as { user?: { id?: string } } | null)?.user?.id;
   React.useEffect(() => {
-    // @ts-ignore
-    if (session?.user) {
-      const handleGoogleAuthRedirect = async () => {
-        // @ts-ignore
-        const email = (session.user.email || '').toLowerCase().trim();
-        // @ts-ignore
-        let teacherId = session.user.teacherId as string | undefined;
-
-        // 1. Coba hubungkan secara otomatis ke backend jika belum memiliki teacherId
-        if (!teacherId) {
-          try {
-            const linkRes = await fetch('/api/auth/link-google-teacher', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' }
-            });
-            if (linkRes.ok) {
-              const linkData = await linkRes.json();
-              if (linkData.teacherId) {
-                teacherId = linkData.teacherId;
-              }
-            }
-          } catch (e) {
-            console.error('Error linking Google account:', e);
-          }
+    if (!activeSessionUserId || loading || processingSession.current) return;
+    processingSession.current = true;
+    void (async () => {
+      try {
+        const staff = await readStaffIdentity();
+        if (staff) return login(staff.role, staff.id);
+        const link = await fetch('/api/auth/link-google-teacher', { method: 'POST', cache: 'no-store' });
+        if (link.ok) {
+          const linked = await readStaffIdentity();
+          if (linked) return login(linked.role, linked.id);
         }
-
-        // 2. Jika backend link belum selesai, cari kecocokan di data teachers lokal
-        if (!teacherId && teachers.length > 0) {
-          const emailPrefix = email.split('@')[0];
-          // @ts-ignore
-          const cleanGoogleName = (session.user?.name || '')
-            .toLowerCase()
-            .replace(/[^a-z0-9]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-          const targetByEmail = teachers.find((t: any) => {
-            const tUser = (t.username || '').toLowerCase().trim();
-            const tNip = (t.nip || '').toLowerCase().trim();
-            const tId = (t.id || '').toLowerCase().trim();
-
-            if (tUser && (tUser === email || tUser === emailPrefix)) return true;
-            if (tNip && (tNip === emailPrefix || tNip === email)) return true;
-            if (tId && tId === emailPrefix) return true;
-
-            const cleanTeacherName = (t.name || '')
-              .toLowerCase()
-              .replace(/^(ustadz|ustdz|ust|usth|kh\.|h\.|habib)\s+/i, '')
-              .replace(/,\s*(lc|m\.pd|s\.pd|s\.pd\.i|m\.ag|s\.ag|m\.si|b\.a)\.?/gi, '')
-              .replace(/[^a-z0-9]/g, ' ')
-              .replace(/\s+/g, ' ')
-              .trim();
-
-            if (cleanTeacherName && cleanGoogleName && (cleanTeacherName === cleanGoogleName || cleanGoogleName.includes(cleanTeacherName) || cleanTeacherName.includes(cleanGoogleName))) {
-              return true;
-            }
-            return false;
-          });
-
-          if (targetByEmail) {
-            teacherId = targetByEmail.id;
-          }
-        }
-
-        // 3. Jika tetap tidak ditemukan di Master Data
-        if (!teacherId) {
-          if (teachers.length === 0) return; // Tunggu data guru termuat
-          await authClient.signOut({ fetchOptions: {} });
-          setError(`Akun Google (${email}) belum terdaftar pada Master Data Asatidz HRIS. Silakan hubungi Administrator untuk mendaftarkan akun ini.`);
-          return;
-        }
-
-        const targetTeacher = teachers.find((t: any) => t.id === teacherId);
-        const role = targetTeacher?.role || 'GURU';
-
-        login(role, teacherId);
-      };
-
-      handleGoogleAuthRedirect();
-    }
-  }, [session, teachers, login]);
+        await authClient.signOut({ fetchOptions: {} });
+        setError('Akun belum terhubung ke Master Data HRIS. Hubungi Administrator.');
+      } catch {
+        setError('Identitas HRIS belum dapat diperiksa. Coba masuk kembali.');
+      } finally {
+        processingSession.current = false;
+      }
+    })();
+  }, [activeSessionUserId, loading]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
-
     try {
-      let loginEmail = '';
-      let matchedTeacherId: string | undefined = undefined;
-      const inputVal = username.trim().toLowerCase();
-      const inputPrefix = inputVal.includes('@') ? inputVal.split('@')[0] : inputVal;
-
-      let currentTeachers = teachers;
-      if (!currentTeachers || currentTeachers.length === 0) {
-        try {
-          const tRes = await fetch('/api/teachers');
-          if (tRes.ok) {
-            currentTeachers = await tRes.json();
-          }
-        } catch (e) {}
+      const input = username.trim().toLowerCase();
+      const email = input.includes('@') ? input : `${input}@bqa.local`;
+      const { data, error: authError } = await authClient.signIn.email({ email, password });
+      if (authError || !data?.user) {
+        setError('Email/Username atau kata sandi salah. Hubungi Administrator jika perlu mengatur ulang kata sandi.');
+        return;
       }
-
-      // Dukungan login cerdas & fleksibel:
-      // Cocokkan apakah input berupa NIP, Username, ID, atau Email Guru
-      const matched = (currentTeachers || []).find((t: any) => {
-        const u = (t.username || '').toLowerCase().trim();
-        const nip = (t.nip || '').toLowerCase().trim();
-        const id = (t.id || '').toLowerCase().trim();
-
-        // 1. Kecocokan persis
-        if (u === inputVal || nip === inputVal || id === inputVal) return true;
-        // 2. Jika input menyertakan domain (@gmail.com, dll), cek prefix terhadap username atau NIP
-        if (inputVal.includes('@')) {
-          if (u === inputPrefix || nip === inputPrefix) return true;
-        }
-        // 3. Jika username guru di database adalah email lengkap, cek apakah prefix cocok dengan input
-        if (u.includes('@') && u.split('@')[0] === inputVal) return true;
-
-        // 4. Alias cepat untuk Ketua Sarpras: sarpras / rusli / daeng.rusli
-        if ((inputVal === 'sarpras' || inputVal === 'rusli' || inputVal === 'daeng.rusli') && (t.role === 'KETUA_SARPRAS' || t.position?.toLowerCase() === 'ketua sarpras' || t.name?.toLowerCase().includes('rusli'))) return true;
-
-        return false;
-      });
-
-      if (matched) {
-        matchedTeacherId = matched.id;
-        const u = (matched.username || '').toLowerCase().trim();
-        if (u.includes('@')) {
-          loginEmail = u;
-        } else {
-          loginEmail = `${(u || matched.nip || matched.id).toLowerCase().trim()}@bqa.local`;
-        }
-      } else {
-        if (!inputVal.includes('@')) {
-          loginEmail = `${inputVal}@bqa.local`;
-        } else {
-          loginEmail = inputVal;
-        }
+      const staff = await readStaffIdentity();
+      if (!staff) {
+        await authClient.signOut({ fetchOptions: {} });
+        setError('Akun tidak aktif atau belum terhubung di Master Data HRIS. Hubungi Administrator.');
+        return;
       }
-
-      const { data, error: authError } = await authClient.signIn.email({ email: loginEmail, password });
-
-      if (authError) {
-        let msg = authError.message || 'Identitas asatidz atau kata sandi salah';
-        if (msg.toLowerCase().includes('invalid email or password')) {
-          msg = 'Email/Username atau Kata Sandi salah. Hubungi Administrator jika Anda perlu mengatur ulang kata sandi.';
-        }
-        setError(msg);
-      } else if (data?.user) {
-        // @ts-ignore - teacherId is an additional field
-        let teacherId = (data.user.teacherId as string | undefined) || matchedTeacherId;
-        
-        // Validasi & Auto-link jika teacherId belum ada di sesi Better Auth
-        if (!teacherId) {
-          const userEmail = (data.user.email || '').toLowerCase().trim();
-          let currentTeachers = teachers;
-          if (!currentTeachers || currentTeachers.length === 0) {
-            try {
-              const tRes = await fetch('/api/teachers');
-              if (tRes.ok) currentTeachers = await tRes.json();
-            } catch (e) {}
-          }
-
-          const target = (currentTeachers || []).find((t: any) =>
-            t.username?.toLowerCase() === userEmail ||
-            t.username?.toLowerCase() === userEmail.split('@')[0] ||
-            t.nip?.toLowerCase() === userEmail.split('@')[0]
-          );
-          if (target) {
-            teacherId = target.id;
-            fetch('/api/auth/link-google-teacher', { method: 'POST' }).catch(() => {});
-          }
-        }
-
-        if (!teacherId) {
-          const userEmail = data.user.email || '';
-          const isWaliAccount = userEmail.startsWith('ortu') || userEmail.startsWith('wali') || userEmail === 'walidemo@bqa.local';
-          const errorMsg = isWaliAccount
-            ? `Akun ${userEmail} adalah akun Wali Santri (Portal Santri), bukan akun HRIS Asatidz. Gunakan username/NIP Asatidz untuk login ke HRIS.`
-            : `Akun ${userEmail} tidak memiliki data asatidz yang terhubung di Master Data. Hubungi Administrator HRIS.`;
-          await authClient.signOut({ fetchOptions: {} });
-          setError(errorMsg);
-          return;
-        }
-
-        let targetTeacher = teachers.find((t: any) => t.id === teacherId);
-        if (!targetTeacher) {
-          try {
-            const tRes = await fetch('/api/teachers');
-            if (tRes.ok) {
-              const allT = await tRes.json();
-              targetTeacher = allT.find((t: any) => t.id === teacherId);
-            }
-          } catch (e) {}
-        }
-
-        if (!targetTeacher) {
-          await authClient.signOut({ fetchOptions: {} });
-          setError(`Akun ini (ID: ${teacherId}) tidak ditemukan di Master Data HRIS. Data mungkin telah dihapus. Hubungi Administrator.`);
-          return;
-        }
-
-        const role = targetTeacher.role || 'GURU';
-        login(role, teacherId);
-      } else {
-        setError('Login gagal. Terjadi kesalahan internal.');
-      }
-    } catch (err) {
-      setError('Gangguan koneksi ke server pusat');
+      login(staff.role, staff.id);
+    } catch {
+      setError('Gangguan koneksi ke server pusat.');
     } finally {
       setLoading(false);
     }

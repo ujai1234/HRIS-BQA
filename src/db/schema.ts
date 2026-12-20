@@ -33,6 +33,8 @@ export const schedules = sqliteTable('schedules', {
   room: text('room').notNull(),
   customRate: integer('custom_rate'),
   scheduleType: text('schedule_type').notNull().default('REGULER'),
+  activeFrom: text('active_from'),
+  activeUntil: text('active_until'),
 });
 
 export const attendances = sqliteTable('attendances', {
