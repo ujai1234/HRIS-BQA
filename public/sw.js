@@ -42,21 +42,33 @@ self.addEventListener('push', (event) => {
   );
 });
 
+// Treat push payload URLs as data; only open this app's own pages.
+function notificationDestination(value) {
+  const fallback = new URL('/dashboard/guru', self.location.origin).href;
+  if (typeof value !== 'string' || !value) return fallback;
+  try {
+    const candidate = new URL(value, self.location.origin);
+    return candidate.origin === self.location.origin
+      && candidate.protocol === self.location.protocol
+      && !candidate.username && !candidate.password
+      ? candidate.href : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 // Handle incoming notification clicks on Phone / Tablet Lock Screen or Notification Shade
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const urlToOpen = event.notification.data?.url || '/dashboard/guru';
+  const urlToOpen = notificationDestination(event.notification.data?.url);
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // If a tab is already open, focus it and navigate
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      // Keep the navigation and focus inside the lifetime of the click event.
       for (const client of clientList) {
         if (client.url && 'focus' in client) {
-          client.focus();
-          if ('navigate' in client && urlToOpen) {
-            client.navigate(urlToOpen);
-          }
-          return;
+          const target = 'navigate' in client ? await client.navigate(urlToOpen) : client;
+          if (target) return target.focus();
         }
       }
       // Otherwise open a new window/tab

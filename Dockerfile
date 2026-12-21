@@ -43,6 +43,7 @@ RUN apt-get purge -y python3 make g++ && apt-get autoremove -y && apt-get clean 
 
 # Copy built frontend/backend from builder
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/build ./build
 COPY --from=builder /app/src/db ./src/db
 COPY --from=builder /app/drizzle.config.ts ./drizzle.config.ts
 

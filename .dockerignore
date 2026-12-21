@@ -1,6 +1,7 @@
 # Development and build output
 node_modules
 dist
+build
 .git
 .gitignore
 README.md

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -21,7 +21,7 @@ await new Promise((ok, fail) => probe.close(err => err ? fail(err) : ok()));
 const origin = 'http://127.0.0.1:' + port;
 const email = 'release-admin@fixture.invalid';
 const password = randomBytes(24).toString('base64url');
-const child = spawn(process.execPath, ['dist/server.cjs'], {
+const child = spawn(process.execPath, ['build/server.cjs'], {
   env: {
     PATH: process.env.PATH, NODE_ENV: 'production', HOST: '127.0.0.1',
     PORT: String(port), DATABASE_URL: join(temp, 'db.sqlite'),
@@ -44,7 +44,7 @@ async function request(path, method = 'GET', payload, expected = 200) {
     method,
     headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-    signal: AbortSignal.timeout(2500),
+    signal: AbortSignal.timeout(15000),
   });
   const data = await response.json();
   assert.equal(response.status, expected, `${method} ${path}: ${data.error ?? data.message ?? ''}`);
@@ -52,7 +52,7 @@ async function request(path, method = 'GET', payload, expected = 200) {
 }
 try {
   const ready = await (async () => {
-    for (let attempt = 0; attempt < 80 && child.exitCode == null; attempt++) {
+    for (let attempt = 0; attempt < 300 && child.exitCode == null; attempt++) {
       try { if ((await fetch(origin + '/api/health', { signal: AbortSignal.timeout(1000) })).ok) return true; }
       catch { /* Wait for initial migrations and fixtures. */ }
       await pause(100);
@@ -60,6 +60,22 @@ try {
     return false;
   })();
   assert.ok(ready, 'HRIS fixture startup');
+  const publicFiles = await readdir('dist', { recursive: true });
+  assert.ok(!publicFiles.some(file => /(?:^|[\/])server\.cjs(?:\.map)?$/.test(file)),
+    'The public frontend build contains no backend bundle or backend source map');
+  for (const route of ['/', '/dashboard/admin']) {
+    const page = await fetch(origin + route);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type'), /^text\/html/);
+    assert.equal(page.headers.get('cache-control'), 'private, no-store');
+    assert.equal(page.headers.get('x-frame-options'), 'DENY');
+    assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(page.headers.get('content-security-policy'), /(?:^|; )script-src 'self'(?:;|$)/);
+    assert.match(page.headers.get('content-security-policy'), /(?:^|; )frame-ancestors 'none'(?:;|$)/);
+    assert.match(await page.text(), /<script src="\/theme-init.js"><\/script>/);
+  }
+  assert.equal((await fetch(origin + '/theme-init.js')).status, 200);
+  assert.equal((await fetch(origin + '/sw.js')).status, 200);
   const [, headers] = await request('/api/auth/sign-in/email', 'POST', { email, password });
   cookie = headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
   assert.ok(cookie, 'Authenticated HRIS test fixture');

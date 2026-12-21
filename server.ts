@@ -15,6 +15,7 @@ import {
   listGuardianContactBook, listStaffContactBook, parseStudentNote, updateContactNoteVisibility,
 } from './src/lib/student-note-store';
 import express from 'express';
+import { browserDocumentHeaders } from './src/lib/browser-document-headers';
 import { planSemesterImport, retireSchedule, saveScheduleBatch } from './src/lib/schedule-store';
 import { isScheduleEffective, selectedMonthBounds, validScheduleDate } from './src/lib/schedule-effective';
 import { deleteUnrecordedExam, examStoreError, saveExamSessions } from './src/lib/exam-store';
@@ -38,6 +39,11 @@ import { calculateScheduleCompliance } from "./src/lib/teaching-schedule-complia
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
   const PORT = Number(process.env.PORT || 3000);
   const guardianVault = familyVault(sqliteDb, process.env.WALI_PROFILE_ENCRYPTION_KEY);
 
@@ -3837,9 +3843,16 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    // Express 5 no longer supports '*' wildcard - use regex instead
-    app.get(/.*/, (req, res) => {
+    app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
+    app.use(express.static(distPath, {
+      setHeaders: (res, file) => {
+        if (path.extname(file) === '.html') browserDocumentHeaders(res);
+      },
+    }));
+    // Only navigation routes fall back to the SPA. Missing assets remain 404s.
+    app.get(/.*/, (req, res, next) => {
+      if (path.extname(req.path) || !req.accepts('html')) return next();
+      browserDocumentHeaders(res);
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

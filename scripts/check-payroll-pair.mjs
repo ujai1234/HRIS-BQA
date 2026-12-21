@@ -71,7 +71,7 @@ try {
     }, await port());
   const p = await port();
   const origin = 'http://127.0.0.1:' + p;
-  await started(hris, ['dist/server.cjs'], {
+  await started(hris, ['build/server.cjs'], {
     HOST: '127.0.0.1', DATABASE_URL: join(dir, 'hris.sqlite'), BETTER_AUTH_SECRET: key(),
     APP_URL: origin, BETTER_AUTH_URL: origin, HRIS_BOOTSTRAP_ADMIN_EMAIL: email,
     HRIS_ADMIN_BOOTSTRAP_PASSWORD: password, TAHFIDZ_API_URL: tahfidz.origin, TAHFIDZ_PAYROLL_SHARED_KEY: serviceKey,
