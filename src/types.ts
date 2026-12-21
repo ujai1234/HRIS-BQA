@@ -234,7 +234,7 @@ export interface MonthlyPayrollSummary {
   items: TeacherPayrollItem[];
 }
 
-export type AuditCategory = 'AUTH' | 'KAFAAH' | 'KBM' | 'BADAL' | 'SYSTEM';
+export type AuditCategory = 'AUTH' | 'KAFAAH' | 'KBM' | 'BADAL' | 'SYSTEM' | 'FAMILY_DOCUMENT';
 export type AuditSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
 
 export interface AuditLog {

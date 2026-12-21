@@ -18,6 +18,8 @@ function fixture(path = ':memory:') {
     CREATE TABLE parents(id TEXT PRIMARY KEY, user_id TEXT, portal_link_nis TEXT, phone TEXT, address TEXT,
       nik TEXT, kk_number TEXT, job TEXT, income TEXT, vehicle TEXT, home_ownership TEXT,
       scholarship_type TEXT, ktp_url TEXT, kk_url TEXT, scholarship_doc_url TEXT);
+    CREATE TABLE audit_logs(id TEXT PRIMARY KEY, user_id TEXT, user_name TEXT, user_role TEXT,
+      action TEXT, category TEXT, details TEXT, severity TEXT, timestamp TEXT);
     CREATE TABLE students(id TEXT PRIMARY KEY);
     CREATE TABLE student_parents(parent_id TEXT, student_id TEXT);
     INSERT INTO parents (id, user_id, portal_link_nis, phone, address, nik, kk_number, job)
@@ -57,7 +59,7 @@ test('profile reads are scoped/minimized and saves change only explicitly suppli
   app.use('/api/admin/parents', (req, res, next) => {
     if (req.get('x-fixture-role') !== 'ADMIN') return res.sendStatus(403);
     next();
-  }, adminFamilyProfileRouter(vault));
+  }, adminFamilyProfileRouter(db, vault, () => 'fixture-staff'));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -102,6 +104,15 @@ test('profile reads are scoped/minimized and saves change only explicitly suppli
     assert.equal(payload.data.documents.ktp, true);
     assert(!JSON.stringify(payload).includes('base64'));
     assert.deepEqual(await (await fetch(adminPath + '/documents/ktp', { headers: adminHeaders })).json(), { data: image });
+    const events = db.prepare('SELECT user_id, user_name, user_role, action, category, details FROM audit_logs ORDER BY rowid').all();
+    assert.deepEqual(events, [
+      {user_id:'wali-a', user_name:'', user_role:'WALI', action:'FAMILY_DOCUMENT_OPEN', category:'FAMILY_DOCUMENT', details:'{"familyId":"profile-a","kind":"ktp"}'},
+      {user_id:'fixture-staff', user_name:'', user_role:'ADMIN', action:'FAMILY_DOCUMENT_OPEN', category:'FAMILY_DOCUMENT', details:'{"familyId":"profile-a","kind":"ktp"}'},
+    ]);
+    db.exec('DROP TABLE audit_logs');
+    const unavailable = await call('/documents/ktp', 'wali-a');
+    assert.equal(unavailable.status, 500);
+    assert(!JSON.stringify(await unavailable.json()).includes('base64'));
     assert.equal((await fetch(adminPath, {
       method: 'PUT', headers: { ...adminHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify({ job: 'Pekerjaan baru' }),

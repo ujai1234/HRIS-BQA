@@ -11,8 +11,10 @@ COPY package.json package-lock.json ./
 # Force install devDependencies for building frontend/backend
 RUN npm ci --legacy-peer-deps --include=dev
 
-# Copy source code
-COPY . .
+# Copy only the files needed to build the app. Runtime data stays on its volume.
+COPY index.html server.ts tsconfig.json vite.config.ts drizzle.config.ts ./
+COPY src/ ./src/
+COPY public/ ./public/
 
 # Build frontend and backend server bundle
 RUN npm run build

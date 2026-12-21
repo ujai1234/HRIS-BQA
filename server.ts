@@ -1,5 +1,5 @@
 import { scheduledPayrollPlan } from './src/lib/payroll-plan';
-import { adminFamilyProfileRouter, exactGuardianProfile, familyProfileRouter, verifiedFamilyId } from './src/lib/family-profile';
+import { adminFamilyProfileRouter, exactGuardianProfile, familyProfileRouter, verifiedFamilyId, FAMILY_DOCUMENT_AUDIT_CATEGORY } from './src/lib/family-profile';
 import { familyVault } from './src/lib/family-vault';
 import { mayManagePayroll, parsePayrollMonth, parsePayrollPeriod, payrollScope, teacherDirectoryRecord, teacherPayrollIdentity } from './src/lib/payroll-access';
 import { checkTahfidzPayroll, readTahfidzPayroll, linkTahfidzPayroll } from './src/lib/tahfidz-payroll-client';
@@ -2109,18 +2109,27 @@ async function startServer() {
     }
   });
 
-  app.post('/api/audit-logs', async (req, res) => {
+  app.post('/api/audit-logs', requireStaff, async (req, res) => {
     try {
-      const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
+      const staff = (req as typeof req & { staff: typeof schema.teachers.$inferSelect }).staff;
+      const { action, category, details, severity } = req.body ?? {};
+      if (typeof action !== 'string' || !action.trim() || action.length > 80 ||
+          typeof category !== 'string' || !category.trim() || category.length > 80 ||
+          category.trim().toUpperCase() === FAMILY_DOCUMENT_AUDIT_CATEGORY ||
+          action.trim().toUpperCase() === 'FAMILY_DOCUMENT_OPEN' ||
+          typeof details !== 'string' || details.length > 2000) {
+        return res.status(400).json({ error: 'Catatan aktivitas tidak valid.' });
+      }
       const logData = {
-        ...req.body,
-        ipAddress: req.body.ipAddress || clientIp,
-        timestamp: req.body.timestamp || new Date().toISOString(),
+        id: randomUUID(), userId: staff.id, userName: staff.name, userRole: staff.role,
+        action: action.trim(), category: category.trim(), details,
+        severity: ['INFO', 'WARNING', 'CRITICAL'].includes(severity) ? severity : 'INFO',
+        timestamp: new Date().toISOString(),
       };
       const result = await db.insert(schema.auditLogs).values(logData).returning();
       res.json(result[0]);
     } catch (error) {
-      console.error('Audit log insertion error:', error);
+      console.error('Audit log insertion failed');
       res.status(500).json({ error: 'Failed to create audit log' });
     }
   });
@@ -3338,7 +3347,7 @@ async function startServer() {
     }
   });
 
-  app.use('/api/admin/parents', fromHrisForFamily, requireStaff, requireAdmin, adminFamilyProfileRouter(guardianVault));
+  app.use('/api/admin/parents', fromHrisForFamily, requireStaff, requireAdmin, adminFamilyProfileRouter(sqliteDb, guardianVault, req => (req as typeof req & { staff?: { id: string } }).staff?.id));
 
   app.put('/api/students/:id', requireStaff, requireAdmin, async (req, res) => {
     try {

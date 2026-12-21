@@ -48,7 +48,7 @@ async function started(cwd, args, env, p) {
   child.stdout.on('data', x => { s.logs += x; });
   child.stderr.on('data', x => { s.logs += x; });
   const origin = 'http://127.0.0.1:' + p;
-  for (let i = 0; i < 80 && child.exitCode == null; i++) {
+  for (let i = 0; i < 300 && child.exitCode == null; i++) {
     try { if ((await fetch(origin + '/api/health', { signal: AbortSignal.timeout(1000) })).ok) return { child, origin }; }
     catch { /* Startup polling. */ }
     await wait(100);
@@ -86,7 +86,24 @@ try {
     body: JSON.stringify({ name: 'Guru Fiktif', username: 'guru-fixture', password, unit: 'PESANTREN', role: 'GURU' }) });
   assert.equal(add.status, 200);
   const employee = await add.json();
-  const payroll = (month) => fetch(origin + '/api/tahfidz/payroll?tahun=2027&bulan=' + month, { headers });
+  const financeEmail = 'fixture-finance@example.invalid';
+  const finance = await fetch(origin + '/api/teachers', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Bendahara Fiktif', username: financeEmail, password, unit: 'UMUM', role: 'KEUANGAN' }) });
+  assert.equal(finance.status, 200);
+  async function signInFixture(identity) {
+    const session = await fetch(origin + '/api/auth/sign-in/email', {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: identity, password }),
+    });
+    assert.equal(session.status, 200);
+    const sessionCookie = session.headers.getSetCookie().map(v => v.split(';')[0]).join('; ');
+    assert.ok(sessionCookie);
+    return { Origin: origin, Cookie: sessionCookie };
+  }
+  const financeHeaders = await signInFixture(financeEmail);
+  const teacherHeaders = await signInFixture('guru-fixture@bqa.local');
+  const payroll = (month, viewer = financeHeaders) => fetch(origin + '/api/tahfidz/payroll?tahun=2027&bulan=' + month, { headers: viewer });
+  assert.equal((await payroll(1, teacherHeaders)).status, 403);
   const january = await payroll(1);
   assert.equal(january.status, 200);
   const jan = await january.json();
@@ -102,7 +119,7 @@ try {
   const failed = await payroll(1);
   assert.equal(failed.status, 503);
   assert.equal('totalHonor' in await failed.json(), false);
-  console.log('PASS: integration matched Rp20.000, valid Rp0, and unavailable response without a payroll total.');
+  console.log('PASS: KEUANGAN matched Rp20.000, valid Rp0, and unavailable status; GURU cannot read aggregate.');
 } catch (error) {
   console.error(error);
   for (const s of children) console.error(s.logs.slice(-2000));

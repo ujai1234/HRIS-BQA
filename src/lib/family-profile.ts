@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { Router } from 'express';
 import type { RequestHandler } from 'express';
@@ -7,6 +8,20 @@ import {
   familyContact as contact, familyPrivate as privateFields, familyDocuments as documents,
   validFamilyDocumentKind as supportedKind, type FamilyVault,
 } from './family-vault';
+
+export const FAMILY_DOCUMENT_AUDIT_CATEGORY = 'FAMILY_DOCUMENT';
+type DocumentAudit = (actorId: string, actorRole: 'ADMIN' | 'WALI', familyId: string, kind: string) => void;
+
+export function familyDocumentAudit(db: Database.Database): DocumentAudit {
+  const write = db.prepare(`INSERT INTO audit_logs
+    (id, user_id, user_name, user_role, action, category, details, severity, timestamp)
+    VALUES (?, ?, '', ?, 'FAMILY_DOCUMENT_OPEN', ?, ?, 'INFO', ?)`);
+  return (actorId, actorRole, familyId, kind) => {
+    if (!actorId || !familyId || !supportedKind(kind)) throw new Error('Audit identity incomplete');
+    write.run(randomUUID(), actorId, actorRole, FAMILY_DOCUMENT_AUDIT_CATEGORY,
+      JSON.stringify({ familyId, kind }), new Date().toISOString());
+  };
+}
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -56,6 +71,7 @@ function parsePatch(raw: unknown, section: 'contact' | 'private'): Patch | null 
 }
 
 export function familyProfileRouter(db: Database.Database, vault: FamilyVault, requireGuardian: RequestHandler, trustedOrigin: (origin?: string) => boolean) {
+  const recordDocument = familyDocumentAudit(db);
   const router = Router();
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
@@ -78,6 +94,7 @@ export function familyProfileRouter(db: Database.Database, vault: FamilyVault, r
     const id = userId && verifiedFamilyId(db, userId);
     if (!id) return res.status(403).json({ error: 'Profil tersedia setelah relasi santri diverifikasi TU.' });
     res.locals.familyId = id;
+    res.locals.guardianId = userId;
     next();
   });
 
@@ -94,6 +111,7 @@ export function familyProfileRouter(db: Database.Database, vault: FamilyVault, r
     if (!supportedKind(kind)) return res.status(404).json({ error: 'Jenis dokumen tidak ditemukan.' });
     const value = vault.readDocument(res.locals.familyId, kind);
     if (!isPortalImage(value)) return res.status(404).json({ error: 'Pratinjau dokumen tidak tersedia.' });
+    recordDocument(res.locals.guardianId, 'WALI', res.locals.familyId, kind);
     res.json({ data: value });
   });
 
@@ -114,7 +132,8 @@ export function familyProfileRouter(db: Database.Database, vault: FamilyVault, r
   return router;
 }
 
-export function adminFamilyProfileRouter(vault: FamilyVault) {
+export function adminFamilyProfileRouter(db: Database.Database, vault: FamilyVault, staffId: (req: import('express').Request) => string | undefined) {
+  const recordDocument = familyDocumentAudit(db);
   const router = Router();
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
@@ -130,6 +149,9 @@ export function adminFamilyProfileRouter(vault: FamilyVault) {
     if (!supportedKind(req.params.kind)) return res.status(404).json({ error: 'Jenis dokumen tidak ditemukan.' });
     const data = vault.readDocument(req.params.id, req.params.kind);
     if (!isPortalImage(data)) return res.status(404).json({ error: 'Pratinjau dokumen tidak tersedia.' });
+    const actor = staffId(req);
+    if (!actor) return res.status(403).json({ error: 'Identitas petugas tidak tersedia.' });
+    recordDocument(actor, 'ADMIN', req.params.id, req.params.kind);
     res.json({ data });
   });
   router.put('/:id', (req, res) => {

@@ -1,13 +1,31 @@
+# Development and build output
 node_modules
 dist
-.env
 .git
 .gitignore
-Dockerfile
 README.md
 drizzle
-*.db
-*.db-*
-*.db.auth-secret-v2*
-*.sqlite
-*.sqlite-*
+
+# Deployment secrets, persistent data, and snapshots never enter build context
+**/.env*
+**/*.db
+**/*.db-*
+**/*.db.*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite.*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.sqlite3.*
+**/*.auth-secret-v2*
+**/*.pem
+**/*.key
+**/*.log
+data/
+backup/
+backups/
+
+# Root-level working files are not application assets
+*.csv
+*.xlsx
+*.xls
