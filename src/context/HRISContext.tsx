@@ -311,7 +311,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStaffAssignments(Array.isArray(sa) ? sa : []);
       if (Array.isArray(ee)) setExamEvents(ee);
       if (Array.isArray(es)) setExamSessions(es);
-      if (p) setPayrollSummary(p);
+      setPayrollSummary(p);
 
       setTeachers(Array.isArray(t) ? t : []);
       setSchedules(Array.isArray(s) ? s : []);
