@@ -12,7 +12,8 @@ self.addEventListener('push', (event) => {
   let data = {};
   if (event.data) {
     try {
-      data = event.data.json();
+      const payload = event.data.json();
+      if (payload && typeof payload === 'object' && !Array.isArray(payload)) data = payload;
     } catch {
       data = { title: "Baitul Qur'an Al-Ikhwan", body: event.data.text() };
     }
@@ -42,27 +43,36 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Handle incoming notification clicks on Phone / Tablet Lock Screen or Notification Shade
+// Treat push payload URLs as data; only open this app's own pages.
+function notificationDestination(value) {
+  const fallback = new URL('/dashboard/guru', self.location.origin).href;
+  if (typeof value !== 'string' || !value) return fallback;
+  try {
+    const candidate = new URL(value, self.location.origin);
+    return candidate.origin === self.location.origin
+      && candidate.protocol === self.location.protocol
+      && !candidate.username && !candidate.password
+      ? candidate.href : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function openNotificationDestination(url) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) {
+    if (typeof client.navigate !== 'function') continue;
+    try {
+      const target = await client.navigate(url);
+      if (target) return await target.focus();
+    } catch {
+      // A tab can close during navigation; try the next one or open a new tab.
+    }
+  }
+  return self.clients.openWindow?.(url);
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const urlToOpen = event.notification.data?.url || '/dashboard/guru';
-
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // If a tab is already open, focus it and navigate
-      for (const client of clientList) {
-        if (client.url && 'focus' in client) {
-          client.focus();
-          if ('navigate' in client && urlToOpen) {
-            client.navigate(urlToOpen);
-          }
-          return;
-        }
-      }
-      // Otherwise open a new window/tab
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(urlToOpen);
-      }
-    })
-  );
+  event.waitUntil(openNotificationDestination(notificationDestination(event.notification.data?.url)));
 });
