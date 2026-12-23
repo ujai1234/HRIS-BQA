@@ -3,6 +3,7 @@ import { miniReportStaffRouter, miniReportStore } from './src/lib/mini-report';
 import { initializeAdmin } from './src/lib/initial-admin';
 import { readGuardianTahfidz } from './src/lib/guardian-tahfidz-client';
 import { isPortalImage, verifySppPayment } from './src/lib/portal-payment';
+import { generateMonthlySpp, parseBulkSppInput } from './src/lib/finance-spp';
 import { canSubmitKitchenMenu, kitchenMenuValues, listKitchenMenus, saveKitchenMenu } from './src/lib/kitchen-menu-store';
 import { isStaffDay, isStaffMonth } from './src/lib/staff-report-filter';
 import { belongsToJournalClass, isStudentAttendanceStatus, journalAttendanceMonth, projectPortalAttendance, summarizeStudentAttendance, validateJournalRoster } from './src/lib/student-journal-attendance';
@@ -147,6 +148,7 @@ async function startServer() {
 
       // Allow both ADMIN and KEUANGAN full access
       (req as any).teacherRole = teacher.role;
+      res.locals.financeActorId = teacher.id;
       next();
     } catch (error) {
       console.error('[requireFinanceAuth] error:', error);
@@ -382,35 +384,23 @@ async function startServer() {
     }
   });
 
-  financeRouter.post('/spp/bulk-generate', async (req, res) => {
+  financeRouter.post('/spp/bulk-generate', (req, res) => {
+    const input = parseBulkSppInput(req.body);
+    if (!input) return res.status(400).json({ error: 'Bulan tagihan (YYYY-MM) dan nominal rupiah bulat positif wajib diisi.' });
+    const actorId = res.locals.financeActorId;
+    if (typeof actorId !== 'string' || !actorId) return res.status(403).json({ error: 'Identitas petugas keuangan tidak valid.' });
+
     try {
-      const { billingMonth, amount, recordedBy } = req.body;
-      if (!billingMonth || !amount) {
-        return res.status(400).json({ error: 'Billing month and amount are required' });
-      }
-
-      const activeStudents = await db.query.students.findMany({
-        where: eq(schema.students.status, 'AKTIF')
-      });
-
-      if (activeStudents.length === 0) {
-        return res.status(404).json({ error: 'No active students found' });
-      }
-
-      const paymentsToInsert = activeStudents.map((student, index) => ({
-        id: `PAY-${Date.now()}-${student.id}-${index}`,
-        studentId: student.id,
-        billingMonth,
-        amount: Number(amount),
-        status: 'BELUM_LUNAS',
-        recordedBy: recordedBy || 'System'
-      }));
-
-      const result = await db.insert(schema.payments).values(paymentsToInsert).returning();
-      res.json({ success: true, generatedCount: result.length, count: result.length });
+      const result = generateMonthlySpp(sqliteDb, input, actorId);
+      if (!result) return res.status(404).json({ error: 'Tidak ada santri aktif.' });
+      res.json({ success: true, ...result, count: result.generatedCount });
     } catch (error) {
-      console.error('Failed to bulk generate payments:', error);
-      res.status(500).json({ error: 'Failed to generate payments' });
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+      if (typeof code === 'string' && (code.startsWith('SQLITE_BUSY') || code.startsWith('SQLITE_LOCKED'))) {
+        return res.status(503).json({ error: 'Database sedang sibuk. Periksa daftar tagihan, lalu coba lagi.' });
+      }
+      console.error('Failed to bulk generate SPP payments:', error);
+      res.status(500).json({ error: 'Gagal membuat tagihan SPP.' });
     }
   });
   financeRouter.get('/payroll-preview', async (req, res) => {
