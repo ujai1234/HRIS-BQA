@@ -23,6 +23,10 @@ export class ErrorBoundary extends React.Component<Props, State> {
     console.error('Uncaught runtime error:', error, errorInfo);
   }
 
+  // Inherited at runtime; align the local React declaration with the class API.
+  declare readonly props: Readonly<Props>;
+  declare setState: (state: Partial<State>) => void;
+
   public handleReset = () => {
     this.setState({ hasError: false, error: undefined });
   };
@@ -36,6 +40,6 @@ export class ErrorBoundary extends React.Component<Props, State> {
       );
     }
 
-    return (this as any).props.children;
+    return this.props.children;
   }
 }

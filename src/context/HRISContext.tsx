@@ -1,3 +1,4 @@
+import type { ExamWeekday } from '../lib/exam-weekday';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { 
@@ -139,7 +140,7 @@ interface HRISContextType {
   createExamSession: (session: {
     eventId: string;
     date: string;
-    dayOfWeek: DayOfWeek;
+    dayOfWeek: ExamWeekday;
     sessionName: string;
     startTime: string;
     endTime: string;

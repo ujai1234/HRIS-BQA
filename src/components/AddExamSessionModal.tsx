@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { X, Calendar, Clock, MapPin, BookOpen, Users, DollarSign } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
-import { DayOfWeek, UnitType } from '../types';
+import { UnitType } from '../types';
+import { examWeekday } from '../lib/exam-weekday';
 
 interface AddExamSessionModalProps {
   isOpen: boolean;
@@ -40,9 +41,11 @@ export const AddExamSessionModal: React.FC<AddExamSessionModalProps> = ({
 
     setIsSubmitting(true);
 
-    const parsedD = new Date(date);
-    const daysMap: DayOfWeek[] = ['AHAD', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
-    const dayOfWeek = daysMap[parsedD.getDay()] || 'SENIN';
+    const dayOfWeek = examWeekday(date);
+    if (!dayOfWeek) {
+      setIsSubmitting(false);
+      return;
+    }
 
     const proctorTeacherIds = [proctor1Id];
     if (proctor2Id) proctorTeacherIds.push(proctor2Id);

@@ -11,8 +11,10 @@ COPY package.json package-lock.json ./
 # Force install devDependencies for building frontend/backend
 RUN npm ci --legacy-peer-deps --include=dev
 
-# Copy source code
-COPY . .
+# Copy only the files needed to build the app. Runtime data stays on its volume.
+COPY index.html server.ts tsconfig.json vite.config.ts drizzle.config.ts ./
+COPY src/ ./src/
+COPY public/ ./public/
 
 # Build frontend and backend server bundle
 RUN npm run build
@@ -41,6 +43,7 @@ RUN apt-get purge -y python3 make g++ && apt-get autoremove -y && apt-get clean 
 
 # Copy built frontend/backend from builder
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/build ./build
 COPY --from=builder /app/src/db ./src/db
 COPY --from=builder /app/drizzle.config.ts ./drizzle.config.ts
 

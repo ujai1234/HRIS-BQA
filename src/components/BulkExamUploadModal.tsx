@@ -11,7 +11,8 @@ import {
   Users
 } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
-import { DayOfWeek, UnitType } from '../types';
+import { UnitType } from '../types';
+import { examWeekday, type ExamWeekday } from '../lib/exam-weekday';
 import * as XLSX from 'xlsx';
 
 interface BulkExamUploadModalProps {
@@ -24,7 +25,7 @@ interface BulkExamUploadModalProps {
 interface ParsedExamRow {
   rowNum: number;
   date: string; // YYYY-MM-DD
-  dayOfWeek: DayOfWeek;
+  dayOfWeek: ExamWeekday | '';
   sessionName: string;
   startTime: string;
   endTime: string;
@@ -60,11 +61,11 @@ const formatTimeValue = (val: any, fallback: string): string => {
 };
 
 const formatDateValue = (val: any): string => {
-  if (!val) return new Date().toISOString().slice(0, 10);
+  if (!val) return '';
   if (typeof val === 'number') {
     // Excel date serial number to YYYY-MM-DD
     const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-    return date.toISOString().slice(0, 10);
+    return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
   }
   const str = String(val).trim();
   // If DD/MM/YYYY or DD-MM-YYYY
@@ -77,7 +78,7 @@ const formatDateValue = (val: any): string => {
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
     return str.slice(0, 10);
   }
-  return new Date().toISOString().slice(0, 10);
+  return '';
 };
 
 export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({ 
@@ -191,14 +192,7 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
           const rawDate = row['Tanggal (YYYY-MM-DD)'] || row['Tanggal'] || row['date'];
           const date = formatDateValue(rawDate);
           
-          let dayOfWeek = String(row['Hari'] || row['hari'] || row['dayOfWeek'] || 'SENIN').toUpperCase().trim() as DayOfWeek;
-          const validDays: DayOfWeek[] = ['SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU', 'AHAD'];
-          if (!validDays.includes(dayOfWeek)) {
-            // Infer from date
-            const parsedD = new Date(date);
-            const daysMap: DayOfWeek[] = ['AHAD', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
-            dayOfWeek = daysMap[parsedD.getDay()] || 'SENIN';
-          }
+          const dayOfWeek = examWeekday(date) ?? '';
 
           const sessionName = String(row['Sesi'] || row['sesi'] || row['sessionName'] || 'Sesi Ujian').trim();
           const startTime = formatTimeValue(row['Jam Mulai'] || row['start_time'] || row['startTime'], '07:30');
@@ -213,6 +207,7 @@ export const BulkExamUploadModal: React.FC<BulkExamUploadModalProps> = ({
           const p2 = String(row['NIP / Nama Pengawas 2'] || row['Pengawas 2'] || row['proctor2'] || '').trim();
 
           const errors: string[] = [];
+          if (!dayOfWeek) errors.push('Tanggal ujian tidak valid.');
           if (!subject) errors.push('Mata pelajaran tidak boleh kosong');
           if (!p1) errors.push('Pengawas 1 harus diisi');
 
