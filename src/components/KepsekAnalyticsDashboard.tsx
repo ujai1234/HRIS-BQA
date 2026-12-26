@@ -1,3 +1,5 @@
+import { DashboardBanner } from './DashboardBanner';
+import { CalendarDays, ChartLine, ClipboardCheck, Users } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { DashboardRecordDonut } from './DashboardVisuals';
 import { useHRIS } from '../context/HRISContext';
@@ -31,6 +33,8 @@ function journalLabel(s: KepsekSession) {
 }
 
 const assignmentLabel = { PENDING: 'Menunggu persetujuan', APPROVED: 'Disetujui', COMPLETED: 'Selesai' };
+
+const viewIcons = { TODAY: CalendarDays, TREND: ChartLine, EXAM: ClipboardCheck, BADAL: Users };
 
 export const KepsekAnalyticsDashboard: React.FC<KepsekAnalyticsDashboardProps> = ({ onNavigateToAudit, onNavigateToBadal }) => {
   const { teachers, currentUser, currentRole, academicSettings } = useHRIS();
@@ -77,21 +81,27 @@ export const KepsekAnalyticsDashboard: React.FC<KepsekAnalyticsDashboardProps> =
   ];
 
   return <div className="space-y-5 text-slate-900 dark:text-emerald-50">
-    <header className={kepsekPanel + ' p-4 sm:p-6'}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">{unit === 'ALL' ? 'Semua unit' : unit} · {describeWibDate(view === 'EXAM' ? examDate : clock.date, { weekday: 'long' })} WIB</p>
-          <h1 className="mt-1 text-2xl font-bold">Monitoring KBM &amp; Tenaga Pendidik</h1>
-          <p className={kepsekMuted + ' mt-1'}>{mode !== 'CAMPURAN' ? `Mode unit: ${mode}. ` : ''}Presensi, jurnal kelas, dan tindak lanjut sesuai unit.</p>
-          {at && view !== 'EXAM' && <p className={kepsekMuted + ' mt-1 text-xs'}>Data dimuat pukul {clock.time} WIB</p>}
-        </div>
+    <header className="space-y-4">
+      <DashboardBanner role="Kepala sekolah" title="Pemantauan KBM">
+        <p>{unit === 'ALL' ? 'Semua unit' : unit} · {describeWibDate(view === 'EXAM' ? examDate : clock.date, { weekday: 'long' })} WIB</p>
+        <p>{mode && mode !== 'CAMPURAN' && `Mode unit: ${mode}. `}{at && view !== 'EXAM' && `Data dimuat pukul ${clock.time} WIB`}</p>
+      </DashboardBanner>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           {scope === 'ALL' && <KepsekUnitSelect unit={unit} change={next => { selectUnit(next); setDetail(null); setExamBadal(null); }} />}
           <KepsekRefresh refresh={refresh} loading={view === 'EXAM' ? exams.loading : loading} />
         </div>
+        {onNavigateToAudit && <button type="button" className={kepsekAction} onClick={onNavigateToAudit}>Audit jurnal bulanan</button>}
       </div>
-      <nav aria-label="Bagian monitoring" className="mt-5 flex flex-wrap gap-2 border-t border-slate-200 pt-4 dark:border-[#163832]">
-        {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} className={view === id ? kepsekAction : kepsekControl} onClick={() => setChosenView(id)}>{label}</button>)}
+      <nav aria-label="Bagian monitoring" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        {tabs.map(([id, label]) => {
+          const Icon = viewIcons[id];
+          return <button key={id} type="button" aria-pressed={view === id}
+            className={(view === id ? kepsekAction : kepsekControl) + ' flex items-center justify-center gap-2'}
+            onClick={() => setChosenView(id)}>
+            <Icon aria-hidden className="size-4 shrink-0" />{label}
+          </button>;
+        })}
       </nav>
     </header>
 

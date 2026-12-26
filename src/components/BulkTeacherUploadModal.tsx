@@ -1,3 +1,4 @@
+import { validTeacherPassword, validTeacherRole } from '../lib/teacher-update';
 import React, { useState, useRef } from 'react';
 import { 
   UploadCloud, 
@@ -218,10 +219,10 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
           const hourlyRate = parseNum(rawCols[hourlyRateIdx], 40000);
           const dailyTransport = parseNum(rawCols[dailyTransportIdx], 10000);
 
-          let rawRole = (rawCols[roleIdx] || 'GURU').toUpperCase().trim();
+          const rawRole = (rawCols[roleIdx] || 'GURU').toUpperCase().trim();
           const rawPhone = (rawCols[phoneIdx] || '').trim();
           let rawUsername = (rawCols[usernameIdx] || '').trim().toLowerCase();
-          let rawPassword = (rawCols[passwordIdx] || '').trim();
+          const rawPassword = (rawCols[passwordIdx] || '').trim();
 
           // Validations
           if (!rawName) {
@@ -243,31 +244,14 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
             }
           }
 
-          const validRoles: UserRole[] = [
-            'ADMIN',
-            'GURU',
-            'KEPALA_SMP',
-            'KEPALA_MA',
-            'KEPALA_PESANTREN',
-            'STAFF',
-            'KEUANGAN'
-          ];
-          if (!validRoles.includes(rawRole as UserRole)) {
-            if (rawRole.includes('ADMIN')) rawRole = 'ADMIN';
-            else if (rawRole.includes('BENDAHARA') || rawRole.includes('KEUANGAN')) rawRole = 'KEUANGAN';
-            else if (rawRole.includes('SMP')) rawRole = 'KEPALA_SMP';
-            else if (rawRole.includes('MA') || rawRole.includes('ALIYAH')) rawRole = 'KEPALA_MA';
-            else if (rawRole.includes('KEP') || rawRole.includes('MUDIR') || rawRole.includes('PESANTREN')) rawRole = 'KEPALA_PESANTREN';
-            else if (rawRole.includes('STAF') || rawRole.includes('STAFF')) rawRole = 'STAFF';
-            else rawRole = 'GURU';
-          }
+          if (!validTeacherRole(rawRole)) errors.push('Peran tidak dikenal. Gunakan kode peran HRIS.');
 
           // Otomatis username jika kosong
           if (!rawUsername) {
             rawUsername = rawNip.toLowerCase();
           }
 
-          if (rawPassword.length < 8) rawPassword = '';
+          if (!validTeacherPassword(rawPassword)) errors.push('Kata sandi harus 8–128 karakter atau kosong.');
 
           parsedData.push({
             rowNum,
@@ -360,7 +344,7 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
       }, 1500);
     } catch (err) {
       console.error('Failed to import teachers:', err);
-      setErrorMessage('Terjadi kesalahan saat menyimpan data ke database. Silakan coba lagi.');
+      setErrorMessage('Impor gagal. Periksa data yang sudah tersimpan sebelum mencoba lagi.');
     } finally {
       setIsProcessing(false);
     }

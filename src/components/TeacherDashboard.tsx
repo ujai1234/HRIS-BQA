@@ -1,3 +1,4 @@
+import { DashboardBanner } from './DashboardBanner';
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Clock, 
@@ -180,48 +181,16 @@ export const TeacherDashboard: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Clean Teacher Header (Minimalist & Modern, No Money Figures) */}
-      <div className="bqa-card p-6 transition-colors">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            {/* Interactive Profile Avatar with Camera Badge */}
-            <button
-              type="button"
-              onClick={() => setShowProfileModal(true)}
-              className="relative group shrink-0 cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-600"
-              aria-label="Ubah foto profil"
-            >
-              <TeacherAvatar teacher={currentUser} size="xl" />
-              <div className="absolute -bottom-1 -right-1 p-1 bg-[#163832] group-hover:bg-[#0B2B26] text-white rounded-full shadow-xs border-2 border-white transition-transform group-hover:scale-110">
-                <Camera className="w-3 h-3" />
-              </div>
-            </button>
-
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-display font-bold text-[#051F20] dark:text-[#DAF1DE]">
-                  {currentUser?.name || 'Asatidz'}
-                </h1>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-[8px] bg-[#DAF1DE] text-[#163832] border border-[#8EB69B]/30 uppercase tracking-wider">
-                  Unit {currentUser?.unit || 'Pesantren'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-600 dark:text-[#8EB69B] font-medium mt-0.5">
-                {currentUser?.position || 'Pengajar'} • NIP: {currentUser?.nip || '-'}
-              </p>
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowProfileModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] text-xs font-bold bg-slate-50 hover:bg-slate-100 text-[#051F20] transition-colors border border-slate-200 cursor-pointer shadow-xs uppercase tracking-wider"
-            >
-              <Camera className="w-3.5 h-3.5 text-[#163832]" />
-              <span>Foto Profil</span>
-            </button>
-
+      <header className="space-y-3">
+        <DashboardBanner role="Ruang guru" title={currentUser.name || 'Asatidz'}>
+          <p>{currentUser.position || 'Pengajar'} · Unit {currentUser.unit || 'Pesantren'} · NIP {currentUser.nip || '—'}</p>
+          <button type="button" onClick={() => setShowProfileModal(true)}
+            className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 py-1 pr-3 pl-1 text-xs font-semibold text-white hover:bg-white/20">
+            <TeacherAvatar teacher={currentUser} size="sm" />
+            <Camera className="size-4" /> Ubah foto profil
+          </button>
+        </DashboardBanner>
+        <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => {
                 setLeaveTargetSchedule(null);
@@ -232,9 +201,9 @@ export const TeacherDashboard: React.FC = () => {
               <CalendarOff className="w-3.5 h-3.5 text-amber-600" />
               <span>Ajukan Izin</span>
             </button>
-          </div>
+          {!dashboardDataError && <a href="#riwayat-guru" className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">Riwayat presensi &amp; jurnal</a>}
         </div>
-      </div>
+      </header>
 
       {dashboardDataError ? (
         <div role="alert" className="bqa-card border-l-4 border-l-amber-600 p-5">
@@ -808,7 +777,7 @@ function TeacherHistory({ history, period, today, onJournal }: {
   };
 
   return (
-    <section aria-labelledby="guru-history-heading" className="bqa-card overflow-hidden">
+    <section id="riwayat-guru" aria-labelledby="guru-history-heading" className="scroll-mt-24 bqa-card overflow-hidden">
       <div className="p-4 sm:p-6">
         <p className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">{period}</p>
         <h2 id="guru-history-heading" className="mt-1 text-lg font-bold text-slate-900 dark:text-[#DAF1DE]">Riwayat presensi dan jurnal saya</h2>

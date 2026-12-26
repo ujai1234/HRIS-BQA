@@ -1,3 +1,4 @@
+import { authClient } from '../lib/auth-client';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   X, 
@@ -28,14 +29,14 @@ interface UserProfileModalProps {
 }
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onClose }) => {
-  const { currentUser, updateTeacher } = useHRIS();
+  const { currentUser, refreshData } = useHRIS();
 
   const [mode, setMode] = useState<'VIEW' | 'CAMERA'>('VIEW');
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(currentUser?.avatarUrl || null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Self password reset state
+  const [currentPass, setCurrentPass] = useState('');
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [showNewPass, setShowNewPass] = useState(false);
@@ -72,6 +73,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
   useEffect(() => {
     if (!isOpen) {
+      setCurrentPass('');
+      setNewPass('');
+      setConfirmPass('');
+      setShowNewPass(false);
+      setShowConfirmPass(false);
       stopCamera();
       setMode('VIEW');
       setCapturedSnap(null);
@@ -217,10 +223,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const handleSaveProfile = async () => {
     setIsSubmitting(true);
     try {
-      await updateTeacher(currentUser.id, {
-        avatarUrl: previewPhoto || undefined,
-        phone: phone.trim(),
+      const response = await fetch('/api/staff/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ avatarUrl: previewPhoto, phone: phone.trim() }),
       });
+      if (!response.ok) throw new Error('Profile update failed');
+      await refreshData({ keepView: true });
       toast.success('Profil & Foto Asatidz berhasil diperbarui!');
       onClose();
     } catch (err) {
@@ -232,12 +241,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   };
 
   const handleResetSelfPassword = async () => {
+    if (!currentPass) return toast.error('Masukkan kata sandi saat ini');
     if (!newPass.trim()) {
       toast.error('Silakan ketik kata sandi baru');
       return;
     }
-    if (newPass.trim().length < 6) {
-      toast.error('Kata sandi baru minimal 6 karakter');
+    if (newPass.trim().length < 8) {
+      toast.error('Kata sandi baru minimal 8 karakter');
       return;
     }
     if (newPass !== confirmPass) {
@@ -247,9 +257,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
     setIsChangingPass(true);
     try {
-      await updateTeacher(currentUser.id, {
-        password: newPass.trim()
+      const { error } = await authClient.changePassword({
+        currentPassword: currentPass,
+        newPassword: newPass.trim(),
+        revokeOtherSessions: true,
       });
+      if (error) {
+        toast.error('Gagal mengubah kata sandi. Periksa kata sandi saat ini.');
+        return;
+      }
+      setCurrentPass('');
       toast.success('Alhamdulillah, kata sandi Anda berhasil diperbarui!');
       setNewPass('');
       setConfirmPass('');
@@ -460,6 +477,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                     </div>
                   </div>
 
+                  <label className="block text-xs font-semibold">
+                    Kata sandi saat ini
+                    <input type="password" autoComplete="current-password" value={currentPass}
+                      onChange={e => setCurrentPass(e.target.value)}
+                      className="mt-1 block w-full rounded-lg border border-slate-300 p-2 dark:border-emerald-800" />
+                  </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-600 dark:text-emerald-300/80 mb-1">
@@ -470,7 +493,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                           type={showNewPass ? 'text' : 'password'}
                           value={newPass}
                           onChange={(e) => setNewPass(e.target.value)}
-                          placeholder="Min. 6 karakter"
+                          placeholder="Min. 8 karakter"
                           className="w-full px-2.5 py-1.5 pr-8 text-xs rounded-lg bg-white dark:bg-[#121f1a] text-slate-900 dark:text-emerald-50 border border-slate-200 dark:border-emerald-800/50 focus:outline-none focus:border-emerald-600 font-mono"
                         />
                         <button

@@ -1,3 +1,5 @@
+import { DashboardBanner } from './DashboardBanner';
+import { BookOpen, ChevronRight, Receipt, Users } from 'lucide-react';
 import React, { useId, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useHRIS } from '../context/HRISContext';
@@ -151,10 +153,10 @@ export const AdminDashboard: React.FC = () => {
   const hasTahfidz = tahfidzPayroll?.period === selectedPeriod && Array.isArray(tahfidzPayroll.items);
   return (
     <div className="space-y-5 text-slate-900 dark:text-slate-100">
-      <header className={card + ' flex flex-wrap items-start justify-between gap-4'}>
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Administrasi akademik</p>
-          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Dashboard Admin</h1>
-          <p className={muted + ' mt-1'}>{periodScope} · WIB</p></div>
+      <header className="space-y-3">
+        <DashboardBanner role="Administrasi akademik" title="Dashboard Admin">
+          {periodScope} · WIB
+        </DashboardBanner>
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 text-xs font-semibold">Unit dashboard
             <select className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600" value={unit}
@@ -170,10 +172,22 @@ export const AdminDashboard: React.FC = () => {
       <section className={card} aria-label="Antrean tindak lanjut">
         <h2 className="font-semibold">Perlu ditindaklanjuti</h2>
         <p className={muted + ' mt-1'}>Antrean pengajuan seluruh unit, tidak dibatasi periode dashboard.</p>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          {[
+            { label: 'Kebutuhan guru', count: pendingLearning, path: 'kebutuhan', Icon: BookOpen },
+            { label: 'Badal', count: pendingBadal, path: 'badal', Icon: Users },
+            { label: 'Pengeluaran staf', count: pendingExpenses, path: 'laporan-staff', Icon: Receipt },
+          ].map(({ label, count, path, Icon }) => (
+            <button key={path} type="button" onClick={() => setCurrentPath('/dashboard/admin/' + path)}
+              className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left text-sm font-semibold transition hover:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-slate-700">
+              <Icon aria-hidden className="size-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+              {label}
+              <span className="ml-auto rounded-lg bg-amber-100 px-2 py-1 text-base tabular-nums text-amber-950">{dashboardDataError ? '—' : count}</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0" />
+            </button>
+          ))}
+        </div>
         <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/kebutuhan')}>Kebutuhan guru{dashboardDataError ? '' : ': ' + pendingLearning}</button>
-          <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/badal')}>Badal{dashboardDataError ? '' : ': ' + pendingBadal}</button>
-          <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/laporan-staff')}>Pengeluaran staf{dashboardDataError ? '' : ': ' + pendingExpenses}</button>
           <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/laporan-kbm')}>Buka Laporan KBM bulanan</button>
           <button type="button" className={link} onClick={() => setCurrentPath('/dashboard/admin/laporan-staff')}>Presensi staf</button>
         </div>

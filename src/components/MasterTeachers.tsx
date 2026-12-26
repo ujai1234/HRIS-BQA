@@ -1,3 +1,4 @@
+import { validTeacherPassword } from '../lib/teacher-update';
 import React, { useState } from 'react';
 import { Search, Plus, Edit3, Trash2, UploadCloud, RotateCcw, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -151,8 +152,8 @@ export const MasterTeachers: React.FC = () => {
     }
 
     const trimmedPassword = (formData.password || '').trim();
-    if (trimmedPassword && trimmedPassword.length < 8) {
-      toast.error('Password akun minimal 8 karakter');
+    if (!validTeacherPassword(trimmedPassword)) {
+      toast.error('Password akun harus 8–128 karakter');
       return;
     }
 

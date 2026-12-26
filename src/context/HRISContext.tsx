@@ -1238,20 +1238,13 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newTeachers)
       });
-      if (res.ok) {
+      if (!res.ok) {
+        const { error } = await res.json().catch(() => ({}));
         await fetchAllData();
-        toast.success(`Berhasil mengimpor ${newTeachers.length} data asatidz`);
-      } else {
-        for (const t of newTeachers) {
-          await fetch('/api/teachers', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(t)
-          });
-        }
-        await fetchAllData();
-        toast.success(`Berhasil memproses ${newTeachers.length} data asatidz (fallback mode)`);
+        throw new Error(error || 'Impor data guru gagal. Periksa data sebelum mencoba lagi.');
       }
+      await fetchAllData();
+      toast.success(`Berhasil mengimpor ${newTeachers.length} data asatidz`);
 
       await logActivity(
         'BULK_IMPORT_TEACHERS',
@@ -1308,9 +1301,6 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateTeacher = (id: string, updates: Partial<Teacher>) => {
     const origTeacher = teachers.find(t => t.id === id);
 
-    // Optimistically update local state for instant UI update
-    setTeachers(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
-
     fetch(`/api/teachers/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -1322,6 +1312,17 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetchAllData();
         return;
       }
+      const isFinancial = 'baseSalary' in updates || 'hourlyRate' in updates || 'dailyTransport' in updates || 'monthlyTransport' in updates || 'monthlyMealAllowance' in updates;
+      const details = isFinancial
+        ? `Perubahan data kafa'ah ${origTeacher?.name || id}: ${updates.baseSalary !== undefined ? `Gaji Pokok -> Rp ${updates.baseSalary.toLocaleString('id-ID')}; ` : ''}${updates.hourlyRate !== undefined ? `Tarif/JP -> Rp ${updates.hourlyRate.toLocaleString('id-ID')}; ` : ''}${updates.dailyTransport !== undefined ? `Transport/Hari -> Rp ${updates.dailyTransport.toLocaleString('id-ID')}; ` : ''}${updates.monthlyTransport !== undefined ? `Transport Bulanan -> Rp ${updates.monthlyTransport.toLocaleString('id-ID')}; ` : ''}${updates.monthlyMealAllowance !== undefined ? `Uang Makan -> Rp ${updates.monthlyMealAllowance.toLocaleString('id-ID')}` : ''}`
+        : `Pembaruan profil ${origTeacher?.name || id}: ${Object.keys(updates).filter(key => key !== 'password').join(', ')}`;
+
+      logActivity(
+        isFinancial ? 'UPDATE_TEACHER_RATE' : 'UPDATE_TEACHER',
+        isFinancial ? 'KAFAAH' : 'SYSTEM',
+        details,
+        isFinancial ? 'WARNING' : 'INFO'
+      );
       fetchAllData();
       toast.success(`Data ${updates.name || origTeacher?.name || 'guru'} berhasil disimpan`);
     }).catch(err => {
@@ -1329,18 +1330,6 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toast.error('Terjadi kesalahan jaringan');
       fetchAllData();
     });
-
-    const isFinancial = 'baseSalary' in updates || 'hourlyRate' in updates || 'dailyTransport' in updates || 'monthlyTransport' in updates || 'monthlyMealAllowance' in updates;
-    const details = isFinancial 
-      ? `Perubahan data kafa'ah ${origTeacher?.name || id}: ${updates.baseSalary !== undefined ? `Gaji Pokok -> Rp ${updates.baseSalary.toLocaleString('id-ID')}; ` : ''}${updates.hourlyRate !== undefined ? `Tarif/JP -> Rp ${updates.hourlyRate.toLocaleString('id-ID')}; ` : ''}${updates.dailyTransport !== undefined ? `Transport/Hari -> Rp ${updates.dailyTransport.toLocaleString('id-ID')}; ` : ''}${updates.monthlyTransport !== undefined ? `Transport Bulanan -> Rp ${updates.monthlyTransport.toLocaleString('id-ID')}; ` : ''}${updates.monthlyMealAllowance !== undefined ? `Uang Makan -> Rp ${updates.monthlyMealAllowance.toLocaleString('id-ID')}` : ''}`
-      : `Pembaruan profil ${origTeacher?.name || id}: ${Object.keys(updates).join(', ')}`;
-
-    logActivity(
-      isFinancial ? 'UPDATE_TEACHER_RATE' : 'UPDATE_TEACHER',
-      isFinancial ? 'KAFAAH' : 'SYSTEM',
-      details,
-      isFinancial ? 'WARNING' : 'INFO'
-    );
   };
 
   const deleteTeacher = (id: string) => {

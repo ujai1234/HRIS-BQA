@@ -1,3 +1,4 @@
+import { profileChanges, teacherChanges, validTeacherPassword, validTeacherRole } from './src/lib/teacher-update';
 import { familyProfileRouter } from './src/lib/family-profile';
 import { miniReportStaffRouter, miniReportStore } from './src/lib/mini-report';
 import { initializeAdmin } from './src/lib/initial-admin';
@@ -1111,7 +1112,6 @@ async function startServer() {
           accountId: targetUser.id,
           updatedAt: now
         }).where(eq(schema.account.id, existingAccount.id));
-        console.log(`[AuthSync] Password updated for ${email} (teacher ${teacher.id})`);
       } else {
         const newAccountId = `acc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
         await db.insert(schema.account).values({
@@ -1124,10 +1124,9 @@ async function startServer() {
           createdAt: now,
           updatedAt: now,
         });
-        console.log(`[AuthSync] Credential account created for ${email} (teacher ${teacher.id})`);
       }
     } catch (err) {
-      console.error(`[AuthSync] Error syncing auth for teacher ${teacher.id} (${email}):`, err);
+      console.error('[AuthSync] Teacher account sync failed');
       throw err;
     }
   }
@@ -1268,8 +1267,9 @@ async function startServer() {
 
   app.post('/api/teachers', requireStaff, requireAdmin, async (req, res) => {
     try {
-      if (req.body.password && req.body.password.length < 6) {
-        return res.status(400).json({ error: 'Password minimal 6 karakter.' });
+      if (!validTeacherRole(req.body?.role ?? 'GURU')) return res.status(400).json({ error: 'Peran tidak valid.' });
+      if (!validTeacherPassword(req.body.password)) {
+        return res.status(400).json({ error: 'Password harus 8–128 karakter.' });
       }
 
       let cleanUsername: string | null = null;
@@ -1331,7 +1331,7 @@ async function startServer() {
       await syncTeacherAuthAccount({ ...result[0], password: req.body.password });
       res.json(withoutTeacherPassword(result[0]));
     } catch (error: any) {
-      console.error('Failed to create teacher:', error);
+      console.error('Failed to create teacher');
       if (error?.message?.includes('UNIQUE constraint failed: teachers.username')) {
         return res.status(400).json({ error: `Email / Username "${req.body.username}" sudah digunakan oleh guru lain.` });
       }
@@ -1341,7 +1341,7 @@ async function startServer() {
       if (error?.message?.includes('UNIQUE constraint failed')) {
         return res.status(400).json({ error: 'Gagal menambahkan guru: Terjadi duplikasi data unik (NIP atau Username).' });
       }
-      res.status(500).json({ error: error?.message || 'Failed to create teacher' });
+      res.status(500).json({ error: 'Gagal menambahkan guru.' });
     }
   });
 
@@ -1350,6 +1350,10 @@ async function startServer() {
       const list = req.body;
       if (!Array.isArray(list) || list.length === 0) {
         return res.status(400).json({ error: 'Data guru kosong' });
+      }
+
+      if (list.some(item => !item || !validTeacherRole(item.role ?? 'GURU') || !validTeacherPassword(item.password))) {
+        return res.status(400).json({ error: 'Periksa peran dan kata sandi pada data impor. Kata sandi harus 8–128 karakter.' });
       }
 
       const results: any[] = [];
@@ -1415,15 +1419,23 @@ async function startServer() {
           savedTeacher = inserted[0];
         }
 
-        results.push(savedTeacher);
+        results.push(withoutTeacherPassword(savedTeacher));
         await syncTeacherAuthAccount({ ...savedTeacher, password });
       }
 
       res.json(results);
     } catch (error: any) {
-      console.error('Bulk teacher insertion error:', error);
-      res.status(500).json({ error: error?.message || 'Failed to bulk insert teachers' });
+      console.error('Bulk teacher insertion error');
+      res.status(500).json({ error: 'Gagal mengimpor guru. Periksa data yang sudah tersimpan.' });
     }
+  });
+
+  app.patch('/api/staff/profile', requireStaff, async (req: any, res) => {
+    const changes = profileChanges(req.body ?? {});
+    if (!changes) return res.status(400).json({ error: 'Nomor telepon atau foto tidak valid.' });
+    const staff = req.staff;
+    await db.update(schema.teachers).set(changes).where(eq(schema.teachers.id, staff.id));
+    res.json({ success: true });
   });
 
   app.patch('/api/teachers/:id', requireStaff, requireAdmin, async (req, res) => {
@@ -1433,8 +1445,17 @@ async function startServer() {
       });
       if (!existingTeacher) return res.status(404).json({ error: 'Data guru tidak ditemukan' });
 
-      // Only validate password if a non-empty new password is provided and different from existing
-
+      const updateData = teacherChanges(req.body ?? {});
+      if (!updateData) return res.status(400).json({ error: 'Data guru tidak valid. Kata sandi baru harus 8–128 karakter.' });
+      if (updateData.username === '') updateData.username = (updateData.nip || existingTeacher.nip).toLowerCase();
+      if (updateData.nip || updateData.username) {
+        const duplicate = await db.select({ id: schema.teachers.id }).from(schema.teachers).where(and(
+          ne(schema.teachers.id, req.params.id),
+          or(updateData.nip ? eq(schema.teachers.nip, updateData.nip) : undefined,
+             updateData.username ? eq(schema.teachers.username, updateData.username) : undefined)
+        )).get();
+        if (duplicate) return res.status(400).json({ error: 'NIP atau username sudah digunakan.' });
+      }
       const result = await db.update(schema.teachers).set(updateData).where(eq(schema.teachers.id, req.params.id)).returning();
       const updatedTeacher = result[0];
       
@@ -1444,11 +1465,10 @@ async function startServer() {
 
       res.json(withoutTeacherPassword(updatedTeacher));
     } catch (error: any) {
-      console.error(error);
       if (error?.message?.includes('UNIQUE constraint failed')) {
         return res.status(400).json({ error: 'Gagal memperbarui: NIP atau Username sudah digunakan guru lain.' });
       }
-      res.status(500).json({ error: error?.message || 'Failed to update teacher' });
+      res.status(500).json({ error: 'Gagal memperbarui data guru.' });
     }
   });
 
@@ -1470,7 +1490,7 @@ async function startServer() {
       if (!session.user.emailVerified) {
         return res.status(403).json({ error: 'Verifikasi email Google sebelum menghubungkan akun.' });
       }
-      const allTeachers = await db.query.teachers.findMany();
+      const allTeachers = await db.select({ id: schema.teachers.id, username: schema.teachers.username, isActive: schema.teachers.isActive, name: schema.teachers.name, role: schema.teachers.role }).from(schema.teachers);
       const matched = allTeachers.find(t => t.isActive && t.username?.trim().toLowerCase() === userEmail);
 
       if (!matched) {
@@ -1767,8 +1787,8 @@ async function startServer() {
         }
         if (isClockIn && !supervisor) {
           if (date !== todayWib()) return { code: 409, error: 'Presensi harus dilakukan pada tanggal jadwal (WIB).' };
-          const settings = tx.query.geofenceSettings.findFirst({ where: eq(schema.geofenceSettings.id, 'default_geofence') }).sync()
-            ?? tx.query.geofenceSettings.findFirst().sync();
+          const settings = tx.select().from(schema.geofenceSettings).where(eq(schema.geofenceSettings.id, 'default_geofence')).get()
+            ?? tx.select().from(schema.geofenceSettings).get();
           const { latitude, longitude, accuracy } = location ?? {};
           if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
             return { code: 422, error: 'Ambil ulang lokasi GPS sebelum presensi.' };
@@ -3307,7 +3327,7 @@ async function startServer() {
         return res.status(400).json({ error: 'Missing eventId or sessions list' });
       }
 
-      const allTeachers = await db.query.teachers.findMany();
+      const allTeachers = await db.select({ name: schema.teachers.name, nip: schema.teachers.nip, id: schema.teachers.id }).from(schema.teachers);
       const teacherMapByName = new Map(allTeachers.map(t => [t.name.toLowerCase().trim(), t.id]));
       const teacherMapByNip = new Map(allTeachers.map(t => [t.nip.trim(), t.id]));
 
@@ -3438,7 +3458,7 @@ async function startServer() {
   // Clock In for Exam Proctor (GPS + 5 Min Punctuality Tolerance)
   app.post('/api/exam-attendances/clock-in', requireStaff, async (req: any, res) => {
     try {
-      const { sessionId, proctorId, clockInTime, location, photoUrl } = req.body;
+      const { sessionId, proctorId, clockInTime } = req.body;
       const teacherId = req.staff.id;
       if (!sessionId || !teacherId) {
         return res.status(400).json({ error: 'Missing sessionId or teacherId' });
@@ -3498,12 +3518,9 @@ async function startServer() {
         const [updated] = await db.update(schema.attendances)
           .set({
             clockInTime: actualClockIn,
-            clockInLocation: location ? (typeof location === 'string' ? location : JSON.stringify(location)) : existingAtt.clockInLocation,
-            clockInPhoto: photoUrl || existingAtt.clockInPhoto,
             lateMinutes: penaltyData.lateMinutes,
             lateCategory: penaltyData.category,
             latePenalty: penaltyData.penalty,
-            isLate: penaltyData.penalty > 0,
             status: existingAtt.status === 'SELESAI' ? 'SELESAI' : 'HADIR_JURNAL_KOSONG'
           })
           .where(eq(schema.attendances.id, existingAtt.id))
@@ -3519,12 +3536,9 @@ async function startServer() {
           isBadal: !!isBadal,
           date: session.date,
           clockInTime: actualClockIn,
-          clockInLocation: location ? (typeof location === 'string' ? location : JSON.stringify(location)) : null,
-          clockInPhoto: photoUrl || null,
           lateMinutes: penaltyData.lateMinutes,
           lateCategory: penaltyData.category,
           latePenalty: penaltyData.penalty,
-          isLate: penaltyData.penalty > 0,
           status: 'HADIR_JURNAL_KOSONG',
           attendanceType: 'PENGAWAS_UJIAN',
           examSessionId: sessionId,

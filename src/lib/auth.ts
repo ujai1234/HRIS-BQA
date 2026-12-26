@@ -97,7 +97,7 @@ export const auth = betterAuth({
     ].filter((v, i, arr): v is string => typeof v === 'string' && v.length > 0 && arr.indexOf(v) === i),
     advanced: {
         crossSubDomainCookies: {
-            enabled: true
+            enabled: !['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseUrl).hostname)
         }
     }
 });
