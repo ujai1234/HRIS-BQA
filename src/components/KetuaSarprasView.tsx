@@ -1,3 +1,4 @@
+import { DashboardBanner } from './DashboardBanner';
 import React, { useState } from 'react';
 import { useHRIS } from '../context/HRISContext';
 import { formatRupiah, getWibClock } from '../utils/formatters';
@@ -214,25 +215,9 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
-      {/* Header Minimalis */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#163832]">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-[#DAF1DE]">Sarpras & Operasional</h1>
-          <p className="text-xs text-slate-500 dark:text-[#8EB69B]">
-            Pusat persetujuan belanja, kehadiran, dan penugasan staf non-akademik (Jadwal: Senin – Sabtu)
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-xs">
-          <span className="font-mono text-slate-500 dark:text-[#8EB69B]">
-            {currentDayName}, {todayStr}
-          </span>
-          {pendingExpensesCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-              {pendingExpensesCount} ajuan perlu tindakan
-            </span>
-          )}
-        </div>
-      </div>
+      <DashboardBanner role="Ketua sarpras" title="Sarpras & operasional">
+        <p>{currentDayName}, {todayStr} · {pendingExpensesCount} ajuan menunggu persetujuan</p>
+      </DashboardBanner>
 
       {/* Tab Navigasi & Filter Divisi */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-[#163832]">
@@ -296,7 +281,7 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
 
           {/* Filter Status & Pencarian */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const).map(st => (
                 <button
                   key={st}

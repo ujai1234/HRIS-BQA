@@ -16,6 +16,9 @@
     "docker:run": "docker compose up -d"
   },
   "dependencies": {
+    "@fontsource-variable/nunito-sans": "^6.0.0",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.0",
+    "@fontsource/amiri": "^6.0.0",
     "@google/genai": "^2.4.0",
     "@google/generative-ai": "^0.24.1",
     "@tailwindcss/vite": "^4.1.14",

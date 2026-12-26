@@ -156,7 +156,7 @@ export const LoginPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#065f46] via-[#044e3a] to-[#0f1713] dark:from-[#092e22] dark:via-[#09221a] dark:to-[#09110d] flex flex-col items-center justify-center p-4 sm:p-6 font-sans antialiased transition-colors duration-200 relative overflow-hidden bqa-bg-pattern">
+    <div className="hris-login min-h-screen bg-gradient-to-br from-[#065f46] via-[#044e3a] to-[#0f1713] dark:from-[#092e22] dark:via-[#09221a] dark:to-[#09110d] flex flex-col items-center justify-center p-4 sm:p-6 font-sans antialiased transition-colors duration-200 relative overflow-hidden bqa-bg-pattern">
 
       {/* Decorative Glow Elements — identik Tahfidz */}
       <div className="absolute top-[-10%] left-[-10%] w-[45%] h-[45%] bg-amber-500/10 rounded-full blur-[120px] pointer-events-none" />
@@ -165,7 +165,7 @@ export const LoginPage: React.FC = () => {
       {/* Top Controls: Dark Mode */}
       <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50">
         <button
-          onClick={toggleDarkMode}
+          aria-label="Ganti tema" onClick={toggleDarkMode}
           className="flex items-center gap-1.5 text-xs font-semibold text-emerald-100 hover:text-white bg-white/10 backdrop-blur-md border border-white/20 px-3.5 py-2 rounded-xl shadow-lg transition-all cursor-pointer"
         >
           {isDarkMode ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-emerald-200" />}
@@ -174,14 +174,14 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* Brand Section */}
-      <div className="w-full max-w-md space-y-6 animate-fade-up z-10 relative">
-        <div className="flex flex-col items-center text-center">
+      <div className="login-layout w-full animate-fade-up z-10 relative">
+        <div className="login-brand flex flex-col items-center text-center">
           <div className="mb-3 relative group">
             <BrandLogo size="xl" className="transition-transform duration-300 hover:scale-105 filter drop-shadow-2xl" />
           </div>
 
-          {/* Bismillah — identik Tahfidz */}
-          <p className="font-arabic text-amber-300 text-lg font-bold tracking-wide mb-1 drop-shadow-xs">
+
+          <p lang="ar" dir="rtl" className="font-arabic text-amber-200 text-2xl font-bold mb-2">
             بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
           </p>
 
@@ -193,20 +193,16 @@ export const LoginPage: React.FC = () => {
           </p>
         </div>
 
-        {/* ===================================== */}
-        {/* Auth Card — identik dengan Tahfidz   */}
-        {/* rounded-3xl, gold border top & left  */}
-        {/* ===================================== */}
-        <div className="bg-white/95 dark:bg-[#16201b]/95 backdrop-blur-xl py-7 px-6 sm:px-8 shadow-2xl shadow-emerald-950/40 rounded-3xl border border-slate-200/80 dark:border-emerald-800/40 border-t-4 border-t-[#d97706] border-l-4 border-l-[#d97706]">
+        <div className="login-card bg-white dark:bg-[#16201b] py-7 px-6 sm:p-9 rounded-3xl">
 
           {/* Card Header */}
           <div className="mb-6 pb-3.5 border-b border-[#e2e8f0] dark:border-slate-800/80 flex items-center justify-between">
             <div>
               <h2 className="text-lg font-display font-bold text-[#1e293b] dark:text-slate-100 tracking-tight">
-                Masuk ke Akun
+                Selamat datang
               </h2>
               <p className="text-xs text-[#64748b] dark:text-slate-400 mt-0.5">
-                Gunakan Username / NIP dan Password Anda
+                Masuk dengan NIP, nama pengguna, atau email.
               </p>
             </div>
             <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-[#d97706] dark:text-amber-400 flex items-center justify-center border border-amber-500/20">
@@ -244,7 +240,7 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Username */}
             <div>
-              <label className="block text-[11px] font-semibold text-[#1e293b] dark:text-slate-300 mb-1.5 uppercase tracking-wider">
+              <label htmlFor="identity" className="block text-[11px] font-semibold text-[#1e293b] dark:text-slate-300 mb-1.5 uppercase tracking-wider">
                 Username / NIP
               </label>
               <div className="relative flex items-center">
@@ -252,11 +248,11 @@ export const LoginPage: React.FC = () => {
                   <User className="w-4 h-4" />
                 </div>
                 <input
-                  type="text"
+                  id="identity" autoComplete="username" type="text"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Contoh: T-08 (Ust. Muhammad Ziyad)"
+                  placeholder="NIP, nama pengguna, atau email"
                   className="w-full bg-slate-50 dark:bg-slate-900/80 border border-[#e2e8f0] dark:border-slate-700 text-xs text-[#1e293b] dark:text-slate-100 rounded-xl py-2.5 pl-10 pr-3 focus:outline-none focus:ring-2 focus:ring-[#d97706]/30 focus:border-[#d97706] transition-all placeholder:text-[#94a3b8]"
                 />
               </div>
@@ -264,7 +260,7 @@ export const LoginPage: React.FC = () => {
 
             {/* Password */}
             <div>
-              <label className="block text-[11px] font-semibold text-[#1e293b] dark:text-slate-300 mb-1.5 uppercase tracking-wider">
+              <label htmlFor="password" className="block text-[11px] font-semibold text-[#1e293b] dark:text-slate-300 mb-1.5 uppercase tracking-wider">
                 Kata Sandi
               </label>
               <div className="relative flex items-center">
@@ -272,7 +268,7 @@ export const LoginPage: React.FC = () => {
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
-                  type="password"
+                  id="password" autoComplete="current-password" type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -294,7 +290,7 @@ export const LoginPage: React.FC = () => {
                 ) : (
                   <>
                     <LogIn className="w-4 h-4" />
-                    <span>Masuk App</span>
+                    <span>Masuk</span>
                   </>
                 )}
               </button>
@@ -351,7 +347,7 @@ export const LoginPage: React.FC = () => {
 
         {/* Footer Note */}
         <p className="text-center text-[11px] text-emerald-100/80 dark:text-slate-400 font-medium">
-          Sesi diamankan JWT · &copy; 2026 Pondok Pesantren Baitul Qur'an Al-Ikhwan
+          &copy; 2026 Pondok Pesantren Baitul Qur'an Al-Ikhwan
         </p>
       </div>
     </div>

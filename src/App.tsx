@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Toaster } from 'sonner';
-import { motion } from 'motion/react';
+import { motion, MotionConfig } from 'motion/react';
 import { HRISProvider, useHRIS } from './context/HRISContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import { LoginPage } from './components/LoginPage';
@@ -16,7 +16,8 @@ import { BadalManagement } from './components/BadalManagement';
 import { GuruDeviceNotificationToast } from './components/GuruDeviceNotificationToast';
 import { Page404 } from './components/pages/Page404';
 import { Page500 } from './components/pages/Page500';
-import { isKepsekRole } from './types';
+import { FinanceOverview } from './components/FinanceOverview';
+import { isKepsekRole, isStaffRole } from './types';
 
 const MainContent: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -57,6 +58,8 @@ const MainContent: React.FC = () => {
     if (currentPath === '/pages/500') {
       return <Page500 key="page-500" />;
     }
+
+    if (currentRole === 'KEUANGAN') return <FinanceOverview />;
 
     if (currentRole === 'GURU' || currentPath.startsWith('/dashboard/guru')) {
       if (currentPath === '/dashboard/guru/slip') {
@@ -133,7 +136,7 @@ const MainContent: React.FC = () => {
       return <Page404 key="page-404-fallback" />;
     }
 
-    if (currentRole === 'STAFF' || currentPath.startsWith('/dashboard/staff')) {
+    if (isStaffRole(currentRole) || currentPath.startsWith('/dashboard/staff')) {
       if (currentPath === '/dashboard/staff/laporan') {
         return <StaffView initialTab="laporan" key="staff-laporan" />;
       }
@@ -163,7 +166,8 @@ const MainContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#051F20] text-[#051F20] dark:text-[#DAF1DE] flex font-sans antialiased transition-colors duration-200">
+    <div className="hris-shell min-h-screen bg-slate-50 dark:bg-[#051F20] text-[#051F20] dark:text-[#DAF1DE] flex font-sans antialiased transition-colors duration-200">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:bg-emerald-900 focus:text-white focus:p-3">Langsung ke konten</a>
       {/* Sidebar & Topbar Shell */}
       <Header 
         sidebarOpen={sidebarOpen}
@@ -181,7 +185,7 @@ const MainContent: React.FC = () => {
         <div className="h-16" />
 
         {/* Content Container */}
-        <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-6 max-w-7xl w-full mx-auto space-y-5">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 lg:p-6 max-w-7xl w-full mx-auto space-y-5">
           <motion.div
             key={currentPath}
             initial={{ opacity: 0, y: 8 }}
@@ -216,11 +220,13 @@ const MainContent: React.FC = () => {
 export default function App() {
   return (
     <HRISProvider>
+      <MotionConfig reducedMotion="user">
       <ConfirmProvider>
         <Toaster position="top-center" richColors />
         <SessionTimeoutManager />
         <MainContent />
       </ConfirmProvider>
+      </MotionConfig>
     </HRISProvider>
   );
 }

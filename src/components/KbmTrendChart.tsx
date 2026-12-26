@@ -2,13 +2,14 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { dashboardChartPlot, type DashboardChartModel } from '../lib/dashboard-chart-print';
 
 export const kbmTrendSeries = [
-  { key: 'presence', label: 'Presensi hadir', color: '#0284c7' },
-  { key: 'journals', label: 'Jurnal terisi', color: '#ea580c' },
+  { key: 'presence', label: 'Presensi hadir', color: '#149581' },
+  { key: 'journals', label: 'Jurnal terisi', color: '#d89428' },
 ];
 
 export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: DashboardChartModel; dateHeading?: string }) {
   const id=useId();
   const holder=useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<number | null>(null);
   const [width,setWidth]=useState(440);
   useEffect(()=>{
     if (!holder.current || typeof ResizeObserver === 'undefined') return;
@@ -22,7 +23,7 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
   const x = (i: number) => left + (right - left) * (i + 0.5) / rows.length;
   const y = (value: number) => baseline - height * value / top;
   if (!tallest) return <p className="mt-4 rounded-lg bg-slate-100 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-200">Belum ada catatan.</p>;
-  return <div ref={holder} className="mt-3 min-w-0 space-y-2">
+  return <div ref={holder} className="bqa-trend mt-3 min-w-0 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
       <span className="font-semibold text-slate-600 dark:text-slate-300">Sesi</span>
       <ul className="flex flex-wrap gap-x-3 gap-y-1">
@@ -31,7 +32,11 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
         </li>)}
       </ul>
     </div>
-    <svg aria-hidden="true" data-chart-style="hris-area-line" viewBox={`0 0 ${width} 190`} className="block h-auto w-full">
+    <svg onPointerMove={event => {
+      const box = event.currentTarget.getBoundingClientRect();
+      const ratio = ((event.clientX - box.left) * width / box.width - left) / (right-left);
+      setSelected(Math.max(0, Math.min(rows.length-1, Math.floor(ratio * rows.length))));
+    }} onPointerLeave={() => setSelected(null)} aria-hidden="true" data-chart-style="hris-area-line" viewBox={`0 0 ${width} 190`} className="block h-auto w-full">
       <defs>{chart.series.map((entry,s)=><linearGradient key={entry.key} id={`${id}-${s}`} x1="0" y1="0" x2="0" y2="100%">
         <stop stopColor={entry.color} stopOpacity=".25"/><stop offset="100%" stopColor={entry.color} stopOpacity=".025"/>
       </linearGradient>)}</defs>
@@ -51,7 +56,12 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
           <rect x={x(i)-11} y="14" width="22" height="130" fill="transparent"><title>{row.label} · {chart.series.map((s,index)=>`${s.label}: ${row.values[index]}`).join(' · ')}</title></rect>
         </g>)}
       <text x={(left+right)/2} y="183" textAnchor="middle" className="fill-slate-600 text-[12px] dark:fill-slate-300">{dateHeading} (WIB)</text>
+      {selected !== null && rows[selected] && <line x1={x(selected)} x2={x(selected)} y1="10" y2={baseline} stroke="currentColor" strokeDasharray="3 3" opacity=".45" />}
     </svg>
+    <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs tabular-nums dark:bg-slate-800">
+      <strong>{rows[selected ?? -1]?.label ?? rows.at(-1)?.label}</strong>
+      {chart.series.map((entry, i) => <span key={entry.key}>{entry.label} <b>{(rows[selected ?? -1] ?? rows.at(-1))?.values[i].toLocaleString('id-ID')}</b></span>)}
+    </div>
     <details className="text-xs">
       <summary className="cursor-pointer font-semibold text-sky-800 underline underline-offset-4 dark:text-sky-300">Lihat angka tren</summary>
       <div className="mt-2 overflow-x-auto"><table className="w-full text-left tabular-nums">

@@ -161,7 +161,7 @@ export const PayrollRecap: React.FC = () => {
         </div>
 
         {/* Filter Bulan & Tahun Controls */}
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-[12px]">
             <span className="text-[10px] font-bold text-[#8EB69B] uppercase tracking-wider">Bulan:</span>
             <select
@@ -229,9 +229,9 @@ export const PayrollRecap: React.FC = () => {
       </div>
 
       {/* Filter and Action Toolbar */}
-      <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex flex-1 items-center gap-3 w-full">
-          <div className="relative flex-1 max-w-xs">
+      <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap flex-1 items-center gap-3 w-full">
+          <div className="relative flex-1 basis-48 min-w-0 max-w-xs">
             <Search className="w-4 h-4 text-[#8EB69B] absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={2} />
             <input
               type="text"
@@ -242,7 +242,7 @@ export const PayrollRecap: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-[12px] border border-slate-200 shrink-0">
+          <div className="flex flex-wrap max-w-full items-center gap-1 bg-slate-50 p-1 rounded-[12px] border border-slate-200 shrink-0">
             {['ALL', 'SMP', 'MA', 'PESANTREN'].map((unit) => (
               <button
                 key={unit}
@@ -259,7 +259,7 @@ export const PayrollRecap: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap max-w-full items-center gap-2 shrink-0">
           <button
             onClick={handleExportExcel}
             className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-[#051F20] px-4 py-2.5 rounded-[12px] text-xs font-bold border border-slate-200 transition-all cursor-pointer shadow-xs uppercase tracking-wider"

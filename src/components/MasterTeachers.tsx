@@ -217,9 +217,9 @@ export const MasterTeachers: React.FC = () => {
       ) : (
         <div className="space-y-3.5">
           {/* Action and Filter Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-1 items-center gap-2.5">
-              <div className="relative flex-1 max-w-xs">
+          <div className="flex flex-col sm:flex-row flex-wrap sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap flex-1 items-center gap-2.5">
+              <div className="relative flex-1 basis-48 min-w-0 max-w-xs">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -230,7 +230,7 @@ export const MasterTeachers: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 p-1.5 rounded-[12px]">
+              <div className="flex flex-wrap items-center gap-1 bg-slate-50 border border-slate-200 p-1.5 rounded-[12px]">
                 {['ALL', 'SMP', 'MA', 'PESANTREN', 'UMUM'].map((unit) => (
                   <button
                     key={unit}
@@ -247,7 +247,7 @@ export const MasterTeachers: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={handleReset}
                 className="inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold uppercase tracking-wider px-3 py-2 rounded-[10px] transition-colors cursor-pointer"

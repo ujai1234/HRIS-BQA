@@ -1,3 +1,4 @@
+import { DashboardBanner } from './DashboardBanner';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getWibClock } from '../utils/formatters';
@@ -7,16 +8,11 @@ import { KitchenModule } from './StaffModules/KitchenModule';
 import { StaffJournalForm } from './StaffModules/StaffJournalForm';
 import { StaffExpenseForm } from './StaffModules/StaffExpenseForm';
 import { 
-  Utensils, 
-  Wrench, 
-  Receipt, 
   AlertCircle, 
   ClipboardList, 
   CheckCircle2, 
-  Clock, 
   Check, 
   Play, 
-  Send 
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -32,8 +28,8 @@ export const StaffView: React.FC<StaffViewProps> = ({ initialTab = 'presensi' })
     updateStaffAssignmentStatus 
   } = useHRIS();
 
-  const isDapur = currentUser?.position === 'Staff Dapur' || currentUser?.position?.toLowerCase().includes('dapur');
-  const isSarpras = currentUser?.position === 'Staff Inventaris' || currentUser?.position === 'Staff Sarpras' || currentUser?.position?.toLowerCase().includes('sarpras') || currentUser?.position?.toLowerCase().includes('inventaris');
+  const isDapur = currentUser.role === 'STAFF_DAPUR' || currentUser?.position === 'Staff Dapur' || currentUser?.position?.toLowerCase().includes('dapur');
+  const isSarpras = currentUser.role === 'STAFF_SARPRAS' || currentUser?.position === 'Staff Inventaris' || currentUser?.position === 'Staff Sarpras' || currentUser?.position?.toLowerCase().includes('sarpras') || currentUser?.position?.toLowerCase().includes('inventaris');
   const category = isDapur ? 'DAPUR' : 'SARPRAS';
 
   const activeTab = initialTab || (currentPath === '/dashboard/staff/laporan' ? 'laporan' : 'presensi');
@@ -61,43 +57,16 @@ export const StaffView: React.FC<StaffViewProps> = ({ initialTab = 'presensi' })
 
   return (
     <div className="space-y-6">
-      {/* Compact Clean Header Bar */}
-      <div className="bg-white dark:bg-[#0B2B26] p-4 sm:p-5 rounded-[16px] border border-slate-200/90 dark:border-[#163832] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-[12px] bg-emerald-50 dark:bg-[#163832] text-[#065f46] dark:text-[#8EB69B] flex items-center justify-center border border-emerald-200/60 dark:border-[#0B2B26] shrink-0">
-            {activeTab === 'presensi' ? (
-              isDapur ? <Utensils className="w-5 h-5" /> : <Wrench className="w-5 h-5" />
-            ) : (
-              <Receipt className="w-5 h-5" />
-            )}
-          </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-[#DAF1DE] tracking-tight">
-              {activeTab === 'presensi' 
-                ? (isDapur ? 'Presensi & Menu Dapur' : isSarpras ? 'Presensi & Perbaikan Sarpras' : 'Presensi & Operasional Staff')
-                : (isDapur ? 'Jurnal Kerja & Belanja Dapur' : isSarpras ? 'Jurnal Kerja & Belanja Sarpras' : 'Jurnal Kerja & Pengajuan Belanja')}
-            </h1>
-            <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-[#8EB69B]">
-              <span className="font-semibold text-slate-700 dark:text-[#DAF1DE]">{currentUser?.name}</span>
-              <span>•</span>
-              <span>{currentUser?.position || 'Staff'}</span>
-              <span>•</span>
-              <span className="font-mono text-[11px]">{new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="shrink-0 flex items-center gap-2">
-          {pendingTasksCount > 0 && (
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
-              <ClipboardList className="w-3.5 h-3.5 text-amber-600" /> {pendingTasksCount} Tugas Ketua Sarpras
-            </span>
-          )}
-          <span className="text-[11px] font-bold px-2.5 py-1 rounded-[8px] bg-emerald-50 dark:bg-[#163832] text-emerald-800 dark:text-[#8EB69B] border border-emerald-200/60 dark:border-[#0B2B26]">
-            {currentUser?.unit || 'PESANTREN'}
-          </span>
-        </div>
-      </div>
+      <DashboardBanner role={isDapur ? 'Staf dapur' : isSarpras ? 'Staf sarpras' : 'Staf operasional'}
+        title={activeTab === 'laporan' ? 'Jurnal kerja & belanja' : isDapur ? 'Presensi & menu dapur' : isSarpras ? 'Presensi & perbaikan' : 'Presensi & tugas'}>
+        <p>{currentUser.name} · {currentUser.unit} · {new Date().toLocaleDateString('id-ID',{dateStyle:'full', timeZone:'Asia/Jakarta'})}</p>
+        {myTasks.length > 0 && <div className="mt-3 max-w-sm">
+          <label className="flex items-center justify-between gap-2 text-xs font-semibold" htmlFor="task-progress">
+            Tugas selesai <span>{myTasks.length-pendingTasksCount} dari {myTasks.length}</span>
+          </label>
+          <progress id="task-progress" className="mt-1 h-2 w-full accent-amber-300" value={myTasks.length-pendingTasksCount} max={myTasks.length} />
+        </div>}
+      </DashboardBanner>
 
       {activeTab === 'presensi' && <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">
         {getWibClock().weekday === 'Ahad' ? 'Ahad bukan hari wajib presensi. Presensi tambahan tidak masuk target bulanan.' : 'Presensi wajib Senin–Sabtu, satu kali per hari kerja (WIB).'}

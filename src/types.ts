@@ -6,8 +6,13 @@ export type UserRole =
   | 'KEPALA_PESANTREN' 
   | 'SYSTEM'
   | 'STAFF'
+  | 'STAFF_DAPUR'
+  | 'STAFF_SARPRAS'
   | 'KEUANGAN'
   | 'KETUA_SARPRAS';
+
+export const isStaffRole = (role: UserRole) =>
+  role === 'STAFF' || role === 'STAFF_DAPUR' || role === 'STAFF_SARPRAS';
 
 export const isKepsekRole = (role?: UserRole): boolean => {
   return role === 'KEPALA_SMP' || role === 'KEPALA_MA' || role === 'KEPALA_PESANTREN';
@@ -32,7 +37,9 @@ export const getRoleDisplayName = (role?: UserRole, position?: string): string =
   if (role === 'KEPALA_PESANTREN') return 'Mudir / Kepala Pesantren';
   if (role === 'KETUA_SARPRAS') return 'Ketua Sarpras & Non-Akademik';
   if (role === 'GURU') return 'Guru / Asatidz';
-  if (role === 'STAFF') return 'Staff Pesantren';
+  if (role === 'STAFF') return 'Staf Pesantren';
+  if (role === 'STAFF_DAPUR') return 'Staf Dapur';
+  if (role === 'STAFF_SARPRAS') return 'Staf Sarpras';
   if (role === 'KEUANGAN') return 'Bendahara';
   return position || 'Pengguna';
 };

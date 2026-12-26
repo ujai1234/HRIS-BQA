@@ -840,7 +840,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (role === 'GURU') setCurrentPath('/dashboard/guru');
     else if (role === 'ADMIN') setCurrentPath('/dashboard/admin');
     else if (isKepsekRole(role)) setCurrentPath('/dashboard/kepsek/audit');
-    else if (role === 'STAFF') setCurrentPath('/dashboard/staff');
+    else if (role === 'KEUANGAN') setCurrentPath('/dashboard/keuangan');
+    else if (role === 'STAFF' || role === 'STAFF_DAPUR' || role === 'STAFF_SARPRAS') setCurrentPath('/dashboard/staff');
     else if (role === 'KETUA_SARPRAS') setCurrentPath('/dashboard/sarpras');
 
     toast.success(`Selamat datang, ${targetUser.name}!`);
@@ -887,7 +888,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (role === 'GURU') setCurrentPath('/dashboard/guru');
     else if (role === 'ADMIN') setCurrentPath('/dashboard/admin');
     else if (isKepsekRole(role)) setCurrentPath('/dashboard/kepsek');
-    else if (role === 'STAFF') setCurrentPath('/dashboard/staff');
+    else if (role === 'KEUANGAN') setCurrentPath('/dashboard/keuangan');
+    else if (role === 'STAFF' || role === 'STAFF_DAPUR' || role === 'STAFF_SARPRAS') setCurrentPath('/dashboard/staff');
   };
 
   // Clock In Action

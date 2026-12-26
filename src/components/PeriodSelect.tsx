@@ -16,7 +16,7 @@ export function PeriodSelect({ value, onChange, context = 'Periode', compact = f
     <div role="group" aria-label={context} className="flex min-w-0 items-center gap-1 sm:gap-2">
       <select aria-label={`Bulan ${context}`} title={`Bulan ${context}`} value={period.month}
         onChange={event => onChange(periodLabel({ ...period, month: Number(event.target.value) }))}
-        className={`${field} ${compact ? 'max-w-[76px] sm:max-w-none' : 'max-w-[116px]'}`}>
+        className={`${field} ${compact ? 'max-w-[100px] sm:max-w-none' : 'max-w-[116px]'}`}>
         {INDONESIAN_MONTHS.map((month, i) => <option key={month} value={i + 1}>{month}</option>)}
       </select>
       <select aria-label={`Tahun ${context}`} title={`Tahun ${context}`} value={period.year}

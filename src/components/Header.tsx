@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
+  Search,
   Building2, 
   UserCheck, 
   ShieldCheck, 
@@ -43,7 +44,7 @@ import {
   Database
 } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
-import { UserRole, isKepsekRole } from '../types';
+import { UserRole, isKepsekRole, isStaffRole, getRoleDisplayName } from '../types';
 import { useGuruNotifications, GuruNotificationItem, GuruNotifType } from '../hooks/useGuruNotifications';
 import { BrandLogo } from './BrandLogo';
 import { TeacherAvatar } from './TeacherAvatar';
@@ -106,16 +107,16 @@ export const Header: React.FC<HeaderProps> = ({
   
   // State for collapsible sidebar sections
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
-    'CORE MONITORING': true,
+    'Akademik': true,
     'PORTAL SANTRI (SIS)': true,
-    'FINANSIAL & AUDIT': false,
+    'FINANSIAL & AUDIT': true,
     'SISTEM & KONFIGURASI': false,
   });
 
   const toggleSection = (title: string) => {
     setExpandedSections(prev => ({
       ...prev,
-      [title]: !prev[title]
+      [title]: !(prev[title] ?? true)
     }));
   };
   const notifRef = useRef<HTMLDivElement>(null);
@@ -148,51 +149,16 @@ export const Header: React.FC<HeaderProps> = ({
   });
 
   // Breadcrumb generation based on role and path (CoreUI style)
-  const getBreadcrumbs = () => {
-    const crumbs = [{ label: 'Home', path: '/' }];
-
-    if (currentRole === 'GURU' || currentPath.startsWith('/dashboard/guru')) {
-      crumbs.push({ label: 'Guru', path: '/dashboard/guru' });
-      if (currentPath === '/dashboard/guru/slip') crumbs.push({ label: 'Slip Kafa\'ah', path: currentPath });
-      else if (currentPath === '/dashboard/guru/kebutuhan') crumbs.push({ label: 'Ajuan Fasilitas', path: currentPath });
-      else if (currentPath === '/dashboard/guru/akademik') crumbs.push({ label: 'Akademik & Nilai', path: currentPath });
-      else if (currentPath === '/dashboard/guru/catatan') crumbs.push({ label: 'Buku Penghubung', path: currentPath });
-      else crumbs.push({ label: 'Absen & Jurnal', path: currentPath });
-    } else if (currentRole === 'ADMIN' || currentPath.startsWith('/dashboard/admin')) {
-      crumbs.push({ label: 'Panel Admin', path: '/dashboard/admin' });
-      if (currentPath === '/dashboard/admin/guru') crumbs.push({ label: 'Data Guru', path: currentPath });
-      else if (currentPath === '/dashboard/admin/jadwal') crumbs.push({ label: 'Jadwal Mengajar', path: currentPath });
-      else if (currentPath === '/dashboard/admin/badal') crumbs.push({ label: 'Guru Pengganti', path: currentPath });
-      else if (currentPath === '/dashboard/admin/payroll') crumbs.push({ label: 'Generate Payroll', path: currentPath });
-      else if (currentPath === '/dashboard/admin/tahfidz-payroll') crumbs.push({ label: 'Payroll Tahfidz', path: currentPath });
-      else if (currentPath === '/dashboard/admin/laporan-kbm') crumbs.push({ label: 'Laporan KBM', path: currentPath });
-      else if (currentPath === '/dashboard/admin/laporan-staff') crumbs.push({ label: 'Laporan Staff', path: currentPath });
-      else if (currentPath === '/dashboard/admin/audit') crumbs.push({ label: 'Sistem Audit', path: currentPath });
-      else if (currentPath === '/dashboard/admin/kebutuhan') crumbs.push({ label: 'Monitoring Kebutuhan', path: currentPath });
-      else if (currentPath === '/dashboard/admin/settings') crumbs.push({ label: 'Radius Presensi', path: currentPath });
-      else if (currentPath === '/dashboard/admin/santri') crumbs.push({ label: 'Data Santri', path: currentPath });
-      else if (currentPath === '/dashboard/admin/wali') crumbs.push({ label: 'Data Wali Santri', path: currentPath });
-      else crumbs.push({ label: 'Dashboard Utama', path: currentPath });
-    } else if (isKepsekRole(currentRole) || currentPath.startsWith('/dashboard/kepsek')) {
-      const unit = currentRole === 'KEPALA_SMP' ? 'SMP' : currentRole === 'KEPALA_MA' ? 'MA' : 'Pesantren';
-      crumbs.push({ label: `Kepala ${unit}`, path: '/dashboard/kepsek' });
-      if (currentPath === '/dashboard/kepsek/audit') crumbs.push({ label: 'Monitoring Jurnal', path: currentPath });
-      else if (currentPath === '/dashboard/kepsek/badal') crumbs.push({ label: 'Pencarian Badal', path: currentPath });
-      else if (currentPath === '/dashboard/kepsek/kebutuhan') crumbs.push({ label: 'Persetujuan Kebutuhan', path: currentPath });
-      else crumbs.push({ label: 'Dashboard Kehadiran', path: currentPath });
-    } else if (currentRole === 'STAFF' || currentPath.startsWith('/dashboard/staff')) {
-      crumbs.push({ label: 'Portal Staff', path: '/dashboard/staff' });
-      crumbs.push({ label: 'Tugas Hari Ini', path: currentPath });
-    } else if (currentRole === 'KETUA_SARPRAS' || currentPath.startsWith('/dashboard/sarpras')) {
-      crumbs.push({ label: 'Sarpras', path: '/dashboard/sarpras' });
-      if (currentPath === '/dashboard/sarpras/absensi') crumbs.push({ label: 'Presensi Staf', path: currentPath });
-      else if (currentPath === '/dashboard/sarpras/penugasan') crumbs.push({ label: 'Penugasan', path: currentPath });
-      else if (currentPath === '/dashboard/sarpras/jurnal') crumbs.push({ label: 'Jurnal Harian', path: currentPath });
-      else crumbs.push({ label: 'Ajuan Belanja', path: currentPath });
-    }
-
-    return crumbs;
-  };
+  const [query, setQuery] = useState('');
+  const folded = sidebarFolded && !sidebarOpen;
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [sidebarOpen, setSidebarOpen]);
 
   // Role-specific navigation items (CoreUI CNavGroup / CNavItem structured)
   const getNavSections = () => {
@@ -223,7 +189,7 @@ export const Header: React.FC<HeaderProps> = ({
     } else if (currentRole === 'ADMIN') {
       sections = [
         {
-          title: 'CORE MONITORING',
+          title: 'Akademik',
           items: [
             { path: '/dashboard/admin', label: 'Dashboard Admin', icon: LayoutDashboard },
             { path: '/dashboard/admin/guru', label: "Data Guru & Kafa'ah", icon: Users },
@@ -235,10 +201,10 @@ export const Header: React.FC<HeaderProps> = ({
           title: 'FINANSIAL & AUDIT',
           items: [
             { path: '/dashboard/admin/kebutuhan', label: 'Monitoring Kebutuhan', icon: ClipboardList },
-            { path: '/dashboard/admin/payroll', label: 'Generate Payroll', icon: FileCheck },
-            { path: '/dashboard/admin/tahfidz-payroll', label: 'Payroll Tahfidz', icon: BookOpen },
+            { path: '/dashboard/admin/payroll', label: 'Rekap Kafa’ah', icon: FileCheck },
+            { path: '/dashboard/admin/tahfidz-payroll', label: 'Kafa’ah Tahfidz', icon: BookOpen },
             { path: '/dashboard/admin/laporan-kbm', label: 'Laporan KBM Bulanan', icon: Receipt },
-            { path: '/dashboard/admin/laporan-staff', label: 'Laporan Staff & Dapur', icon: Receipt },
+            { path: '/dashboard/admin/laporan-staff', label: 'Laporan Staf & Dapur', icon: Receipt },
           ]
         },
         {
@@ -246,6 +212,7 @@ export const Header: React.FC<HeaderProps> = ({
           items: [
             { path: '/dashboard/admin/santri', label: 'Master Santri', icon: UserCheck },
             { path: '/dashboard/admin/wali', label: 'Master Wali Santri', icon: Users },
+            { path: '/dashboard/admin/catatan', label: 'Buku Penghubung', icon: Book },
           ]
         },
         {
@@ -280,13 +247,17 @@ export const Header: React.FC<HeaderProps> = ({
           ]
         }
       ];
-    } else if (currentRole === 'STAFF') {
-      const isDapur = currentUser?.position === 'Staff Dapur';
-      const isSarpras = currentUser?.position === 'Staff Inventaris';
+    } else if (currentRole === 'KEUANGAN') {
+      sections = [{ title: 'Keuangan', items: [
+        {path: '/dashboard/keuangan', label: 'Rekap Kafa’ah', icon: CreditCard},
+      ] }];
+    } else if (isStaffRole(currentRole)) {
+      const isDapur = currentRole === 'STAFF_DAPUR' || /dapur/i.test(currentUser.position);
+      const isSarpras = currentRole === 'STAFF_SARPRAS' || /inventaris|sarpras/i.test(currentUser.position);
 
       sections = [
         {
-          title: 'PORTAL STAFF',
+          title: 'PORTAL STAF',
           items: [
             { 
               path: '/dashboard/staff', 
@@ -319,7 +290,18 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const navSections = getNavSections();
-  const breadcrumbs = getBreadcrumbs();
+  const links = navSections.flatMap(section => section.items);
+  const activePage = links.find(item => item.path === currentPath) ?? links[0];
+  const keyword = folded ? '' : query.trim().toLocaleLowerCase('id');
+  const matches = navSections.map(section => ({ ...section, items: section.items.filter(item =>
+    (section.title + ' ' + item.label).toLocaleLowerCase('id').includes(keyword)) })).filter(section => section.items.length);
+  const navigate = (path: string) => {
+    setCurrentPath(path);
+    setSidebarOpen(false);
+    setQuery('');
+    window.scrollTo(0, 0);
+    document.getElementById('main-content')?.focus({ preventScroll: true });
+  };
 
   return (
     <>
@@ -334,35 +316,38 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ========================================================= */}
       {/* BQA ISLAMIC THEMED SIDEBAR (CSidebar)                      */}
       {/* ========================================================= */}
-      <aside 
+      <aside id="hris-nav" aria-label="Navigasi HRIS"
         className={`fixed top-0 bottom-0 left-0 z-50 bg-[#051F20] text-slate-100 flex flex-col justify-between transition-all duration-300 ease-in-out print:hidden shadow-2xl lg:shadow-none border-r border-[#163832]/30 ${
           sidebarFolded ? 'lg:w-20' : 'lg:w-64'
         } ${
-          sidebarOpen ? 'w-64 translate-x-0' : '-translate-x-full lg:translate-x-0'
+          sidebarOpen ? 'w-72 translate-x-0' : 'invisible -translate-x-full lg:visible lg:translate-x-0'
         }`}
       >
         <div className="flex flex-col flex-1 overflow-y-auto scrollbar-thin">
           
-          {/* Sidebar Brand Header - Removed Logo & Text per user request */}
-          <div className="h-16 px-4 border-b border-[#163832]/50 flex items-center justify-end shrink-0 bg-[#051F20] backdrop-blur-xs lg:hidden">
-            {/* Mobile close button */}
-            <button 
-              onClick={() => setSidebarOpen(false)}
-              className="text-[#8EB69B] hover:text-white p-1 rounded-md hover:bg-white/10 transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+          <div className="nav-brand flex h-20 shrink-0 items-center gap-3 px-5">
+            <BrandLogo size="md" className="shrink-0" />
+            {!folded && <div>
+              <div className="font-display text-lg font-extrabold text-white">HRIS BQA</div>
+              <div className="text-xs text-amber-200">Baitul Qur’an Al-Ikhwan</div>
+            </div>}
+            <button aria-label="Tutup menu" className="ml-auto p-2 lg:hidden" onClick={() => setSidebarOpen(false)}><X size={19} /></button>
           </div>
-
-          {/* Sidebar Navigation Links */}
-          <div className="p-3 space-y-4 flex-1 mt-2">
-            {navSections.map((section, sIdx) => {
-              const isExpanded = expandedSections[section.title] ?? true;
+          {!folded && <label className="nav-search mx-4 mt-4 flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 text-emerald-100 focus-within:border-amber-300">
+            <Search size={16} />
+            <input type="search" aria-label="Cari menu" placeholder="Cari menu" className="w-full min-w-0 bg-transparent py-2.5 text-sm text-white outline-none placeholder:text-emerald-100/70"
+              value={query} onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && matches.length) navigate(matches[0].items[0].path); }} />
+          </label>}
+          <nav className="p-3 space-y-4 flex-1 mt-2" aria-label="Menu utama">
+            {!matches.length && <p className="p-3 text-sm text-emerald-100" role="status">Menu tidak ditemukan.</p>}
+            {matches.map((section) => {
+              const isExpanded = folded || !!keyword || (expandedSections[section.title] ?? true);
               return (
-                <div key={sIdx} className="space-y-1">
-                  {!sidebarFolded && (
+                <div key={section.title} className="space-y-1">
+                  {!folded && (
                     <button 
-                      onClick={() => toggleSection(section.title)}
+                      aria-expanded={isExpanded} disabled={!!keyword} onClick={() => toggleSection(section.title)}
                       className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-[#8EB69B] uppercase tracking-widest mb-2 hover:text-[#DAF1DE] transition-colors cursor-pointer"
                     >
                       <span>{section.title}</span>
@@ -370,18 +355,17 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
                   
-                  <div className={`space-y-1 overflow-hidden transition-all duration-300 ${(!sidebarFolded && !isExpanded) ? 'max-h-0 opacity-0' : 'max-h-[500px] opacity-100'}`}>
+                  <div hidden={!isExpanded} className="space-y-1">
                     {section.items.map((item) => {
                       const IconComponent = item.icon;
                       const isActive = currentPath === item.path;
                       return (
                         <button
                           key={item.path}
-                          onClick={() => {
-                            setCurrentPath(item.path);
-                            setSidebarOpen(false);
-                          }}
-                          title={sidebarFolded ? item.label : undefined}
+                          onClick={() => navigate(item.path)}
+                          aria-current={isActive ? 'page' : undefined}
+                          aria-label={item.label}
+                          title={item.label}
                           className={`w-full flex items-center justify-between px-4 py-3 rounded-[12px] text-sm transition-all text-left cursor-pointer group relative ${
                             isActive
                               ? 'bg-[#163832] text-[#DAF1DE] font-bold shadow-md'
@@ -393,13 +377,13 @@ export const Header: React.FC<HeaderProps> = ({
                               isActive ? 'text-[#DAF1DE] scale-110' : 'text-[#8EB69B] group-hover:text-white'
                             }`} strokeWidth={1.75} />
                             
-                            {!sidebarFolded && (
+                            {!folded && (
                               <span className="truncate leading-snug">{item.label}</span>
                             )}
                           </div>
 
                           {/* Badge if present */}
-                          {!sidebarFolded && item.badge && (
+                          {!folded && item.badge && (
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                               isActive ? 'bg-[#DAF1DE] text-[#051F20]' : item.badgeColor || 'bg-[#163832] text-[#DAF1DE] border border-[#8EB69B]/40'
                             }`}>
@@ -413,13 +397,13 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               );
             })}
-          </div>
+          </nav>
         </div>
 
         {/* Sidebar Footer & Fold Toggler */}
         <div className="border-t border-[#163832]/50 bg-[#051F20] backdrop-blur-xs">
           {/* User Profile Mini Bar */}
-          {!sidebarFolded ? (
+          {!folded ? (
             <div className="p-3 flex items-center justify-between gap-2.5">
               <button
                 type="button"
@@ -482,26 +466,14 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
               className="lg:hidden p-1.5 sm:p-2 text-[#051F20] dark:text-[#DAF1DE] hover:bg-slate-100 dark:hover:bg-[#163832]/50 rounded-lg transition-colors cursor-pointer shrink-0"
-              aria-label="Toggle Menu"
+              aria-label="Buka menu" aria-controls="hris-nav" aria-expanded={sidebarOpen}
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            {/* BQA Islamic Brand Header */}
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <BrandLogo size="md" className="filter drop-shadow-sm shrink-0" />
-
-              <div className="leading-tight min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-display font-bold text-xs sm:text-sm text-[#051F20] dark:text-[#DAF1DE] truncate block">
-                    Baitul Qur'an Al-Ikhwan
-                  </span>
-                  <span className="hidden md:inline-flex items-center px-2 py-0.5 text-[9px] font-bold bg-[#DAF1DE] text-[#163832] rounded border border-[#8EB69B]/30 shrink-0">
-                    HRIS Asatidz
-                  </span>
-                </div>
-                <p className="text-[10px] text-[#8EB69B] font-medium hidden sm:block truncate">Pondok Pesantren Tahfidz Qur'an</p>
-              </div>
+            <div className="top-context min-w-0">
+              <p className="truncate text-xs font-semibold text-emerald-800 dark:text-emerald-200">{getRoleDisplayName(currentRole, currentUser.position)}</p>
+              <p className="truncate font-display text-base font-bold">{activePage?.label ?? 'HRIS BQA'}</p>
             </div>
           </div>
 
@@ -545,7 +517,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* Islamic Styled Notification Dropdown */}
                 {showNotifPopover && (
-                  <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-[24px] border border-slate-100 shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
+                  <div className="fixed inset-x-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full mt-2 sm:w-96 bg-white rounded-[24px] border border-slate-100 shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
                     <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                       <div>
                         <h3 className="text-sm font-bold text-[#051F20]">
@@ -647,15 +619,15 @@ export const Header: React.FC<HeaderProps> = ({
             {/* User Dropdown Menu */}
             <div className="relative" ref={userMenuRef}>
               <button
-                onClick={() => setShowUserDropdown(!showUserDropdown)}
+                aria-label="Menu akun" aria-expanded={showUserDropdown} onClick={() => setShowUserDropdown(!showUserDropdown)}
                 className="flex items-center gap-2 p-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
               >
                 <TeacherAvatar teacher={currentUser} size="sm" />
-                <div className="hidden lg:block text-left leading-tight">
+                <div className="hidden xl:block max-w-36 truncate text-left leading-tight">
                   <p className="text-xs font-bold text-[#051F20] max-w-[110px] truncate">{currentUser?.name}</p>
-                  <p className="text-[10px] font-medium text-[#8EB69B] capitalize">{currentRole.toLowerCase()}</p>
+                  <p className="max-w-[120px] truncate text-xs font-medium text-slate-600 dark:text-emerald-200">{getRoleDisplayName(currentRole, currentUser.position)}</p>
                 </div>
-                <ChevronDown className="w-3.5 h-3.5 text-[#8EB69B] hidden lg:block" />
+                <ChevronDown className="w-3.5 h-3.5 text-[#8EB69B] hidden xl:block" />
               </button>
 
               {/* User Menu Popover */}
@@ -710,9 +682,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <button
                       onClick={() => {
                         setShowUserDropdown(false);
-                        if (currentRole === 'GURU') setCurrentPath('/dashboard/guru');
-                        else if (currentRole === 'ADMIN') setCurrentPath('/dashboard/admin');
-                        else setCurrentPath('/dashboard/kepsek');
+                        if (links[0]) navigate(links[0].path);
                       }}
                       className="w-full flex items-center gap-3 px-3 py-2 text-xs font-bold text-[#163832] hover:bg-[#DAF1DE]/50 rounded-xl transition-colors text-left cursor-pointer"
                     >
