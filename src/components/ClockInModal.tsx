@@ -13,7 +13,8 @@ import confetti from 'canvas-confetti';
 import { AttendanceRecord, ClassSchedule, Teacher } from '../types';
 import { useHRIS } from '../context/HRISContext';
 import { calculateLatePenalty, getLateCategoryLabel, getWibClock, validateScheduleTimeWindow } from '../utils/formatters';
-import { validateAttendanceLocation, LocationValidationResult, getTwoStepGeolocationPosition } from '../utils/geoUtils';
+import { getAccurateCurrentPosition } from '../services/geofenceService';
+import { checkTeachingLocation } from '../lib/attendance-location';
 
 interface ClockInModalProps {
   schedule: ClassSchedule;
@@ -58,7 +59,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
   // GPS and Geofence state - initialized with pre-checked coordinates if available
   const [userLat, setUserLat] = useState<number | null>(initialCoordinates?.latitude ?? null);
   const [userLng, setUserLng] = useState<number | null>(initialCoordinates?.longitude ?? null);
-  const [userAccuracy, setUserAccuracy] = useState<number | null>(initialCoordinates?.accuracy ? Math.round(initialCoordinates.accuracy) : null);
+  const [userAccuracy, setUserAccuracy] = useState<number | null>(initialCoordinates?.accuracy ? initialCoordinates.accuracy : null);
   const [isLocating, setIsLocating] = useState<boolean>(!initialCoordinates);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
@@ -79,8 +80,13 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
     };
   }, []);
 
-  // Detect location using two-step fallback (High accuracy GPS -> Network/Cell fallback)
+  const fixTime = React.useRef(Date.now());
+  const requestId = React.useRef(0);
   const detectLocation = async () => {
+    const request = ++requestId.current;
+    setUserLat(null);
+    setUserLng(null);
+    setUserAccuracy(null);
     if (typeof window === 'undefined' || !navigator.geolocation) {
       if (isMountedRef.current) {
         setGpsError('Browser atau perangkat ini tidak mendukung geolokasi GPS.');
@@ -95,28 +101,22 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
     }
 
     try {
-      const coords = await getTwoStepGeolocationPosition({
-        highAccuracyTimeout: 8000,
-        highAccuracyMaxAge: 15000,
-        fallbackTimeout: 10000,
-        fallbackMaxAge: 30000,
-        onProgress: (liveCoords, acc) => {
-          if (isMountedRef.current) {
-            setUserLat(liveCoords.latitude);
-            setUserLng(liveCoords.longitude);
-            setUserAccuracy(Math.round(acc));
-          }
+      const coords = await getAccurateCurrentPosition({
+        timeoutMs: 15000,
+        onProgress: (_, accuracy) => {
+          if (isMountedRef.current && request === requestId.current) setUserAccuracy(accuracy);
         },
       });
 
-      if (isMountedRef.current) {
+      if (isMountedRef.current && request === requestId.current) {
+        fixTime.current = Date.now();
         setUserLat(coords.latitude);
         setUserLng(coords.longitude);
-        setUserAccuracy(coords.accuracy ? Math.round(coords.accuracy) : null);
+        setUserAccuracy(coords.accuracy);
         setIsLocating(false);
       }
     } catch (err: any) {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || request !== requestId.current) return;
       let msg = err?.message || 'Izin lokasi tidak aktif atau sinyal GPS tidak terdeteksi.';
       if (err?.code === 1 || err?.type === 'PERMISSION_DENIED') {
         msg = 'Izin lokasi ditolak. Silakan izinkan akses lokasi (pilih Akurat/Tepat) pada browser/HP Anda.';
@@ -137,22 +137,17 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
     }
   }, []);
 
-  // Compute location validation result with accuracy discount
   const hasGps = userLat !== null && userLng !== null;
-  const locationValidation: LocationValidationResult = validateAttendanceLocation(
-    userLat,
-    userLng,
-    geofenceSettings,
-    false,
-    userAccuracy
-  );
+  const locationValidation = checkTeachingLocation({
+    latitude: userLat ?? undefined, longitude: userLng ?? undefined, accuracy: userAccuracy ?? undefined,
+  }, geofenceSettings);
 
   const penaltyCalculation = calculateLatePenalty(
     currentTime, 
     schedule.startTime,
-    effectiveTeacher?.dailyTransport || 10000,
+    effectiveTeacher?.dailyTransport ?? 10000,
     schedule.hours || 2,
-    effectiveTeacher?.hourlyRate || 40000
+    effectiveTeacher?.hourlyRate ?? 40000
   );
   const categoryInfo = getLateCategoryLabel(penaltyCalculation.category);
 
@@ -161,7 +156,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
 
   // Must have active GPS and be within Pesantren radius AND within schedule time window
   const isGpsRequiredMissing = !hasGps || isLocating;
-  const isOutsideRadius = hasGps && !locationValidation.isValid;
+  const isOutsideRadius = hasGps && Boolean(locationValidation.error);
   const isOutsideTimeWindow = !timeValidation.canClockIn;
   const isBlocked = isGpsRequiredMissing || isOutsideRadius || isAlreadyClockedIn || isOutsideTimeWindow;
 
@@ -172,12 +167,16 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
       return;
     }
 
+    if (Date.now() - fixTime.current > 60000) {
+      await detectLocation();
+      return;
+    }
     setIsSubmitting(true);
 
     try {
       const recordedTime = getRealTimeString();
-      const locDetail = userLat && userLng 
-        ? ` [Lokasi: Pesantren (~${locationValidation.distanceMeters}m)]`
+      const locDetail = hasGps
+        ? ` [Jarak dari pusat (~${locationValidation.distance}m)]`
         : '';
       
       const finalNotes = (notes ? `${notes}${locDetail}` : locDetail).trim();
@@ -310,7 +309,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
                   Mengunci Satelit GPS Presisi...
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {userAccuracy ? `Sinyal satelit terhubung (akurasi ±${userAccuracy}m), memvalidasi radius...` : 'Menghubungkan ke satelit GPS smartphone Anda...'}
+                  {userAccuracy ? `Sinyal satelit terhubung (akurasi ±${Math.ceil(userAccuracy)}m), memvalidasi radius...` : 'Menghubungkan ke satelit GPS smartphone Anda...'}
                 </p>
               </div>
             ) : gpsError || !hasGps ? (
@@ -343,10 +342,10 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
                 <div className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div className="text-xs text-amber-900 dark:text-amber-200">
-                    <p className="font-medium">Di Luar Wilayah Pesantren</p>
+                    <p className="font-medium">{locationValidation.error}</p>
                     <p className="text-[11px] text-amber-700 dark:text-amber-300/80 mt-0.5">
-                      Jarak terhitung: <strong>{locationValidation.distanceMeters}m</strong> dari pusat (Batas radius {geofenceSettings?.radiusMeters || 200}m).
-                      {userAccuracy ? ` Akurasi sinyal HP: ±${userAccuracy}m.` : ''}
+                      Jarak terhitung: <strong>{locationValidation.distance}m</strong> dari pusat (Batas radius {geofenceSettings?.radiusMeters || 200}m).
+                      {userAccuracy ? ` Akurasi sinyal HP: ±${Math.ceil(userAccuracy)}m.` : ''}
                     </p>
                   </div>
                 </div>
@@ -369,9 +368,9 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
                 <div className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <div className="text-xs text-emerald-900 dark:text-emerald-200">
-                    <span className="font-medium">Lokasi Terverifikasi</span>
+                    <span className="font-medium">{geofenceSettings.strictMode ? 'Lokasi terverifikasi' : 'Lokasi diperoleh (mode fleksibel)'}</span>
                     <span className="text-[11px] text-emerald-700 dark:text-emerald-300/80 ml-1.5">
-                      (~{locationValidation.distanceMeters}m dari pusat{userAccuracy ? `, akurasi ±${userAccuracy}m` : ''})
+                      (~{locationValidation.distance}m dari pusat{userAccuracy ? `, akurasi ±${Math.ceil(userAccuracy)}m` : ''})
                     </span>
                   </div>
                 </div>
@@ -452,7 +451,7 @@ export const ClockInModal: React.FC<ClockInModalProps> = ({
                         : (gpsError || !hasGps)
                           ? 'Nyalakan GPS HP' 
                           : isOutsideRadius 
-                            ? 'Di Luar Wilayah Pesantren' 
+                            ? 'Perbarui GPS'
                             : 'Konfirmasi Absen'}
               </span>
             </button>

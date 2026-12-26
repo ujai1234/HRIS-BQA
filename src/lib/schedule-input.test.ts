@@ -1,3 +1,4 @@
+import { scheduleWorkbook, templateUnits } from './schedule-template';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
@@ -15,7 +16,7 @@ test('template that ships has the exact first sheet layout; three units survive 
  const sheet=w.Sheets[name];
  assert.equal(name,'Jadwal');
  assert.deepEqual(XLSX.utils.sheet_to_json(sheet,{header:1,raw:true,defval:''})[0],SCHEDULE_HEADERS);
- XLSX.utils.sheet_add_aoa(sheet,[line,[...line.slice(0,2),'X (MA)','MA',...line.slice(4)],[...line.slice(0,2),'AWWAL','PESANTREN',...line.slice(4)]],{origin:'A2'});
+ XLSX.utils.sheet_add_aoa(sheet,[line,[...line.slice(0,2),'X (MA)','MA','Selasa',...line.slice(5)],[...line.slice(0,2),'AWWAL','PESANTREN','Rabu',...line.slice(5)]],{origin:'A2'});
  const again=XLSX.read(XLSX.write(w,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
  const parsed=parseScheduleSheet(XLSX.utils.sheet_to_json(again.Sheets[name],{header:1,raw:true,defval:''}),t,[]);
  assert.equal(parsed.length,3);
@@ -29,12 +30,14 @@ test('blank or invalid day, unit, time and JP are not silently substituted',()=>
  assert.equal(invalid.errors.length,4);
  assert.throws(()=>parseScheduleSheet([['wrong'],line],t,[]),/Baris pertama/);
 });
-test('repeated lessons are flagged, but a second teacher is a separate assignment',()=>{
+test('same subject and class conflict even for another teacher, parallel classes are allowed',()=>{
  const [saved]=parseScheduleSheet([SCHEDULE_HEADERS,line],t,[]);
  const t2=[...t,{id:'FICT-2',nip:'00124',name:'Guru Uji 2'}];
  const [existing,other]=parseScheduleSheet([SCHEDULE_HEADERS,line,['00124',...line.slice(1)]],t2,[{...saved,id:'S1'}]);
  assert.equal(existing.isValid,false);
- assert.equal(other.isValid,true);
+ assert.equal(other.isValid,false);
+ const [parallel]=parseScheduleSheet([SCHEDULE_HEADERS,['00124',line[1],'VII B',...line.slice(3)]],t2,[{...saved,id:'S1'}]);
+ assert.equal(parallel.isValid,true);
  const parts=parseScheduleSheet([SCHEDULE_HEADERS,line,line],t,[]);
  assert.deepEqual(parts.map(x=>x.isValid),[true,false]);
 });
@@ -44,4 +47,25 @@ test('manual regular validation requires 60 minutes and 1 JP but does not impose
  assert.equal(addLessonHour('23:30'),'');
  assert.match(validateSchedule({...row,endTime:'08:10',hours:2}).errors.join(' '),/60 menit.*1 JP/);
  assert.deepEqual(validateSchedule({...row,scheduleType:'UTS',endTime:'09:00',hours:2}).errors,[]);
+});
+
+test('Excel per unit preserves NIP, ignores empty stubs and checks partially filled lessons', () => {
+ const units = Object.keys(templateUnits) as (keyof typeof templateUnits)[];
+ const teachers = units.map((unit,i) => ({id:String(i),nip:'000'+i,name:'Guru '+i,unit,role:'GURU' as const,isActive:true}));
+ for (const unit of units) {
+  const teacher = teachers.find(t => t.unit === unit)!;
+  const book = scheduleWorkbook(unit, teachers, []);
+  const excel = XLSX.read(XLSX.write(book,{type:'buffer',bookType:'xlsx'}),{type:'buffer',sheets:0});
+  assert.equal(excel.SheetNames[0], 'Jadwal ' + templateUnits[unit]);
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(excel.Sheets[excel.SheetNames[0]],{header:1,raw:true,defval:''});
+  assert.equal(rows.length,2);
+  assert.equal(rows[1][0],teacher.nip);
+  assert.equal(rows[1][11],teacher.name);
+  assert.deepEqual(parseScheduleSheet(rows,teachers,[],unit),[]);
+  rows[1][1]='IPA';
+  assert.equal(parseScheduleSheet(rows,teachers,[],unit)[0].isValid,false);
+  rows[1]=[teacher.nip,'IPA','A',unit,...line.slice(4),teacher.name];
+  assert.equal(parseScheduleSheet(rows,teachers,[],unit)[0].isValid,true);
+  assert.equal(parseScheduleSheet(rows,teachers,[],'different')[0].isValid,false);
+ }
 });

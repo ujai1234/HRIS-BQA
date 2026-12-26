@@ -14,14 +14,14 @@ import {
 import express from 'express';
 import { saveScheduleBatch } from './src/lib/schedule-store';
 import { randomUUID } from 'node:crypto';
-import { calculateHaversineDistance } from './src/utils/geoUtils';
+import { checkTeachingLocation } from './src/lib/attendance-location';
 import path from 'path';
 import cors from 'cors';
 
 import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
 import { eq, and, or, inArray, desc, asc, gte, lt, like, ne, getTableColumns } from 'drizzle-orm';
-import { calculateLatePenalty, getWibClock } from './src/utils/formatters';
+import { calculateLatePenalty, getWibClock, validateScheduleTimeWindow } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth, isPortalOrigin, portalAuth, portalGoogleEnabled } from "./src/lib/auth";
 import { makeAttendanceJournalLookup } from './src/lib/attendance-journal-join';
@@ -938,9 +938,10 @@ async function startServer() {
   });
 
   // Staff Attendance Direct / Bypass (Presensi Langsung Staf Tanpa Batasan)
-  app.post('/api/staff-attendance', async (req, res) => {
+  app.post('/api/staff-attendance', requireStaff, async (req: any, res) => {
     try {
       const { staffId, status = 'SELESAI', date, clockInTime, notes } = req.body;
+      if (req.staff.role !== 'ADMIN' && staffId !== req.staff.id) return res.sendStatus(403);
       if (!staffId) {
         return res.status(400).json({ error: 'staffId is required' });
       }
@@ -1248,7 +1249,12 @@ async function startServer() {
   });
 
   // Teachers
-  app.get('/api/teachers', async (req, res) => {
+  app.get('/api/staff/me', requireStaff, (req: any, res) => {
+    const { id, name, role, position } = req.staff;
+    res.json({ id, name, role, position });
+  });
+
+  app.get('/api/teachers', requireStaff, async (req: any, res) => {
     try {
       const { unit } = req.query;
       let whereClause = undefined;
@@ -1258,7 +1264,12 @@ async function startServer() {
       const teachers = await db.query.teachers.findMany({
         where: whereClause
       });
-      res.json(teachers.map(withoutTeacherPassword));
+      const privileged = ['ADMIN', 'KEUANGAN'].includes(req.staff.role);
+      res.json(teachers.map(t => {
+        if (privileged || t.id === req.staff.id) return withoutTeacherPassword(t);
+        const { id, name, position, unit, role, isActive, avatarColor, avatarUrl } = t;
+        return { id, name, position, unit, role, isActive, avatarColor, avatarUrl };
+      }));
     } catch (error) {
       console.error('Failed to fetch teachers:', error);
       res.status(500).json({ error: 'Failed to fetch teachers' });
@@ -1473,7 +1484,7 @@ async function startServer() {
   });
 
   // Link Google Account to Teacher Record
-  app.post('/api/auth/link-google-teacher', async (req, res) => {
+  app.post('/api/staff/link-google-teacher', async (req, res) => {
     try {
       const headersObj = new Headers();
       for (const [key, value] of Object.entries(req.headers)) {
@@ -1586,7 +1597,7 @@ async function startServer() {
   });
 
   // Schedules
-  app.get('/api/schedules', async (req, res) => {
+  app.get('/api/schedules', requireStaff, async (req, res) => {
     try {
       const { teacherId, unit, scheduleType } = req.query;
       const conditions = [];
@@ -1619,7 +1630,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/schedules', (req, res) => {
+  app.post('/api/schedules', requireStaff, requireAdmin, (req, res) => {
     try {
       const result = saveScheduleBatch([req.body]);
       if ('error' in result) return res.status(result.status).json({ error: result.error });
@@ -1630,7 +1641,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/schedules/bulk', (req, res) => {
+  app.post('/api/schedules/bulk', requireStaff, requireAdmin, (req, res) => {
     if (!Array.isArray(req.body) || req.body.length === 0 || req.body.length > 1000) {
       return res.status(400).json({ error: 'Impor memerlukan 1–1.000 baris jadwal' });
     }
@@ -1644,7 +1655,7 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/schedules/:id', (req, res) => {
+  app.patch('/api/schedules/:id', requireStaff, requireAdmin, (req, res) => {
     try {
       const result = saveScheduleBatch([req.body], req.params.id);
       if ('error' in result) return res.status(result.status).json({ error: result.error });
@@ -1655,7 +1666,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/schedules/:id', async (req, res) => {
+  app.delete('/api/schedules/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const id = req.params.id;
       if (id !== 'all' && !sqliteDb.prepare(`SELECT 1 FROM schedules s WHERE ${academicScheduleCondition} AND s.id = ?`).get(id)) {
@@ -1696,7 +1707,7 @@ async function startServer() {
     };
   };
 
-  app.get('/api/attendances', async (req, res) => {
+  app.get('/api/attendances', requireStaff, async (req, res) => {
     try {
       const { teacherId, unit } = req.query;
       let attendancesList = await db.query.attendances.findMany() as (typeof schema.attendances.$inferSelect)[];
@@ -1718,13 +1729,13 @@ async function startServer() {
       const allJournals = await db.query.journals.findMany() as (typeof schema.journals.$inferSelect)[];
       const allExamReports = await db.query.examReports.findMany();
 
+      const byAttendance = new Map(allExamReports.map(report => [report.attendanceId, report]));
+
+
       const lookupJournal = makeAttendanceJournalLookup(allJournals, attendanceIds);
       const records = attendancesList.map((att) => {
         const journal = att.attendanceType === 'PENGAWAS_UJIAN' || att.examSessionId ? undefined : lookupJournal(att);
-        const examReport = allExamReports.find(r =>
-          r.attendanceId === att.id ||
-          (att.examSessionId && r.sessionId === att.examSessionId)
-        );
+        const examReport = byAttendance.get(att.id);
 
         let formattedJournal = undefined;
         let effectiveStatus = att.status;
@@ -1757,7 +1768,7 @@ async function startServer() {
 
   app.post('/api/attendances', requireStaff, async (req: any, res) => {
     try {
-      const { scheduleId, date, status, clockInTime, notes, location, teacherId, actualTeacherId } = req.body ?? {};
+      const { scheduleId, date, status, clockInTime: requestedTime, notes, location, teacherId, actualTeacherId } = req.body ?? {};
       if (typeof scheduleId !== 'string' || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         return res.status(400).json({ error: 'Jadwal dan tanggal presensi tidak valid.' });
       }
@@ -1766,9 +1777,7 @@ async function startServer() {
         const schedule = tx.query.schedules.findFirst({ where: eq(schema.schedules.id, scheduleId) }).sync();
         if (!schedule) return { code: 404, error: 'Jadwal tidak ditemukan.' };
         const staff = req.staff;
-        const supervisor = staff.role === 'ADMIN' || (staff.role === 'KEPALA_SMP' && schedule.unit === 'SMP') ||
-          (staff.role === 'KEPALA_MA' && schedule.unit === 'MA') ||
-          (staff.role === 'KEPALA_PESANTREN' && schedule.unit === 'PESANTREN');
+        const supervisor = managesTeachingUnit(staff.role, schedule.unit);
         const isClockIn = status === 'HADIR_JURNAL_KOSONG';
         const badal = tx.query.badalAssignments.findFirst({
           where: and(eq(schema.badalAssignments.scheduleId, scheduleId), eq(schema.badalAssignments.date, date),
@@ -1785,33 +1794,36 @@ async function startServer() {
         if (isClockIn && existing && ['SELESAI', 'IZIN', 'SAKIT'].includes(existing.status)) {
           return { code: 409, error: 'Presensi jadwal ini sudah ditutup.' };
         }
-        if (isClockIn && !supervisor) {
-          if (date !== todayWib()) return { code: 409, error: 'Presensi harus dilakukan pada tanggal jadwal (WIB).' };
+        const selfCheckIn = isClockIn && (!supervisor || location != null);
+        const now = new Date();
+        const clock = getWibClock(now);
+        const clockInTime = selfCheckIn ? clock.time : requestedTime;
+        if (selfCheckIn) {
+          if ((replacement || schedule.teacherId) !== staff.id) return { code: 403, error: 'Anda tidak ditugaskan pada jadwal ini.' };
+          if (existing?.clockInTime) return { code: 409, error: 'Sesi sudah diabsen oleh guru lain.' };
+          if (date !== clock.date) return { code: 409, error: 'Presensi harus dilakukan pada tanggal jadwal (WIB).' };
+          const window = validateScheduleTimeWindow(schedule, clock.time, now);
+          if (!window.canClockIn) return { code: 409, error: window.message };
           const settings = tx.select().from(schema.geofenceSettings).where(eq(schema.geofenceSettings.id, 'default_geofence')).get()
             ?? tx.select().from(schema.geofenceSettings).get();
-          const { latitude, longitude, accuracy } = location ?? {};
-          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
-            return { code: 422, error: 'Ambil ulang lokasi GPS sebelum presensi.' };
-          }
           if (!settings) return { code: 503, error: 'Pengaturan GPS belum tersedia. Coba lagi atau hubungi Admin.' };
-          const distance = calculateHaversineDistance(latitude, longitude, settings.latitude, settings.longitude);
-          const tolerance = Number.isFinite(accuracy) ? Math.max(0, Math.min(60, accuracy)) : 0;
-          if (settings.strictMode && distance - tolerance > settings.radiusMeters) {
-            return { code: 422, error: 'Lokasi di luar radius presensi. Coba ambil ulang GPS.' };
-          }
+          const check = checkTeachingLocation(location, settings);
+          if (check.error) return { code: 422, error: check.error };
         }
         if (typeof status !== 'string' || typeof clockInTime !== 'string' && clockInTime != null) {
           return { code: 400, error: 'Status atau jam presensi tidak valid.' };
         }
-        const target = isClockIn && !supervisor ? staff.id : actualTeacherId || teacherId || schedule.teacherId;
+        const target = selfCheckIn ? staff.id : actualTeacherId || teacherId || schedule.teacherId;
         const teacher = tx.query.teachers.findFirst({ where: eq(schema.teachers.id, target) }).sync();
         if (!teacher) return { code: 400, error: 'Guru presensi tidak ditemukan.' };
-        const penalty = clockInTime ? calculateLatePenalty(clockInTime, schedule.startTime, teacher.dailyTransport, schedule.hours, teacher.hourlyRate) : {};
+        const penalty = clockInTime ? calculateLatePenalty(clockInTime, schedule.startTime, teacher.dailyTransport, schedule.hours, teacher.hourlyRate) : null;
         const values = {
           scheduleId, date, status, clockInTime, notes: typeof notes === 'string' ? notes : null,
           teacherId: schedule.teacherId, actualTeacherId: teacher.id, isBadal: teacher.id !== schedule.teacherId,
           recordedByTeacherId: isClockIn && staff.id === teacher.id ? staff.id : existing?.recordedByTeacherId ?? null,
-          ...penalty,
+          lateMinutes: penalty?.lateMinutes ?? 0,
+          lateCategory: penalty?.category ?? 'TEPAT_WAKTU',
+          latePenalty: penalty?.penalty ?? 0,
         };
         const row = existing
           ? tx.update(schema.attendances).set(values).where(eq(schema.attendances.id, existing.id)).returning().get()
@@ -1855,7 +1867,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/journals', async (req, res) => {
+  app.get('/api/journals', requireStaff, async (req, res) => {
     try {
       const journalsList = await db.query.journals.findMany();
       const formatted = (journalsList as (typeof schema.journals.$inferSelect)[]).map(formatStoredJournal);
@@ -2059,7 +2071,7 @@ async function startServer() {
   });
 
   // Badal Assignments
-  app.get('/api/badal', async (req, res) => {
+  app.get('/api/badal', requireStaff, async (req, res) => {
     try {
       const { unit } = req.query;
       let badal = await db.query.badalAssignments.findMany();
@@ -2078,9 +2090,31 @@ async function startServer() {
     }
   });
 
-  app.post('/api/badal', async (req, res) => {
+  function managesTeachingUnit(role: string, unit: string) {
+    return role === 'ADMIN' || (['SMP', 'MA', 'PESANTREN'].includes(unit) && role === 'KEPALA_' + unit);
+  }
+
+  function manageBadal(req: any, res: any, next: any) {
+    const row = sqliteDb.prepare(`SELECT s.unit FROM badal_assignments b
+      JOIN schedules s ON s.id=b.schedule_id WHERE b.id=?`).get(req.params.id) as {unit:string} | undefined;
+    if (!row) return res.sendStatus(404);
+    if (!managesTeachingUnit(req.staff.role, row.unit)) return res.sendStatus(403);
+    next();
+  }
+
+  app.post('/api/badal', requireStaff, async (req: any, res) => {
     try {
-      const result = await db.insert(schema.badalAssignments).values(req.body).returning();
+      const { scheduleId, date, reason, notes, status, badalTeacherId } = req.body ?? {};
+      if (typeof scheduleId !== 'string' || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+        || typeof reason !== 'string' || !['PENDING','APPROVED'].includes(status)) return res.sendStatus(400);
+      const schedule = db.select().from(schema.schedules).where(eq(schema.schedules.id,scheduleId)).get();
+      if (!schedule) return res.sendStatus(404);
+      const manager = managesTeachingUnit(req.staff.role, schedule.unit);
+      if (!manager && (schedule.teacherId !== req.staff.id || status !== 'PENDING' || badalTeacherId)) return res.sendStatus(403);
+      const result = await db.insert(schema.badalAssignments).values({
+        id: randomUUID(), originalTeacherId: schedule.teacherId, scheduleId, date, reason, notes,
+        status, badalTeacherId: badalTeacherId || null, createdAt: new Date(),
+      }).returning();
       const assignment = result[0];
 
       // Send WhatsApp to Badal Teacher if assigned and approved
@@ -2112,10 +2146,12 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/badal/:id', async (req, res) => {
+  app.patch('/api/badal/:id', requireStaff, manageBadal, async (req, res) => {
     try {
+      const { status, badalTeacherId } = req.body ?? {};
+      if (!['APPROVED', 'COMPLETED'].includes(status)) return res.sendStatus(400);
       const result = await db.update(schema.badalAssignments)
-        .set(req.body)
+        .set({ status, badalTeacherId })
         .where(eq(schema.badalAssignments.id, req.params.id))
         .returning();
       const assignment = result[0];
@@ -2149,7 +2185,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/badal/:id', async (req, res) => {
+  app.delete('/api/badal/:id', requireStaff, manageBadal, async (req, res) => {
     try {
       await db.delete(schema.badalAssignments).where(eq(schema.badalAssignments.id, req.params.id));
       res.json({ success: true });
@@ -2159,7 +2195,7 @@ async function startServer() {
   });
 
   // Audit Logs
-  app.get('/api/audit-logs', async (req, res) => {
+  app.get('/api/audit-logs', requireStaff, async (req, res) => {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
       const logs = await db.query.auditLogs.findMany({
@@ -2760,7 +2796,7 @@ async function startServer() {
   });
 
   // Learning Need Requests
-  app.get('/api/learning-needs', async (req, res) => {
+  app.get('/api/learning-needs', requireStaff, async (req, res) => {
     try {
       const { teacherId } = req.query;
       let whereClause = undefined;
@@ -2854,7 +2890,7 @@ async function startServer() {
   // ==========================================
   // Geofence & GPS Attendance Settings API
   // ==========================================
-  app.get('/api/settings/geofence', async (req, res) => {
+  app.get('/api/settings/geofence', requireStaff, async (req, res) => {
     try {
       let settings: any = await db.query.geofenceSettings.findFirst({
         where: eq(schema.geofenceSettings.id, 'default_geofence')
@@ -2985,7 +3021,7 @@ async function startServer() {
   // ==========================================
   // Academic Settings API (Unit Exam/Reguler Transition)
   // ==========================================
-  app.get('/api/settings/academic', async (req, res) => {
+  app.get('/api/settings/academic', requireStaff, async (req, res) => {
     try {
       let settings: any = await db.query.academicSettings.findFirst({
         where: eq(schema.academicSettings.id, 'default_academic')
@@ -3018,7 +3054,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/settings/academic', async (req, res) => {
+  app.post('/api/settings/academic', requireStaff, requireAdmin, async (req, res) => {
     try {
       const {
         id = 'default_academic',
@@ -3090,7 +3126,7 @@ async function startServer() {
   // ==========================================
 
   // --- EXAM EVENTS ---
-  app.get('/api/exam-events', async (req, res) => {
+  app.get('/api/exam-events', requireStaff, async (req, res) => {
     try {
       const { unit, status } = req.query;
       let events = await db.query.examEvents.findMany({
@@ -3109,7 +3145,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/exam-events', async (req, res) => {
+  app.post('/api/exam-events', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { title, type, unit, startDate, endDate, defaultSessionRate, status } = req.body;
       const id = `EVT-${Date.now()}`;
@@ -3131,7 +3167,7 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/exam-events/:id', async (req, res) => {
+  app.patch('/api/exam-events/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { id } = req.params;
       const updates = { ...req.body };
@@ -3151,7 +3187,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/exam-events/:id', async (req, res) => {
+  app.delete('/api/exam-events/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { id } = req.params;
       const sessions = await db.query.examSessions.findMany({
@@ -3173,56 +3209,48 @@ async function startServer() {
   });
 
   // --- EXAM SESSIONS ---
-  app.get('/api/exam-sessions', async (req, res) => {
+  app.get('/api/exam-sessions', requireStaff, async (req, res) => {
     try {
       const { eventId, date, unit, teacherId } = req.query;
-      let sessions = await db.query.examSessions.findMany();
+      const sessions = db.select().from(schema.examSessions).where(and(
+        typeof eventId === 'string' && eventId !== 'ALL' && eventId ? eq(schema.examSessions.eventId, eventId) : undefined,
+        typeof date === 'string' && date !== 'ALL' && date ? eq(schema.examSessions.date, date) : undefined,
+        typeof unit === 'string' && unit !== 'ALL' && unit ? inArray(schema.examSessions.eventId,
+          db.select({ id: schema.examEvents.id }).from(schema.examEvents).where(eq(schema.examEvents.unit, unit))) : undefined,
+      )).all();
+      if (!sessions.length) return res.json([]);
 
-      if (eventId && eventId !== 'ALL') {
-        sessions = sessions.filter(s => s.eventId === eventId);
-      }
-      if (date && date !== 'ALL') {
-        sessions = sessions.filter(s => s.date === date);
-      }
-
-      const [allProctors, allTeachers, allAttendances, allReports, allEvents] = await Promise.all([
-        db.query.examProctors.findMany(),
-        db.query.teachers.findMany(),
-        db.query.attendances.findMany({
-          where: eq(schema.attendances.attendanceType, 'PENGAWAS_UJIAN')
-        }),
-        db.query.examReports.findMany(),
-        db.query.examEvents.findMany()
-      ]);
+      const allProctors = db.select().from(schema.examProctors).all();
+      const { id, name, unit: teacherUnit, position, avatarColor, avatarUrl } = schema.teachers;
+      const allTeachers = db.select({ id, name, unit: teacherUnit, position, avatarColor, avatarUrl }).from(schema.teachers).all();
+      const allAttendances = db.select().from(schema.attendances)
+        .where(eq(schema.attendances.attendanceType, 'PENGAWAS_UJIAN')).all();
+      const allReports = db.select().from(schema.examReports).all();
+      const allEvents = db.select().from(schema.examEvents).all();
 
       const eventsMap = new Map(allEvents.map(e => [e.id, e]));
       const teachersMap = new Map(allTeachers.map(t => [t.id, t]));
 
-      if (unit && unit !== 'ALL') {
-        sessions = sessions.filter(s => {
-          const ev = eventsMap.get(s.eventId);
-          return ev && ev.unit === unit;
-        });
+      const proctorsBySession = new Map<string, typeof allProctors>();
+      for (const proctor of allProctors) {
+        const group = proctorsBySession.get(proctor.sessionId) ?? [];
+        group.push(proctor);
+        proctorsBySession.set(proctor.sessionId, group);
       }
-
+      const attendanceByProctor = new Map(allAttendances.map(a => [a.examProctorId, a]));
+      const attendanceByTeacher = new Map(allAttendances.map(a => [JSON.stringify([a.examSessionId, a.actualTeacherId]), a]));
+      const reportsByAttendance = new Map(allReports.map(r => [r.attendanceId, r]));
       const results = sessions.map(sess => {
-        const sessProctors = allProctors.filter(p => p.sessionId === sess.id);
+        const sessProctors = proctorsBySession.get(sess.id) ?? [];
         const enrichedProctors = sessProctors.map(p => {
           const teacher = teachersMap.get(p.teacherId);
           const replacementTeacher = p.replacementTeacherId ? teachersMap.get(p.replacementTeacherId) : undefined;
           
           const effectiveTeacherId = p.replacementTeacherId || p.teacherId;
-          const att = allAttendances.find(a => 
-            a.examProctorId === p.id || 
-            (a.examSessionId === sess.id && a.actualTeacherId === effectiveTeacherId)
-          );
-
-          let rep = undefined;
-          if (att) {
-            rep = allReports.find(r => r.attendanceId === att.id || r.sessionId === sess.id);
-          } else {
-            rep = allReports.find(r => r.sessionId === sess.id && r.proctorId === p.id);
-          }
+          const assigned = attendanceByProctor.get(p.id);
+          const att = assigned?.actualTeacherId === effectiveTeacherId ? assigned :
+            attendanceByTeacher.get(JSON.stringify([sess.id, effectiveTeacherId]));
+          const rep = att && reportsByAttendance.get(att.id);
 
           return {
             ...p,
@@ -3258,7 +3286,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/exam-sessions', async (req, res) => {
+  app.post('/api/exam-sessions', requireStaff, requireAdmin, async (req, res) => {
     try {
       const {
         eventId,
@@ -3320,7 +3348,7 @@ async function startServer() {
   });
 
   // Bulk Upload Sessions & Proctors
-  app.post('/api/exam-sessions/bulk', async (req, res) => {
+  app.post('/api/exam-sessions/bulk', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { eventId, sessions = [] } = req.body;
       if (!eventId || !Array.isArray(sessions) || sessions.length === 0) {
@@ -3396,7 +3424,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/exam-sessions/:id', async (req, res) => {
+  app.delete('/api/exam-sessions/:id', requireStaff, requireAdmin, async (req, res) => {
     try {
       const { id } = req.params;
       await db.delete(schema.examReports).where(eq(schema.examReports.sessionId, id));
@@ -3411,7 +3439,7 @@ async function startServer() {
   });
 
   // Quick Badal Assignment for Exam Proctor
-  app.post('/api/exam-proctors/assign-badal', async (req, res) => {
+  app.post('/api/exam-proctors/assign-badal', requireStaff, async (req: any, res) => {
     try {
       const { proctorId, replacementTeacherId, reason, assignedBy } = req.body;
       if (!proctorId || !replacementTeacherId) {
@@ -3424,6 +3452,10 @@ async function startServer() {
       if (!proctor) {
         return res.status(404).json({ error: 'Proctor assignment not found' });
       }
+
+      const event = sqliteDb.prepare(`SELECT e.unit FROM exam_events e JOIN exam_sessions s ON s.event_id=e.id
+        WHERE s.id=?`).get(proctor.sessionId) as {unit: string} | undefined;
+      if (!event || !managesTeachingUnit(req.staff.role, event.unit)) return res.sendStatus(403);
 
       const updated = await db.update(schema.examProctors)
         .set({
@@ -3458,105 +3490,60 @@ async function startServer() {
   // Clock In for Exam Proctor (GPS + 5 Min Punctuality Tolerance)
   app.post('/api/exam-attendances/clock-in', requireStaff, async (req: any, res) => {
     try {
-      const { sessionId, proctorId, clockInTime } = req.body;
-      const teacherId = req.staff.id;
-      if (!sessionId || !teacherId) {
-        return res.status(400).json({ error: 'Missing sessionId or teacherId' });
+      const { sessionId, proctorId, location } = req.body ?? {};
+      if (typeof sessionId !== 'string' || (proctorId != null && typeof proctorId !== 'string')) {
+        return res.status(400).json({ error: 'Sesi atau pengawas tidak valid.' });
       }
-
-      const session = await db.query.examSessions.findFirst({
-        where: eq(schema.examSessions.id, sessionId)
-      });
-      if (!session) {
-        return res.status(404).json({ error: 'Exam session not found' });
-      }
-
-      const teacher = await db.query.teachers.findFirst({
-        where: eq(schema.teachers.id, teacherId)
-      });
-
-      let proctor = null;
-      if (proctorId) {
-        proctor = await db.query.examProctors.findFirst({
-          where: eq(schema.examProctors.id, proctorId)
-        });
-      } else {
-        proctor = await db.query.examProctors.findFirst({
-          where: and(
-            eq(schema.examProctors.sessionId, sessionId),
-            or(
-              eq(schema.examProctors.teacherId, teacherId),
-              eq(schema.examProctors.replacementTeacherId, teacherId)
-            )
-          )
-        });
-      }
-
-      const isBadal = proctor && proctor.replacementTeacherId === teacherId;
-      const originalTeacherId = proctor ? proctor.teacherId : teacherId;
-
-      const actualClockIn = clockInTime || new Date().toTimeString().slice(0, 5);
-      const scheduledStartTime = session.startTime || '07:30';
-
-      const penaltyData = calculateLatePenalty(
-        actualClockIn,
-        scheduledStartTime,
-        teacher?.dailyTransport || 10000,
-        Math.round((session.durationMinutes || 90) / 45),
-        teacher?.hourlyRate || 40000
-      );
-
-      let existingAtt = await db.query.attendances.findFirst({
-        where: and(
-          eq(schema.attendances.examSessionId, sessionId),
-          eq(schema.attendances.actualTeacherId, teacherId)
-        )
-      });
-
-      let savedAtt;
-      if (existingAtt) {
-        const [updated] = await db.update(schema.attendances)
-          .set({
-            clockInTime: actualClockIn,
-            lateMinutes: penaltyData.lateMinutes,
-            lateCategory: penaltyData.category,
-            latePenalty: penaltyData.penalty,
-            status: existingAtt.status === 'SELESAI' ? 'SELESAI' : 'HADIR_JURNAL_KOSONG'
-          })
-          .where(eq(schema.attendances.id, existingAtt.id))
-          .returning();
-        savedAtt = updated;
-      } else {
-        const attId = `ATT-EXAM-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-        const [inserted] = await db.insert(schema.attendances).values({
-          id: attId,
-          scheduleId: null,
-          teacherId: originalTeacherId,
-          actualTeacherId: teacherId,
-          isBadal: !!isBadal,
-          date: session.date,
-          clockInTime: actualClockIn,
-          lateMinutes: penaltyData.lateMinutes,
-          lateCategory: penaltyData.category,
-          latePenalty: penaltyData.penalty,
-          status: 'HADIR_JURNAL_KOSONG',
-          attendanceType: 'PENGAWAS_UJIAN',
-          examSessionId: sessionId,
-          examProctorId: proctor?.id || null,
-          notes: isBadal ? `Badal Pengawas Ujian (${session.subject})` : `Pengawas Ujian (${session.subject})`
-        }).returning();
-        savedAtt = inserted;
-      }
-
-      res.json(savedAtt);
+      const teacher = req.staff;
+      const result = db.transaction(tx => {
+        const session = tx.select().from(schema.examSessions).where(eq(schema.examSessions.id, sessionId)).get();
+        if (!session) return { code: 404, error: 'Sesi ujian tidak ditemukan.' };
+        const proctor = tx.select().from(schema.examProctors).where(and(
+          eq(schema.examProctors.sessionId, sessionId),
+          proctorId ? eq(schema.examProctors.id, proctorId) : undefined,
+        )).all().find(p => p.replacementTeacherId ? p.replacementTeacherId === teacher.id :
+          p.teacherId === teacher.id && p.status !== 'REPLACED');
+        if (!proctor) return { code: 403, error: 'Anda tidak ditugaskan untuk sesi ujian ini.' };
+        const existing = tx.select().from(schema.attendances).where(and(
+          eq(schema.attendances.examSessionId, sessionId), eq(schema.attendances.actualTeacherId, teacher.id)
+        )).get();
+        if (existing?.clockInTime) return { row: existing };
+        const now = new Date();
+        const clock = getWibClock(now);
+        if (session.date !== clock.date) return { code: 409, error: 'Tanggal ujian tidak sesuai waktu WIB.' };
+        const window = validateScheduleTimeWindow({...session, dayOfWeek:clock.weekday}, clock.time, now);
+        if (!window.canClockIn) return { code: 409, error: window.message };
+        const settings = tx.select().from(schema.geofenceSettings).where(eq(schema.geofenceSettings.id, 'default_geofence')).get()
+          ?? tx.select().from(schema.geofenceSettings).get();
+        if (!settings) return { code: 503, error: 'Pengaturan GPS belum tersedia.' };
+        const check = checkTeachingLocation(location, settings);
+        if (check.error) return { code: 422, error: check.error };
+        const late = calculateLatePenalty(clock.time, session.startTime, teacher.dailyTransport,
+          Math.round(session.durationMinutes / 45), teacher.hourlyRate);
+        const values = {
+          clockInTime: clock.time, recordedByTeacherId: teacher.id, lateMinutes: late.lateMinutes,
+          lateCategory: late.category, latePenalty: late.penalty, status: 'HADIR_JURNAL_KOSONG',
+          examProctorId: proctor.id, isBadal: teacher.id !== proctor.teacherId,
+        };
+        const row = existing
+          ? tx.update(schema.attendances).set(values).where(eq(schema.attendances.id, existing.id)).returning().get()
+          : tx.insert(schema.attendances).values({
+              ...values, id: randomUUID(), teacherId: proctor.teacherId, actualTeacherId: teacher.id,
+              date: session.date, attendanceType: 'PENGAWAS_UJIAN', examSessionId: sessionId,
+              notes: `Pengawas Ujian (${session.subject})`,
+            }).returning().get();
+        return { row };
+      }, { behavior: 'immediate' });
+      if ('error' in result) return res.status(result.code || 400).json({error: result.error});
+      res.json(result.row);
     } catch (error) {
       console.error('Failed to clock in exam proctor:', error);
-      res.status(500).json({ error: 'Failed to clock in exam proctor', details: String(error) });
+      res.status(500).json({ error: 'Gagal menyimpan presensi ujian.' });
     }
   });
 
   // Submit Exam Report (Berita Acara Pengawasan / BAP)
-  app.post('/api/exam-reports', async (req, res) => {
+  app.post('/api/exam-reports', requireStaff, async (req: any, res) => {
     try {
       const {
         sessionId,
@@ -3575,34 +3562,42 @@ async function startServer() {
         return res.status(400).json({ error: 'Missing sessionId or attendanceId' });
       }
 
-      const reportId = `REP-EXAM-${Date.now()}`;
-      const [report] = await db.insert(schema.examReports).values({
-        id: reportId,
-        attendanceId,
-        sessionId,
-        proctorId: proctorId || null,
-        totalSantri: Number(totalSantri || 0),
-        presentCount: Number(presentCount || 0),
-        absentCount: Number(absentCount || 0),
-        sickCount: Number(sickCount || 0),
-        permitCount: Number(permitCount || 0),
-        violationNotes: violationNotes || null,
-        handoverConfirmed: handoverConfirmed !== false,
-        submittedAt: new Date()
-      }).returning();
+      const attendance = db.select().from(schema.attendances).where(eq(schema.attendances.id, attendanceId)).get();
+      if (!attendance?.clockInTime || attendance.examSessionId !== sessionId || attendance.actualTeacherId !== req.staff.id ||
+        (proctorId && attendance.examProctorId !== proctorId)) return res.sendStatus(403);
 
-      // Mark attendance as SELESAI
-      await db.update(schema.attendances)
-        .set({
-          status: 'SELESAI',
-          notes: violationNotes ? `BAP Ujian Selesai. Catatan: ${violationNotes}` : 'BAP Ujian Selesai'
-        })
-        .where(eq(schema.attendances.id, attendanceId));
+      const report = db.transaction(tx => {
+        const previous = tx.select().from(schema.examReports).where(eq(schema.examReports.attendanceId, attendanceId)).get();
+        if (previous) return previous;
+        const saved = tx.insert(schema.examReports).values({
+          id: randomUUID(),
+          attendanceId,
+          sessionId,
+          proctorId: attendance.examProctorId,
+          totalSantri: Number(totalSantri || 0),
+          presentCount: Number(presentCount || 0),
+          absentCount: Number(absentCount || 0),
+          sickCount: Number(sickCount || 0),
+          permitCount: Number(permitCount || 0),
+          violationNotes: violationNotes || null,
+          handoverConfirmed: handoverConfirmed !== false,
+          submittedAt: new Date()
+        }).returning().get();
 
+        // Mark attendance as SELESAI
+        tx.update(schema.attendances)
+          .set({
+            status: 'SELESAI',
+            notes: violationNotes ? `BAP Ujian Selesai. Catatan: ${violationNotes}` : 'BAP Ujian Selesai'
+          })
+          .where(eq(schema.attendances.id, attendanceId)).run();
+
+        return saved;
+      }, { behavior: 'immediate' });
       res.json(report);
     } catch (error) {
       console.error('Failed to submit exam report:', error);
-      res.status(500).json({ error: 'Failed to submit exam report', details: String(error) });
+      res.status(500).json({ error: 'Gagal menyimpan berita acara.' });
     }
   });
 
@@ -4058,7 +4053,7 @@ async function startServer() {
   });
 
   // --- PAYROLL API (Migrated from Frontend) ---
-  app.get('/api/payroll', async (req, res) => {
+  app.get('/api/payroll', requireStaff, async (req: any, res) => {
     try {
       const monthNames = [
         'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -4068,7 +4063,8 @@ async function startServer() {
       const currentPeriod = `${monthNames[now.getMonth()]} ${now.getFullYear()}`;
       const period = (req.query.period as string) || currentPeriod;
       const unitFilter = (req.query.unitFilter as string) || 'ALL';
-      const singleTeacherId = req.query.teacherId as string | undefined;
+      const singleTeacherId = ['ADMIN','KEUANGAN'].includes(req.staff.role)
+        ? req.query.teacherId as string | undefined : req.staff.id;
 
       const [teachers, schedules, rawAttendances, staffTasksList, allJournals, allExamSessions, allExamReports] = await Promise.all([
         db.query.teachers.findMany(),
@@ -4083,11 +4079,11 @@ async function startServer() {
       const journalAttIds = new Set(allJournals.map((j: any) => j.attendanceId));
       const journalSchedDates = new Set(allJournals.map((j: any) => `${j.scheduleId}-${j.date}`));
       const examReportAttIds = new Set(allExamReports.map((r: any) => r.attendanceId));
-      const examReportSessionIds = new Set(allExamReports.map((r: any) => r.sessionId));
+
 
       const attendances = rawAttendances.map((att: any) => {
         const hasJournal = journalAttIds.has(att.id) || journalSchedDates.has(`${att.scheduleId}-${att.date}`);
-        const hasExamReport = examReportAttIds.has(att.id) || (att.examSessionId && examReportSessionIds.has(att.examSessionId));
+        const hasExamReport = examReportAttIds.has(att.id);
         const isExam = att.attendanceType === 'PENGAWAS_UJIAN' || !!att.examSessionId;
         return {
           ...att,
@@ -4271,7 +4267,7 @@ async function startServer() {
         }
 
         return {
-          teacher,
+          teacher: withoutTeacherPassword(teacher),
           period,
           baseSalary: teacher.baseSalary,
           totalScheduledHours: baseMonthlyScheduledHours,

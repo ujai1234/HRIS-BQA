@@ -1,3 +1,4 @@
+import { scheduleWorkbook, templateUnits } from '../lib/schedule-template';
 import React, { useState, useRef } from 'react';
 import { 
   UploadCloud, 
@@ -13,7 +14,7 @@ import { useHRIS } from '../context/HRISContext';
 import { ClassSchedule, UnitType, DayOfWeek, ScheduleType } from '../types';
 import * as XLSX from 'xlsx';
 
-import { parseScheduleSheet, SCHEDULE_HEADERS } from '../lib/schedule-input';
+import { parseScheduleSheet } from '../lib/schedule-input';
 
 import { isAcademicUnit } from '../utils/teachingActivity';
 
@@ -56,17 +57,8 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
   const fileVersion = useRef(0);
   if (!isOpen) return null;
 
-  const handleDownloadTemplate = () => {
-    const workbook = XLSX.utils.book_new();
-    const sheet = XLSX.utils.aoa_to_sheet([SCHEDULE_HEADERS]);
-    sheet['!cols'] = [18,24,20,14,14,17,17,12,18,23,20].map(wch=>({wch}));
-    XLSX.utils.book_append_sheet(workbook, sheet, 'Jadwal');
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
-      ['Isi lembar Jadwal mulai baris 2. Gunakan NIP terdaftar.'],
-      ['Pilih unit SMP, MA, atau PESANTREN. Isi jam HH:mm, 1 JP = 60 menit, dan REGULER.'],
-      ['Jangan unggah ulang jadwal yang sudah ada. Periksa pratinjau sebelum simpan.']
-    ]), 'Panduan');
-    XLSX.writeFile(workbook, 'Template_Impor_Jadwal_Baku_HRIS_BQA.xlsx');
+  const handleDownloadTemplate = (unit: keyof typeof templateUnits) => {
+    XLSX.writeFile(scheduleWorkbook(unit, teachers, schedules), `Jadwal_${templateUnits[unit]}_BQA.xlsx`);
   };
 
   const parseCSVLine = (line: string, delimiter: string): string[] => {
@@ -93,9 +85,10 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
     return result;
   };
 
-  const processRawMatrix = (rows: unknown[][]) => {
+  const processRawMatrix = (rows: unknown[][], expectedUnit?: string) => {
     try {
-      const parsed = parseScheduleSheet(rows, teachers.filter(t => t.role !== 'STAFF'), schedules);
+      const parsed = parseScheduleSheet(rows, teachers.filter(t => t.isActive && !t.role.startsWith('STAFF')), schedules, expectedUnit);
+      if (parsed.length > 1000) throw new Error('Maksimal 1.000 jadwal per impor.');
       setParsedRows(parsed);
       if (!parsed.length) setErrorMessage('Belum ada jadwal di lembar pertama. Isi mulai baris 2.');
     } catch (err) {
@@ -111,6 +104,10 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
     setSuccessCount(null);
     setFileName(file.name);
 
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMessage('Ukuran file maksimal 5 MB.');
+      return;
+    }
     const isExcel = /\.xlsx?$/i.test(file.name);
 
     if (isExcel) {
@@ -120,10 +117,16 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
         if (version !== fileVersion.current) return;
         try {
           const buffer = e.target?.result as ArrayBuffer;
-          const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
+          const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', sheets: 0, sheetRows: 10002 });
           const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const range = XLSX.utils.decode_range(firstSheet['!fullref'] || firstSheet['!ref'] || 'A1');
+          if (range.e.r > 10000 || range.e.c > 40) {
+            setErrorMessage('Lembar terlalu besar. Hapus baris dan kolom kosong di luar template.');
+            return;
+          }
           const sheetData: any[][] = XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: true, defval: '' });
-          processRawMatrix(sheetData);
+          const unit = Object.entries(templateUnits).find(([,label]) => workbook.SheetNames[0] === 'Jadwal ' + label)?.[0];
+          processRawMatrix(sheetData, unit);
         } catch (err) {
           console.error('Error parsing Excel:', err);
           setErrorMessage('Format berkas Excel tidak valid atau rusak.');
@@ -253,17 +256,18 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
               <div>
                 <h4 className="text-xs font-bold text-emerald-900 dark:text-emerald-100">Format Template Jadwal</h4>
                 <p className="text-xs text-emerald-800/90 dark:text-emerald-400/90 mt-0.5">
-                  Gunakan NIP Guru yang sudah terdaftar. Untuk guru yang mengajar di banyak unit (SMP, MA, & Pesantren), cukup tuliskan NIP yang sama di setiap baris jadwal kelasnya.
+                  Pilih Excel per unit. NIP dan nama guru aktif sudah terisi. SMA memakai kode MA. Salin baris untuk sesi tambahan. Baris bawaan yang kosong dilewati.
                 </p>
               </div>
             </div>
-            <button
-              onClick={handleDownloadTemplate}
-              className="inline-flex items-center justify-center gap-1.5 bg-white dark:bg-slate-800 text-emerald-800 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-slate-700 border border-emerald-300 dark:border-emerald-800 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-2xs transition-colors shrink-0 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Unduh Template</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(templateUnits) as (keyof typeof templateUnits)[]).map(unit => (
+                <button key={unit} type="button" onClick={() => handleDownloadTemplate(unit)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">
+                  <Download className="size-4" /> Excel {templateUnits[unit]}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Upload Drop Area */}

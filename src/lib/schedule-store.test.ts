@@ -22,6 +22,9 @@ test('manual and bulk writes validate against the same isolated SQLite database'
   const single=saveScheduleBatch([row]);
   assert.equal(single.status,200);
   assert.equal(count(),1);
+  assert.equal(saveScheduleBatch([{...row,unit:'MA',className:'X',startTime:'08:00',endTime:'09:00'}]).status,409);
+  assert.equal(saveScheduleBatch([{...row,dayOfWeek:'Selasa'}, {...row,dayOfWeek:'Selasa',className:'VII B'}]).status,409);
+  assert.equal(count(),1);
   assert.equal(saveScheduleBatch([{...row,subject:' matematika '}]).status,409);
   assert.equal(saveScheduleBatch([{...row,subject:'Baru'},{...row,subject:'Keliru',hours:2}]).status,400);
   assert.equal(saveScheduleBatch([{...row,subject:'Baru'},{...row,subject:'Baru'}]).status,409);

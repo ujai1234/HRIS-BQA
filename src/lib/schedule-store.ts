@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import * as schema from '../db/schema';
-import { lessonKey, validateSchedule, type ScheduleInput } from './schedule-input';
+import { lessonIndex, lessonKey, validateSchedule, type ScheduleInput } from './schedule-input';
 import { isAcademicSchedule } from '../utils/teachingActivity';
 import type { ClassSchedule } from '../types';
 
@@ -11,22 +11,18 @@ export function saveScheduleBatch(list: unknown[], editingId?: string) {
     const existing = tx.select().from(schema.schedules).all();
     const previous = editingId ? existing.find(row => row.id === editingId) : undefined;
     if (editingId && (!previous || !isAcademicSchedule(previous))) return { status: 404, error: 'Jadwal tidak ditemukan' } as const;
-    const teacherRoles = new Map(tx.select({ id: schema.teachers.id, role: schema.teachers.role }).from(schema.teachers).all().map(x => [x.id, x.role]));
-    const keys = new Set(existing.filter(row => row.id !== editingId).map(row => lessonKey(row as ClassSchedule)));
+    const teacherRoles = new Map(tx.select({ id: schema.teachers.id, role: schema.teachers.role, active: schema.teachers.isActive }).from(schema.teachers).all().map(x => [x.id, x.active ? x.role : null]));
+    const register = lessonIndex(existing.filter(row => row.id !== editingId && isAcademicSchedule(row)) as ClassSchedule[]);
     const data: ScheduleInput[] = [];
     for (const [index, entry] of list.entries()) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { status: 400, error: 'Format jadwal tidak valid' } as const;
       const { data: schedule, errors } = validateSchedule({ ...previous, ...entry });
-      if (schedule.teacherId && !teacherRoles.has(schedule.teacherId)) errors.push('Guru tidak ditemukan');
-      if (teacherRoles.get(schedule.teacherId) === 'STAFF') errors.push('Staf operasional hanya terdaftar pada presensi staf');
+      if (schedule.teacherId && !teacherRoles.get(schedule.teacherId)) errors.push('Guru tidak ditemukan');
+      if (teacherRoles.get(schedule.teacherId)?.startsWith('STAFF')) errors.push('Staf operasional hanya terdaftar pada presensi staf');
       if (errors.length) return { status: 400, error: `Jadwal ke-${index + 1}: ${errors.join('; ')}` } as const;
-      const key = lessonKey(schedule);
-      // Existing audited overlaps are not removed. Changing a note/room on
-      // the same lesson must not force deleting a previously stored row.
-      if (keys.has(key) && (!previous || key !== lessonKey(previous as ClassSchedule))) {
-        return { status: 409, error: `Jadwal ke-${index + 1} sudah ada. Gunakan Sunting Jadwal jika perlu diubah.` } as const;
+      if (register(schedule) && (!previous || lessonKey(schedule) !== lessonKey(previous as ClassSchedule))) {
+        return { status: 409, error: `Jadwal ke-${index + 1}: mapel dan jam bentrok untuk guru atau kelas ini.` } as const;
       }
-      keys.add(key);
       data.push(schedule);
     }
     if (editingId) {

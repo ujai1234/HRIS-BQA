@@ -1,6 +1,7 @@
+import { createAuthMiddleware } from 'better-auth/api';
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { db, dbPath } from "../db/index.js"; // Note: explicitly use relative path correctly
+import { db, dbPath, sqliteDb } from "../db/index.js"; // Note: explicitly use relative path correctly
 import * as schema from "../db/schema.js";
 
 import fs from 'node:fs';
@@ -48,6 +49,25 @@ const staffSecret = authSecret();
 
 export const auth = betterAuth({
     secret: staffSecret,
+    hooks: {
+        before: createAuthMiddleware(async ctx => {
+            const body = ctx.body;
+            if (ctx.path !== '/sign-in/email' || !body || typeof body !== 'object' ||
+                !('email' in body) || typeof body.email !== 'string') return;
+            const email = body.email.toLowerCase().trim();
+            if (!email.endsWith('@bqa.local')) return;
+            // Resolve aliases here so the login page never downloads the staff directory.
+            const alias = email.slice(0, -'@bqa.local'.length);
+            const matches = sqliteDb.prepare(`
+                SELECT DISTINCT u.email FROM teachers t JOIN user u ON u.teacher_id = t.id
+                WHERE t.is_active = 1 AND (lower(t.nip) = ? OR lower(t.id) = ?
+                  OR lower(t.username) = ? OR lower(t.username) = ?
+                  OR lower(substr(t.username, 1, instr(t.username, '@') - 1)) = ?)
+                LIMIT 2
+            `).all(alias, alias, alias, email, alias) as {email: string}[];
+            if (matches.length === 1) body.email = matches[0].email;
+        }),
+    },
     baseURL: baseUrl,
     database: drizzleAdapter(db, {
         provider: "sqlite",

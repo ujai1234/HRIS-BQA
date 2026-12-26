@@ -22,7 +22,7 @@ import { GpsPermissionPromptModal } from './GpsPermissionPromptModal';
 import { TeacherAvatar } from './TeacherAvatar';
 import { UserProfileModal } from './UserProfileModal';
 import { ExamReportModal } from './ExamReportModal';
-import { preCheckDeviceGps, GpsPreCheckState } from '../services/geofenceService';
+import { getAccurateCurrentPosition, preCheckDeviceGps, GpsPreCheckState } from '../services/geofenceService';
 import { formatIndonesianDate, formatShortDate, getWibClock, parsePeriodPrefix, validateScheduleTimeWindow } from '../utils/formatters';
 import { DashboardMetricTile, DashboardRecordDonut } from './DashboardVisuals';
 import { KbmTrendChart, kbmTrendSeries } from './KbmTrendChart';
@@ -110,25 +110,21 @@ export const TeacherDashboard: React.FC = () => {
     : 'Tidak ada presensi KBM yang sedang terbuka atau jurnal KBM yang perlu diisi saat ini.';
 
   const handleExamClockIn = async (session: ExamSession, proctor: ExamProctor) => {
-    if (session.date !== getWibClock().date) return;
+    const clock = getWibClock();
+    if (session.date !== clock.date) return;
+    const window = validateScheduleTimeWindow({ ...session, dayOfWeek: clock.weekday });
+    if (!window.canClockIn) {
+      toast.warning(window.message);
+      return;
+    }
     setIsClockingInExam(true);
     try {
-      let coords: { latitude: number; longitude: number } | undefined = undefined;
-      if (navigator.geolocation) {
-        try {
-          const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, enableHighAccuracy: true });
-          });
-          coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-        } catch (geoErr) {
-          console.warn('Geolocation warning, proceeding:', geoErr);
-        }
-      }
+      const { latitude, longitude, accuracy } = await getAccurateCurrentPosition({ timeoutMs: 15000 });
       if (session.date !== getWibClock().date) {
         toast.warning('Tanggal tugas pengawasan sudah berganti (WIB).');
         return;
       }
-      await clockInExamProctor(session.id, proctor.id, coords);
+      await clockInExamProctor(session.id, proctor.id, { latitude, longitude, accuracy });
     } catch (err: any) {
       toast.error('Gagal Presensi Pengawas', { description: err.message });
     } finally {
@@ -154,6 +150,7 @@ export const TeacherDashboard: React.FC = () => {
       return;
     }
 
+    setCachedGpsCoords(null);
     setIsPreCheckingGps(true);
     try {
       const checkResult = await preCheckDeviceGps();

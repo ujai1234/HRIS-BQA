@@ -31,7 +31,7 @@ export function validateSchedule(input: Record<string,unknown>) {
  const errors: string[] = [];
  const teacherId = cleanScheduleText(input.teacherId), subject = cleanScheduleText(input.subject);
  const className = cleanScheduleText(input.className), room = cleanScheduleText(input.room);
- const unit = keyText(input.unit);
+ const unit = keyText(input.unit) === 'SMA' ? 'MA' : keyText(input.unit);
  const rawDay = keyText(input.dayOfWeek).replace(/['’`]/g, '');
  const dayOfWeek = days.find(d=>d.toUpperCase()===rawDay) || (rawDay==='MINGGU'?'Ahad':'');
  const scheduleType = keyText(input.scheduleType);
@@ -56,25 +56,51 @@ export function validateSchedule(input: Record<string,unknown>) {
  const data={teacherId,subject,className,unit,dayOfWeek,startTime,endTime,hours,room:room||'-',customRate,scheduleType} as ScheduleInput;
  return { data, errors };
 }
+// Parallel classes are allowed. A teacher or class cannot repeat a subject
+// during an overlapping interval, including across two import rows.
+export function lessonIndex(existing: ScheduleInput[]) {
+  const slots = new Map<string, [number, number][]>();
+  function add(row: ScheduleInput) {
+    const start = clockMinutes(row.startTime), end = clockMinutes(row.endTime);
+    if (start === null || end === null) return false;
+    const day = keyText(row.dayOfWeek).replace(/['’`]/g, '').replace(/^MINGGU$/, 'AHAD');
+    const keys = [['teacher', row.teacherId], ['class', row.unit, row.className]]
+      .map(parts => JSON.stringify([day, row.subject, ...parts].map(keyText)));
+    const conflict = keys.some(key => slots.get(key)?.some(([a,b]) => start < b && a < end));
+    for (const key of keys) {
+      if (!slots.has(key)) slots.set(key, []);
+      slots.get(key)!.push([start,end]);
+    }
+    return conflict;
+  }
+  existing.forEach(add);
+  return add;
+}
+
 type ImportTeacher = Pick<Teacher,'id'|'nip'|'name'>;
-export function parseScheduleSheet(rows: unknown[][], teachers: ImportTeacher[], existing: ClassSchedule[]) {
+export function parseScheduleSheet(rows: unknown[][], teachers: ImportTeacher[], existing: ClassSchedule[], expectedUnit?: string) {
  const header = (rows[0] || []).map(keyText);
  if (SCHEDULE_HEADERS.slice(0,9).some((s,i)=>header[i]?.split(' (')[0]!==keyText(s).split(' (')[0])) {
    throw new Error('Baris pertama harus memakai kolom template jadwal dengan urutan yang sama.');
  }
- const taken = new Set(existing.map(lessonKey));
+ const register = lessonIndex(existing);
+ const byNip = new Map<string, ImportTeacher | null>();
+ for (const t of teachers) {
+   const key = keyText(t.nip);
+   if (key) byNip.set(key, byNip.has(key) ? null : t);
+ }
+ const prefilled = header[11] === 'NAMA GURU (REFERENSI)';
  return rows.slice(1).flatMap((row,index)=>{
    if (!row.some(c=>cleanScheduleText(c))) return [];
    const [nip,subject,className,unit,dayOfWeek,startTime,endTime,hours,room,customRate,type]=row;
-   const teacherMatches=teachers.filter(t=>keyText(t.nip) && keyText(t.nip)===keyText(nip));
-   const teacher=teacherMatches.length===1?teacherMatches[0]:undefined;
+   if (prefilled && cleanScheduleText(nip) && cleanScheduleText(row[11]) &&
+       ![subject,className,dayOfWeek,startTime,endTime,room,customRate].some(cleanScheduleText) &&
+       Number(hours) === 1 && keyText(type) === 'REGULER') return [];
+   const teacher = byNip.get(keyText(nip));
    const {data,errors}=validateSchedule({teacherId:teacher?.id,subject,className,unit,dayOfWeek,startTime,endTime,hours,room,customRate,scheduleType:cleanScheduleText(type)||'REGULER'});
-   if (teacherMatches.length>1) errors.push('NIP tidak unik. Periksa Data Asatidz.');
-   if (!errors.length) {
-     const key=lessonKey(data);
-     if (taken.has(key)) errors.push('Jadwal sama sudah ada di HRIS atau tercatat dua kali di file');
-     else taken.add(key);
-   }
+   if (teacher === null) errors.push('NIP tidak unik. Periksa Data Asatidz.');
+   if (expectedUnit && data.unit !== expectedUnit) errors.push('Unit berbeda dari template yang dipilih.');
+   if (!errors.length && register(data)) errors.push('Mapel dan jam bentrok untuk guru atau kelas ini.');
    return [{...data,rowNum:index+2,nip:cleanScheduleText(nip),teacherName:teacher?.name,isValid:errors.length===0,errors}];
  });
 }

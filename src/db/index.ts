@@ -58,7 +58,7 @@ sqliteDb.exec(`
 
   CREATE TABLE IF NOT EXISTS attendances (
     id TEXT PRIMARY KEY,
-    schedule_id TEXT NOT NULL REFERENCES schedules(id),
+    schedule_id TEXT REFERENCES schedules(id),
     teacher_id TEXT NOT NULL REFERENCES teachers(id),
     actual_teacher_id TEXT NOT NULL REFERENCES teachers(id),
     is_badal INTEGER NOT NULL DEFAULT 0,
@@ -544,3 +544,19 @@ sqliteDb.transaction(() => {
 
 export const db = drizzle(sqliteDb, { schema });
 
+
+sqliteDb.transaction(() => {
+  // An exam references exam_sessions rather than a teaching schedule.
+  // SQLite 3.53 (bundled with the locked better-sqlite3) preserves rows and FKs.
+  if (sqliteDb.prepare(`SELECT 1 FROM pragma_table_info('attendances')
+    WHERE name = 'schedule_id' AND "notnull" = 1`).get()) {
+    sqliteDb.exec('ALTER TABLE attendances ALTER COLUMN schedule_id DROP NOT NULL');
+  }
+  sqliteDb.exec(`
+    CREATE INDEX IF NOT EXISTS attendance_exam_teacher ON attendances(exam_session_id, actual_teacher_id)
+      WHERE exam_session_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS attendance_schedule_date ON attendances(schedule_id, date);
+    CREATE INDEX IF NOT EXISTS badal_schedule_date_status ON badal_assignments(schedule_id, date, status);
+    CREATE INDEX IF NOT EXISTS exam_reports_attendance ON exam_reports(attendance_id);
+  `);
+}).immediate();

@@ -245,8 +245,8 @@ export function getAccurateCurrentPosition(
     let bestCoords: GeolocationCoordinates | null = null;
     let watchId: number | null = null;
     let isSettled = false;
-    let settleTimer: any = null;
-    let hardTimeoutTimer: any = null;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    let hardTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = () => {
       if (watchId !== null) {
@@ -292,7 +292,9 @@ export function getAccurateCurrentPosition(
     try {
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
+          if (isSettled || Date.now() - pos.timestamp > 30000) return;
           const coords = pos.coords;
+          if (!Number.isFinite(coords.accuracy) || coords.accuracy <= 0) return;
           const accuracy = coords.accuracy ?? 999;
 
           if (onProgress) {
@@ -317,6 +319,8 @@ export function getAccurateCurrentPosition(
           }
         },
         (err) => {
+          if (isSettled) return;
+          if (err.code === 1) return finishError(err);
           if (bestCoords) {
             finishSuccess(bestCoords);
           } else {
@@ -416,14 +420,8 @@ export async function preCheckDeviceGps(): Promise<GpsPreCheckResult> {
     }
   }
 
-  // Test GPS using two-step fallback
   try {
-    const coords = await getTwoStepGeolocationPosition({
-      highAccuracyTimeout: 8000,
-      highAccuracyMaxAge: 15000,
-      fallbackTimeout: 10000,
-      fallbackMaxAge: 30000,
-    });
+    const coords = await getAccurateCurrentPosition({ timeoutMs: 15000 });
     return {
       state: 'READY',
       message: 'Alhamdulillah, sinyal GPS berhasil terdeteksi!',

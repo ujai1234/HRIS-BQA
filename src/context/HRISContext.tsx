@@ -32,7 +32,7 @@ import {
   ExamReport,
   DayOfWeek
 } from '../types';
-import { calculateLatePenalty, validateScheduleTimeWindow, getCurrentIndonesianPeriod, getWibClock, parsePeriodPrefix } from '../utils/formatters';
+import { validateScheduleTimeWindow, getCurrentIndonesianPeriod, getWibClock, parsePeriodPrefix } from '../utils/formatters';
 import { authClient } from '../lib/auth-client';
 
 interface HRISContextType {
@@ -51,7 +51,7 @@ interface HRISContextType {
   isDarkMode: boolean;
   
   // Role, Auth & User Actions
-  login: (role: UserRole, teacherId?: string) => void;
+  login: (role: UserRole, teacherId?: string, profile?: Pick<Teacher, 'id' | 'name' | 'position'>) => void;
   logout: () => void;
   toggleDarkMode: () => void;
   setCurrentPath: (path: string) => void;
@@ -286,6 +286,14 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetch('/api/exam-sessions')
       ]);
 
+      if (tRes.status === 401 || tRes.status === 403) {
+        setIsAuthenticated(false);
+        setTeachers([]);
+        setAttendances([]);
+        setSchedules([]);
+        setPayrollSummary(null);
+        return false;
+      }
       const [t, s, a, b, l, ln, g, ac, st, se, sa, p, ee, es] = await Promise.all([
         tRes.json(),
         sRes.json(),
@@ -724,8 +732,12 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setIsLoading(false);
+      return;
+    }
     void fetchAllData();
-  }, [currentUserId, currentRole, selectedPeriod]);
+  }, [isAuthenticated, currentUserId, currentRole, selectedPeriod]);
 
   // Sync to local storage for auth/path only
   useEffect(() => {
@@ -808,14 +820,14 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const login = (role: UserRole, teacherId?: string) => {
+  const login = (role: UserRole, teacherId?: string, profile?: Pick<Teacher, 'id' | 'name' | 'position'>) => {
     const now = Date.now();
     localStorage.setItem('hris_pbq_session_last_activity', now.toString());
     setIsAuthenticated(true);
     setCurrentRoleState(role);
     if (teacherId) setCurrentUserId(teacherId);
 
-    const targetUser = teachers.find(t => t.id === teacherId) || currentUser;
+    const targetUser = profile ?? teachers.find(t => t.id === teacherId) ?? currentUser;
     logActivity(
       'LOGIN',
       'AUTH',
@@ -888,8 +900,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Prevent duplicate clock-in if already completed or has recorded leave
     if (existingAtt && (existingAtt.status === 'SELESAI' || existingAtt.status === 'IZIN' || existingAtt.status === 'SAKIT')) {
-      toast.warning('Presensi untuk sesi KBM ini sudah tercatat/selesai dan tidak dapat dilakukan kembali.');
-      return existingAtt;
+      throw new Error('Presensi untuk sesi KBM ini sudah ditutup.');
     }
 
     const now = new Date();
@@ -907,32 +918,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       (b) => b.scheduleId === scheduleId && (b.date === todayStr || !b.date) && (b.status === 'APPROVED' || b.status === 'COMPLETED')
     );
 
-    const actualTeacherId = activeBadal ? activeBadal.badalTeacherId : currentUser.id;
-    const isBadal = !!activeBadal && activeBadal.badalTeacherId === currentUser.id;
-
-    const teacherForLate = teachers.find(t => t.id === actualTeacherId) || currentUser;
-    const { lateMinutes, category, penalty } = calculateLatePenalty(
-      actualClockIn, 
-      schedule.startTime,
-      teacherForLate.dailyTransport,
-      schedule.hours,
-      teacherForLate.hourlyRate
-    );
-
-    const newRecord: AttendanceRecord = {
-      id: existingAtt?.id || `ATT-${Date.now()}`,
-      scheduleId,
-      teacherId: schedule.teacherId,
-      actualTeacherId,
-      isBadal,
-      date: todayStr,
-      clockInTime: actualClockIn,
-      lateMinutes,
-      lateCategory: category,
-      latePenalty: penalty,
-      status: 'HADIR_JURNAL_KOSONG',
-      notes: notes || (isBadal ? `Clock-in sebagai Guru Badal menggantikan ${teachers.find(t => t.id === schedule.teacherId)?.name || 'Guru Asal'}` : undefined),
-    };
+    const isBadal = activeBadal?.badalTeacherId === currentUser.id;
+    const newRecord = { scheduleId, date: todayStr, status: 'HADIR_JURNAL_KOSONG', notes };
 
     const response = await fetch('/api/attendances', {
       method: 'POST',
@@ -950,8 +937,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     logActivity(
       'CLOCK_IN',
       'KBM',
-      `Presensi Masuk KBM: ${schedule.subject} (${schedule.className}) jam ${actualClockIn} oleh ${teacherForLate.name}${isBadal ? ' (Guru Badal)' : ''} [${category.replace('_', ' ')}]`,
-      category === 'TEPAT_WAKTU' ? 'INFO' : 'WARNING'
+      `Presensi Masuk KBM: ${schedule.subject} (${schedule.className}) jam ${saved.clockInTime} oleh ${currentUser.name}${isBadal ? ' (Guru Badal)' : ''} [${saved.lateCategory.replaceAll('_', ' ')}]`,
+      saved.lateCategory === 'TEPAT_WAKTU' ? 'INFO' : 'WARNING'
     );
 
     return saved;
@@ -1387,20 +1374,16 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void logActivity('UPDATE_SCHEDULE', 'KBM', `Pembaruan jadwal KBM ID ${id}: ${Object.keys(updates).join(', ')}`, 'INFO');
   };
 
-  const deleteSchedule = (id: string) => {
-    fetch(`/api/schedules/${id}`, {
-      method: 'DELETE'
-    }).then(() => {
-      fetchAllData();
+  const deleteSchedule = async (id: string) => {
+    try {
+      const response = await fetch('/api/schedules/' + encodeURIComponent(id), { method: 'DELETE' });
+      if (!response.ok) throw new Error();
+      void fetchAllData();
       toast.success('Jadwal berhasil dihapus');
-    });
-
-    logActivity(
-      'DELETE_SCHEDULE',
-      'KBM',
-      `Penghapusan jadwal KBM ID ${id}`,
-      'WARNING'
-    );
+      void logActivity('DELETE_SCHEDULE', 'KBM', `Penghapusan jadwal KBM ID ${id}`, 'WARNING');
+    } catch {
+      toast.error('Jadwal gagal dihapus. Periksa koneksi dan hak akses.');
+    }
   };
 
   // Payroll Calculation Engine for a specific teacher
