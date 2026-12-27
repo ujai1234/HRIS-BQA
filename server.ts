@@ -937,87 +937,108 @@ async function startServer() {
     }
   });
 
-  // Staff Attendance Direct / Bypass (Presensi Langsung Staf Tanpa Batasan)
-  app.post('/api/staff-attendance', requireStaff, async (req: any, res) => {
+  function attendanceFailure(res: import('express').Response, error: unknown) {
+    const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+    if (/^SQLITE_(BUSY|LOCKED)/.test(code)) {
+      return res.set('Retry-After', '3').status(503).json({ error: 'Database sibuk. Tunggu sebentar lalu coba lagi.' });
+    }
+    if (/^SQLITE_CONSTRAINT_(UNIQUE|PRIMARYKEY)$/.test(code)) {
+      return res.status(409).json({ error: 'Data sudah tercatat. Muat ulang halaman.' });
+    }
+    console.error('Attendance request failed', code || 'internal');
+    return res.status(500).json({ error: 'Layanan presensi bermasalah. Periksa riwayat sebelum mencoba lagi.' });
+  }
+
+  app.post('/api/staff-attendance', requireStaff, (req: any, res) => {
     try {
-      const { staffId, status = 'SELESAI', date, clockInTime, notes } = req.body;
+      const { staffId, status = 'SELESAI', date, clockInTime, notes, location } = req.body ?? {};
+      const manager = ['ADMIN', 'KETUA_SARPRAS'].includes(req.staff.role);
       if (req.staff.role !== 'ADMIN' && staffId !== req.staff.id) return res.sendStatus(403);
-      if (!staffId) {
-        return res.status(400).json({ error: 'staffId is required' });
-      }
-
-      const staff = await db.query.teachers.findFirst({
-        where: eq(schema.teachers.id, staffId)
-      });
-      if (!staff) {
-        return res.status(404).json({ error: 'Staff member not found' });
-      }
-
+      if (typeof staffId !== 'string' || !['SELESAI','IZIN','SAKIT','ALPA','HADIR_JURNAL_KOSONG'].includes(status)
+        || (notes != null && typeof notes !== 'string')) return res.sendStatus(400);
       const clock = getWibClock();
-      const todayStr = date || clock.date;
-      const timeStr = clockInTime || clock.time;
-      const schedId = `SCHED-STAFF-${staffId}`;
+      const todayStr = manager && date || clock.date;
+      const timeStr = manager && clockInTime || clock.time;
+      if (typeof todayStr !== 'string' || !isStaffDay(todayStr) || typeof timeStr !== 'string'
+        || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(timeStr)) return res.sendStatus(400);
+      const record = db.transaction(tx => {
+        const staff = tx.query.teachers.findFirst({where:eq(schema.teachers.id,staffId)}).sync();
+        if (!staff?.isActive || !['STAFF','STAFF_DAPUR','STAFF_SARPRAS','KETUA_SARPRAS'].includes(staff.role)) {
+          return { code: 403, error: 'Akun staf tidak aktif atau tidak sesuai.' };
+        }
+        if (!manager) {
+          if (status !== 'SELESAI') return { code: 403, error: 'Status tidak diizinkan.' };
+          const settings = tx.select().from(schema.geofenceSettings).where(eq(schema.geofenceSettings.id, 'default_geofence')).get()
+            ?? tx.select().from(schema.geofenceSettings).get();
+          if (!settings) return { code: 503, error: 'Pengaturan GPS belum tersedia.' };
+          const check = checkTeachingLocation(location, settings);
+          if (check.error) return { code: 422, error: check.error };
+        }
+        const schedId = `SCHED-STAFF-${staffId}`;
 
-      // Pastikan jadwal operasional staff terdaftar agar foreign key tidak error
-      const existingSched = await db.query.schedules.findFirst({
-        where: eq(schema.schedules.id, schedId)
-      });
-      if (!existingSched) {
-        await db.insert(schema.schedules).values({
-          id: schedId,
+        // Pastikan jadwal operasional staff terdaftar agar foreign key tidak error
+        const existingSched = tx.query.schedules.findFirst({
+          where: eq(schema.schedules.id, schedId)
+        }).sync();
+        if (!existingSched) {
+          tx.insert(schema.schedules).values({
+            id: schedId,
+            teacherId: staffId,
+            subject: `Tugas ${staff.position || 'Staff'}`,
+            className: 'Staff Operasional',
+            unit: 'UMUM',
+            dayOfWeek: 'Senin',
+            startTime: '07:00',
+            endTime: '16:00',
+            hours: 8,
+            room: 'Area Pesantren',
+            customRate: 0,
+          }).run();
+        }
+
+        // Cek apakah sudah ada presensi hari ini
+        const existingAtt = tx.query.attendances.findFirst({
+          where: and(
+            eq(schema.attendances.teacherId, staffId),
+            eq(schema.attendances.scheduleId, schedId),
+            eq(schema.attendances.date, todayStr)
+          )
+        }).sync();
+        if (existingAtt && !manager) return { code: 409, error: "Presensi hari ini sudah tercatat." };
+
+        const attData = {
+          scheduleId: schedId,
           teacherId: staffId,
-          subject: `Tugas ${staff.position || 'Staff'}`,
-          className: 'Staff Operasional',
-          unit: 'UMUM',
-          dayOfWeek: 'Senin',
-          startTime: '07:00',
-          endTime: '16:00',
-          hours: 8,
-          room: 'Area Pesantren',
-          customRate: 0,
-        });
-      }
+          actualTeacherId: staffId,
+          isBadal: false,
+          date: todayStr,
+          clockInTime: (status === 'SELESAI' || status === 'HADIR_JURNAL_KOSONG') ? timeStr : null,
+          lateMinutes: 0,
+          lateCategory: 'TEPAT_WAKTU',
+          latePenalty: 0,
+          status: status,
+          notes: notes || 'Presensi staf',
+        };
 
-      // Cek apakah sudah ada presensi hari ini
-      const existingAtt = await db.query.attendances.findFirst({
-        where: and(
-          eq(schema.attendances.teacherId, staffId),
-          eq(schema.attendances.scheduleId, schedId),
-          eq(schema.attendances.date, todayStr)
-        )
-      });
+        let result;
+        if (existingAtt) {
+          result = tx.update(schema.attendances)
+            .set(attData)
+            .where(eq(schema.attendances.id, existingAtt.id))
+            .returning().get();
+        } else {
+          result = tx.insert(schema.attendances).values({
+            id: `ATT-STAFF-${randomUUID()}`,
+            ...attData
+          }).returning().get();
+        }
 
-      const attData = {
-        scheduleId: schedId,
-        teacherId: staffId,
-        actualTeacherId: staffId,
-        isBadal: false,
-        date: todayStr,
-        clockInTime: (status === 'SELESAI' || status === 'HADIR_JURNAL_KOSONG') ? timeStr : null,
-        lateMinutes: 0,
-        lateCategory: 'TEPAT_WAKTU',
-        latePenalty: 0,
-        status: status,
-        notes: notes || 'Presensi langsung oleh Ketua Sarpras (Bypass tanpa batasan)',
-      };
-
-      let result;
-      if (existingAtt) {
-        result = await db.update(schema.attendances)
-          .set(attData)
-          .where(eq(schema.attendances.id, existingAtt.id))
-          .returning();
-      } else {
-        result = await db.insert(schema.attendances).values({
-          id: `ATT-STAFF-${Date.now()}`,
-          ...attData
-        }).returning();
-      }
-
-      res.json({ success: true, attendance: result[0] });
+        return { attendance: result };
+      }, { behavior: 'immediate' });
+      if ('error' in record) return res.status(record.code || 400).json({ error: record.error });
+      res.json({ success: true, attendance: record.attendance });
     } catch (error) {
-      console.error('Failed to record staff attendance:', error);
-      res.status(500).json({ error: 'Failed to record staff attendance' });
+      attendanceFailure(res, error);
     }
   });
 
@@ -1761,8 +1782,7 @@ async function startServer() {
 
       res.json(records);
     } catch (error) {
-      console.error('Failed to fetch attendances:', error);
-      res.status(500).json({ error: 'Failed to fetch attendances' });
+      attendanceFailure(res, error);
     }
   });
 
@@ -1833,8 +1853,7 @@ async function startServer() {
       if ('error' in record) return res.status(record.code || 400).json({ error: record.error });
       res.json(record.row);
     } catch (error: any) {
-      console.error('Failed to create attendance:', error);
-      res.status(error?.code?.startsWith('SQLITE_BUSY') ? 503 : 500).json({ error: 'Presensi gagal disimpan. Silakan coba lagi.' });
+      attendanceFailure(res, error);
     }
   });
 
@@ -2926,8 +2945,7 @@ async function startServer() {
         updatedAt: settings.updatedAt instanceof Date ? settings.updatedAt.toISOString() : (settings.updatedAt || new Date().toISOString())
       });
     } catch (error) {
-      console.error('Failed to fetch geofence settings:', error);
-      res.status(500).json({ error: 'Failed to fetch geofence settings' });
+      attendanceFailure(res, error);
     }
   });
 
@@ -3537,8 +3555,7 @@ async function startServer() {
       if ('error' in result) return res.status(result.code || 400).json({error: result.error});
       res.json(result.row);
     } catch (error) {
-      console.error('Failed to clock in exam proctor:', error);
-      res.status(500).json({ error: 'Gagal menyimpan presensi ujian.' });
+      attendanceFailure(res, error);
     }
   });
 

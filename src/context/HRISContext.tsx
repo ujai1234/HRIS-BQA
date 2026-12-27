@@ -119,7 +119,7 @@ interface HRISContextType {
   deleteStaffAssignment: (id: string) => Promise<boolean>;
 
   // Staff Attendance Direct (Bypass tanpa batasan)
-  markStaffAttendanceDirect: (staffId: string, status: AttendanceRecord['status'], date?: string, clockInTime?: string, notes?: string) => Promise<boolean>;
+  markStaffAttendanceDirect: (staffId: string, status: AttendanceRecord['status'], date?: string, clockInTime?: string, notes?: string, location?: { latitude: number | null; longitude: number | null; accuracy: number | null }) => Promise<boolean>;
 
   // Geofence & Location Settings
   geofenceSettings: GeofenceSettings;
@@ -694,13 +694,13 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     status: AttendanceRecord['status'], 
     date?: string, 
     clockInTime?: string, 
-    notes?: string
+    notes?: string, location?: { latitude: number | null; longitude: number | null; accuracy: number | null }
   ): Promise<boolean> => {
     try {
       const res = await fetch('/api/staff-attendance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ staffId, status, date, clockInTime, notes })
+        body: JSON.stringify({ staffId, status, date, clockInTime, notes, location })
       });
 
       if (res.ok) {
@@ -711,7 +711,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logActivity('STAFF_ATTENDANCE_OVERRIDE', 'SYSTEM', `Presensi staf ${staff?.name || staffId} diatur ke ${status} oleh Ketua Sarpras`);
         return true;
       } else {
-        toast.error('Gagal mencatat presensi staf');
+        toast.error((await res.json().catch(() => null))?.error || 'Gagal mencatat presensi staf');
         return false;
       }
     } catch (err) {
@@ -939,7 +939,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     logActivity(
       'CLOCK_IN',
       'KBM',
-      `Presensi Masuk KBM: ${schedule.subject} (${schedule.className}) jam ${saved.clockInTime} oleh ${currentUser.name}${isBadal ? ' (Guru Badal)' : ''} [${saved.lateCategory.replaceAll('_', ' ')}]`,
+      `Presensi Masuk KBM: ${schedule.subject} (${schedule.className}) jam ${saved.clockInTime} oleh ${currentUser.name}${isBadal ? ' (Guru Badal)' : ''} [${(saved.lateCategory ?? 'Belum dikategorikan').replaceAll('_', ' ')}]`,
       saved.lateCategory === 'TEPAT_WAKTU' ? 'INFO' : 'WARNING'
     );
 

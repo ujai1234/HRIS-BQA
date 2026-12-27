@@ -55,14 +55,14 @@ function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = 
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={rows} margin={{ top: 6, left: 0, right: 7, bottom: 4 }}>
                 <defs>{series.map(s=><linearGradient id={`${gradient}-${s.key}`} key={s.key} x1="0" y1="0" x2="0" y2="100%">
-                  <stop offset="0%" stopColor={s.color}/><stop offset="100%" stopColor={s.color} stopOpacity=".64"/>
+                  <stop offset="0%" stopColor={s.color}/><stop offset="100%" stopColor={s.color} stopOpacity=".88"/>
                 </linearGradient>)}</defs>
-                <CartesianGrid vertical={false} stroke={dark ? '#334155' : '#e2e8f0'} />
+                <CartesianGrid strokeDasharray="3 5" vertical={false} stroke={dark ? '#334155' : '#e2e8f0'} />
                 <XAxis dataKey="label" minTickGap={12} fontSize={11} tick={{ fill: dark ? '#cbd5e1' : '#475569' }} />
                 <YAxis width={rupiah ? 59 : 35} allowDecimals={rupiah} fontSize={11} tick={{ fill: dark ? '#cbd5e1' : '#475569' }} tickFormatter={rupiah ? value => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(value) : undefined} />
                 <Tooltip formatter={(value, name) => [format(Number(value)), name]} cursor={{ fill: dark ? '#1e293b' : '#f1f5f9' }}
                   contentStyle={{ borderRadius: 8, background: dark ? '#0f172a' : '#fff', color: dark ? '#fff' : '#0f172a' }} />
-                {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} stackId="totals" fill={`url(#${gradient}-${s.key})`} shape={<DepthBar />} maxBarSize={34} isAnimationActive={false} />)}
+                {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} stackId="totals" fill={`url(#${gradient}-${s.key})`} shape={<DepthBar />} maxBarSize={42} isAnimationActive={false} />)}
               </BarChart>
             </ResponsiveContainer>
           </div>

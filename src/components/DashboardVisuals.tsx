@@ -24,7 +24,7 @@ export function DashboardRecordDonut({ composition }: { composition: DashboardCo
       <svg aria-hidden="true" viewBox="0 0 280 166" className="mx-auto block w-full max-w-[17.5rem]">
         <circle cx="140" cy="85" r="64" fill={colors[share === 1 ? 0 : 1]}/>
         {share > 0 && share < 1 && <path d={`M140 85 L140 21 A64 64 0 ${share>0.5?1:0} 1 ${endX} ${endY} Z`} fill={colors[0]} className="stroke-white dark:stroke-slate-900" strokeWidth="1.5"/>}
-        <circle cx="140" cy="85" r="37" className="fill-white dark:fill-slate-900"/>
+        <circle cx="140" cy="85" r="47" className="fill-white dark:fill-slate-900"/>
         <text x="140" y="85" textAnchor="middle" className="fill-slate-900 text-[20px] font-semibold dark:fill-slate-100">{num.format(total)}</text>
         <text x="140" y="100" textAnchor="middle" className="fill-slate-600 text-[11px] dark:fill-slate-300">Sesi tercatat</text>
         {share>0 && share<1 && [share,1-share].map((value,i)=>{

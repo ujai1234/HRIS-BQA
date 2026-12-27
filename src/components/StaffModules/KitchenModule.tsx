@@ -61,7 +61,12 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
   const [isLocating, setIsLocating] = useState<boolean>(true);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
+  const [fixedAt, setFixedAt] = useState(0);
   const detectLocation = async () => {
+    setFixedAt(0);
+    setUserLat(null);
+    setUserLng(null);
+    setUserAccuracy(null);
     if (typeof window === 'undefined' || !navigator.geolocation) {
       setGpsError('Browser atau perangkat ini tidak mendukung geolokasi GPS.');
       setIsLocating(false);
@@ -82,7 +87,8 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
       });
       setUserLat(coords.latitude);
       setUserLng(coords.longitude);
-      setUserAccuracy(coords.accuracy ? Math.round(coords.accuracy) : null);
+      setUserAccuracy(coords.accuracy);
+      setFixedAt(Date.now());
       setIsLocating(false);
     } catch (err: any) {
       setGpsError(err?.message || 'Izin lokasi tidak aktif atau tidak terdeteksi.');
@@ -94,7 +100,7 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
     detectLocation();
   }, [currentUser?.id]);
 
-  const hasGps = userLat !== null && userLng !== null;
+  const hasGps = !!fixedAt && userLat !== null && userLng !== null;
   const locationValidation: LocationValidationResult = validateAttendanceLocation(
     userLat,
     userLng,
@@ -111,6 +117,11 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
       toast.warning("Anda sudah melakukan absensi hari ini!");
       return;
     }
+    if (fixedAt && Date.now() - fixedAt >= 60000) {
+      toast.info('Memperbarui GPS. Tekan absen lagi setelah lokasi siap.');
+      await detectLocation();
+      return;
+    }
     if (isGpsRequiredMissing) {
       toast.error("Tidak dapat absen. Pastikan GPS aktif dan terdeteksi.");
       return;
@@ -122,7 +133,7 @@ export const KitchenModule: React.FC<KitchenModuleProps> = ({ showJournalAndExpe
 
     if (!currentUser?.id) return;
     const clock = getWibClock();
-    const success = await markStaffAttendanceDirect(currentUser.id, 'SELESAI', clock.date, clock.time, 'Absen Masuk Mandiri (Staff Dapur)');
+    const success = await markStaffAttendanceDirect(currentUser.id, 'SELESAI', clock.date, clock.time, 'Absen Masuk Mandiri (Staff Dapur)', {latitude:userLat, longitude:userLng, accuracy:userAccuracy});
     if (!success) return;
 
     setIsPresent(true);
