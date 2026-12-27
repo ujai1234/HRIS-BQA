@@ -76,29 +76,26 @@ export const StaffView: React.FC<StaffViewProps> = ({ initialTab = 'presensi' })
       {/* SECTION KHUSUS: DAFTAR TUGAS LANGSUNG DARI KETUA SARPRAS  */}
       {/* ========================================================= */}
       <div className="bg-white dark:bg-[#0B2B26] p-5 rounded-[16px] border border-slate-200/90 dark:border-[#163832] shadow-xs space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#163832]">
+        <div className="flex flex-wrap gap-2 items-center justify-between pb-3 border-b border-slate-100 dark:border-[#163832]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-[#163832] text-indigo-600 dark:text-[#8EB69B] flex items-center justify-center border border-indigo-200/60 dark:border-[#0B2B26]">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-[#163832] text-emerald-600 dark:text-[#8EB69B] flex items-center justify-center border border-emerald-200/60 dark:border-[#0B2B26]">
               <ClipboardList className="w-4 h-4" />
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-[#DAF1DE]">
-                Instruksi &amp; Tugas dari Ketua Sarpras
+                Tugas dari Ketua Sarpras
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-[#8EB69B]">
-                Kerjaan yang ditugaskan langsung oleh pimpinan sarpras untuk Anda
-              </p>
             </div>
           </div>
 
           <span className="text-xs font-mono font-semibold text-[#163832] dark:text-[#8EB69B]">
-            {myTasks.length} Tugas Terdata
+            {myTasks.length} tugas
           </span>
         </div>
 
         {myTasks.length === 0 ? (
-          <div className="py-6 text-center text-slate-400 dark:text-[#8EB69B] italic font-semibold text-xs bg-slate-50 dark:bg-[#163832]/30 rounded-xl border border-slate-200/60 dark:border-[#163832]">
-            Alhamdulillah, belum ada tugas khusus yang didelegasikan dari Ketua Sarpras saat ini.
+          <div className="py-6 text-center text-slate-400 dark:text-[#8EB69B] font-medium text-sm bg-slate-50 dark:bg-[#163832]/30 rounded-xl border border-slate-200/60 dark:border-[#163832]">
+            Belum ada tugas dari Ketua Sarpras.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

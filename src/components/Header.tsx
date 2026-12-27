@@ -108,9 +108,9 @@ export const Header: React.FC<HeaderProps> = ({
   // State for collapsible sidebar sections
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     'Akademik': true,
-    'PORTAL SANTRI (SIS)': true,
-    'FINANSIAL & AUDIT': true,
-    'SISTEM & KONFIGURASI': false,
+    'Portal santri (SIS)': true,
+    'Keuangan & audit': true,
+    'Sistem & konfigurasi': false,
   });
 
   const toggleSection = (title: string) => {
@@ -176,7 +176,7 @@ export const Header: React.FC<HeaderProps> = ({
     if (currentRole === 'GURU') {
       sections = [
         {
-          title: 'PORTAL GURU',
+          title: 'Portal guru',
           items: [
             { path: '/dashboard/guru', label: 'Absen & Jurnal', icon: CheckCircle2 },
             { path: '/dashboard/guru/akademik', label: 'Akademik & Nilai', icon: BookOpen },
@@ -198,7 +198,7 @@ export const Header: React.FC<HeaderProps> = ({
           ]
         },
         {
-          title: 'FINANSIAL & AUDIT',
+          title: 'Keuangan & audit',
           items: [
             { path: '/dashboard/admin/kebutuhan', label: 'Monitoring Kebutuhan', icon: ClipboardList },
             { path: '/dashboard/admin/payroll', label: 'Rekap Kafa’ah', icon: FileCheck },
@@ -208,7 +208,7 @@ export const Header: React.FC<HeaderProps> = ({
           ]
         },
         {
-          title: 'PORTAL SANTRI (SIS)',
+          title: 'Portal santri (SIS)',
           items: [
             { path: '/dashboard/admin/santri', label: 'Master Santri', icon: UserCheck },
             { path: '/dashboard/admin/wali', label: 'Master Wali Santri', icon: Users },
@@ -216,7 +216,7 @@ export const Header: React.FC<HeaderProps> = ({
           ]
         },
         {
-          title: 'SISTEM & KONFIGURASI',
+          title: 'Sistem & konfigurasi',
           items: [
             { path: '/dashboard/admin/settings', label: 'Radius Presensi', icon: MapPin },
           ]
@@ -233,11 +233,11 @@ export const Header: React.FC<HeaderProps> = ({
 
       sections = [
         {
-          title: `MANAJEMEN ${unit}`,
+          title: `Manajemen ${unit}`,
           items: items
         },
         {
-          title: 'PORTAL MENGAJAR (GURU)',
+          title: 'Portal mengajar (guru)',
           items: [
             { path: '/dashboard/guru', label: 'Absen & Jurnal KBM', icon: CheckCircle2 },
             { path: '/dashboard/guru/akademik', label: 'Akademik & Nilai', icon: BookOpen },
@@ -257,7 +257,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       sections = [
         {
-          title: 'PORTAL STAF',
+          title: 'Portal staf',
           items: [
             { 
               path: '/dashboard/staff', 
@@ -275,7 +275,7 @@ export const Header: React.FC<HeaderProps> = ({
     } else if (currentRole === 'KETUA_SARPRAS' || currentPath.startsWith('/dashboard/sarpras')) {
       sections = [
         {
-          title: 'SARPRAS',
+          title: 'Sarpras',
           items: [
             { path: '/dashboard/sarpras', label: 'Ajuan Belanja', icon: Receipt },
             { path: '/dashboard/sarpras/absensi', label: 'Presensi Staf', icon: UserCheck },
@@ -297,6 +297,8 @@ export const Header: React.FC<HeaderProps> = ({
     (section.title + ' ' + item.label).toLocaleLowerCase('id').includes(keyword)) })).filter(section => section.items.length);
   const navigate = (path: string) => {
     setCurrentPath(path);
+    const section = navSections.find(group => group.items.some(item => item.path === path));
+    if (section) setExpandedSections(prev => ({ ...prev, [section.title]: true }));
     setSidebarOpen(false);
     setQuery('');
     window.scrollTo(0, 0);
@@ -348,7 +350,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {!folded && (
                     <button 
                       aria-expanded={isExpanded} disabled={!!keyword} onClick={() => toggleSection(section.title)}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-[#8EB69B] uppercase tracking-widest mb-2 hover:text-[#DAF1DE] transition-colors cursor-pointer"
+                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-[#8EB69B] mb-2 hover:text-[#DAF1DE] transition-colors cursor-pointer"
                     >
                       <span>{section.title}</span>
                       <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
@@ -509,7 +511,6 @@ export const Header: React.FC<HeaderProps> = ({
                   <Bell className="w-4 h-4" />
                   {unreadCount > 0 && (
                     <span className="absolute top-1 right-1 flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
                     </span>
                   )}

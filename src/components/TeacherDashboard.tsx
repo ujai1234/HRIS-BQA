@@ -414,7 +414,7 @@ export const TeacherDashboard: React.FC = () => {
           (currentUser.unit === 'UMUM' && ((academicSettings?.pesantrenMode || 'REGULER') !== 'REGULER' || (academicSettings?.smpMode || 'REGULER') !== 'REGULER' || (academicSettings?.maMode || 'REGULER') !== 'REGULER'))
         ) && (
           <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-xl text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2.5">
-            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+            <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
             <div>
               <span className="font-bold">Mode Ujian Aktif: </span>
               <span>Jadwal reguler unit yang memasuki mode ujian tidak ditampilkan. Lihat tugas pengawasan yang ditugaskan untuk hari ini di atas.</span>
@@ -515,7 +515,7 @@ export const TeacherDashboard: React.FC = () => {
                         <span className="text-xs font-semibold text-slate-700 dark:text-[#DAF1DE]">{isAlpa ? 'Alpa (tercatat)' : 'Presensi terkunci'}</span>
                       ) : canPresensi ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Waktu Absen Aktif
+                          <span className="w-2 h-2 rounded-full bg-emerald-500" /> Waktu Absen Aktif
                         </span>
                       ) : timeValidation.status === 'TOO_EARLY' ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">

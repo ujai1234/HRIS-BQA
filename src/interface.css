@@ -25,7 +25,7 @@
 
 @media screen {
   :root {
-    --paper: #f4f7f5;
+    --paper: #f6f7f3;
     --panel: #fff;
     --ink: #102f2c;
     --muted: #526862;
@@ -33,7 +33,7 @@
     --wash: #edf5f0;
     --hover: #e4f3ec;
     --focus: #12806c;
-    --lift: 0 3px 5px #11372f04, 0 8px 24px #11372f07;
+    --lift: 0 1px 2px #00000009;
     --text-xs: .8125rem;
     --text-sm: .9375rem;
     --font-mono: 'Nunito Sans', system-ui, sans-serif;
@@ -66,29 +66,31 @@
   .hris-shell > header [role=group] { padding: 3px; background: var(--wash); border-radius: 12px; gap: 2px; }
   .hris-shell > header select { background: transparent; border: 0; font-weight: 700; cursor: pointer; }
   .hris-shell > header select:hover { background-color: var(--panel); }
-  #hris-nav { background: linear-gradient(165deg,#0a413a,#05342f 36%,#052622); }
+  #hris-nav { background: #07362f; }
   #hris-nav > :first-child { scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
   #hris-nav > :last-child { background: #051e1c75; border-color: #ffffff1c; }
   .nav-brand { border-bottom: 1px solid #ffffff20; background: linear-gradient(90deg,#073b35 32%,#073b35b8),url('/girih.svg') right center / 68px; }
-  #hris-nav nav button[aria-expanded] { color: #a4c8bc; font-size: .6875rem; letter-spacing: .125em; margin-bottom: 2px; }
-  #hris-nav nav button[title] { font-size: .875rem; padding-block: .68rem; color: #def0e9; }
+  #hris-nav nav button[aria-expanded] { color: #a4c8bc; font-size: .8125rem; letter-spacing: 0; font-weight: 600; margin-bottom: 4px; }
+  #hris-nav nav button[title] { font-size: .875rem; padding-block: 12px; color: #def0e9; }
   #hris-nav nav button[title] svg { color: #9acabd; }
   #hris-nav nav button[aria-current=page] {
-    color: #fff; background: linear-gradient(95deg,#1a6557,#15564c);
+    color: #fff; background: #165d50;
     box-shadow: inset 3px 0 #f1c878, inset 0 0 0 1px #ffffff12;
   }
   #hris-nav nav button[aria-current=page] svg { color: #f6d392; }
   #hris-nav nav button:hover { background-color: #ffffff12; }
   #hris-nav nav button:focus-visible { outline-color: #ffda92; outline-offset: -2px; }
   #main-content { outline: none; }
+  #main-content :is(p,span,label,small,td,th,div):is(.text-slate-400,[class~="text-[#8EB69B]"]):not(.bqa-banner *) { color: var(--muted); }
+  .bqa-metric[data-tone=teal] dd.amount { color: var(--focus); }
   #main-content :where(.bqa-card,.cui-card,section.bg-white,figure.bg-white,div.bg-white.border.shadow-sm,div.bg-white.border.shadow-xs) {
     border-color: var(--rule); border-radius: 1rem; box-shadow: var(--lift);
   }
   #main-content .bqa-card:hover { transform: none; }
   #main-content :where(h1,h2,h3) { font-family: var(--font-display); letter-spacing: -.018em; }
-  #main-content h2:not(.sr-only) { font-size: clamp(1rem,1.45vw,1.18rem); line-height: 1.45; font-weight: 750; }
+  #main-content h2:not(.sr-only) { font-size: clamp(1rem,1.45vw,1.18rem); line-height: 1.45; font-weight: 600; }
   #main-content h3.text-sm { font-size: 1rem; }
-  .bqa-banner { box-shadow: 0 6px 15px #063a3512; }
+  .bqa-banner { box-shadow: none; }
   .bqa-banner::before {
     content: ""; position: absolute; pointer-events: none; inset: 0; z-index: -2;
     background: url('/girih.svg') center / 78px; opacity: .15;
@@ -99,24 +101,22 @@
   .bqa-banner progress::-webkit-progress-bar { background: transparent; }
   .bqa-banner progress::-webkit-progress-value { background: #ffd487; }
   .bqa-metric {
-    --accent: #21859a;
-    position: relative; overflow: hidden; box-shadow: var(--lift); border-color: var(--rule);
+    container-type: inline-size;
     background: var(--panel);
+    box-shadow: var(--lift);
+    border-color: var(--rule);
   }
-  .bqa-metric[data-tone=teal] { --accent: #129476; }
-  .bqa-metric[data-tone=amber] { --accent: #d59631; }
-  .bqa-metric[data-tone=violet] { --accent: #7864b3; }
-  .bqa-metric[data-tone=rose] { --accent: #d45563; }
-  .bqa-metric[data-tone=slate] { --accent: #607c80; }
-  .bqa-metric::before {
-    content: ""; position: absolute; right: -15px; top: -15px;
-    width: 56px; height: 56px; background: var(--accent); opacity: .14;
-    mask: url('/girih.svg') center / cover;
+  .bqa-metric dt { color: var(--muted); font-weight: 600; }
+  .bqa-metric[data-tone=rose] dt { color: light-dark(#a33145,#ffc1cc); }
+  .bqa-metric dd:first-of-type {
+    color: var(--ink);
+    font: 600 clamp(1.25rem, 14cqi, 1.75rem)/1.3 var(--font-display);
+    overflow-wrap: anywhere;
+    margin-top: .5rem;
+    letter-spacing: 0;
   }
-  .bqa-metric dt { color: var(--muted); font-weight: 700; }
-  .bqa-metric dt::before { content: ""; display: inline-block; background: var(--accent); width: 7px; height: 7px; border-radius: 2px; margin: 0 .55rem .1rem 0; transform: rotate(45deg); }
-  .bqa-metric dd:first-of-type { font-family: var(--font-display); color: var(--ink); font-size: clamp(1.3rem,2.1vw,1.85rem); overflow-wrap: anywhere; }
-  .bqa-metric dd:first-of-type:not(:last-child) { margin-block: .42rem; }
+  .bqa-metric dd.amount:first-of-type { font-size: clamp(1rem, 9cqi, 1.5rem); }
+  .bqa-metric dd + dd { color: var(--muted); margin-top: .5rem; }
   .bqa-trend svg { cursor: crosshair; touch-action: pan-y; }
   .bqa-trend summary { color: var(--focus); padding: .4rem 0; }
   .recharts-cartesian-grid line { stroke: var(--rule); }
@@ -127,7 +127,7 @@
   #main-content table:not(.sr-only) { width: 100%; text-wrap: pretty; font-size: .875rem; line-height: 1.45; }
   #main-content table :where(th,td) { vertical-align: middle; border-color: var(--rule); }
   #main-content table thead { background-color: var(--wash); color: var(--muted); }
-  #main-content table thead th { font-size: .75rem; font-weight: 800; letter-spacing: .035em; padding-block: .8rem; }
+  #main-content table thead th { font-size: .75rem; font-weight: 600; letter-spacing: 0; padding-block: .75rem; }
   #main-content table tbody tr { border-color: var(--rule); transition: background-color .15s; }
   #main-content table tbody tr:not([class*="bg-"]):nth-child(even) { background-color: color-mix(in srgb,var(--wash) 42%,transparent); }
   #main-content table tbody tr:not([class*="bg-"]):is(:hover,:focus-within) { background-color: var(--hover); }
@@ -141,17 +141,33 @@
   }
   #main-content :is(input,select,textarea).border { min-height: 39px; border-radius: .7rem; }
   #main-content :is(input,textarea,select).border:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb,var(--focus) 15%,transparent); }
+  /* Keep identifiers and user-entered values in their original case. */
+  :is(.hris-shell,.hris-auth) :is(label,button,thead,h1,h2,h3,h4,legend,dt,summary,nav) .uppercase,
+  :is(.hris-shell,.hris-auth) :is(label,button,thead,th,h1,h2,h3,h4,legend,dt,summary,p,span).uppercase {
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  :is(.hris-shell,.hris-auth) :is(.font-black,.font-extrabold) { font-weight: 600; }
+  :is(.hris-shell,.hris-auth,.hris-login) :is(button,a) > svg.lucide { stroke-width: 1.75; flex-shrink: 0; }
+  #main-content table thead th { color: var(--ink); text-transform: none; }
+  #main-content table tr[aria-selected=true] { background: var(--hover); box-shadow: inset 3px 0 var(--focus); }
+  #main-content table tr:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+  #main-content table :is(th,td) button { min-height: 32px; }
+  .hris-auth :is(input,select,button), .login-card button { min-height: 44px; }
+  .login-card :is(input,button) { border-radius: 10px; }
+  .login-card button[type=submit] { min-height: 48px; }
+  .login-card form button[type=button] { margin-inline-start: auto; }
   button:enabled,summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   .hris-shell button:enabled:active { scale: .985; }
   .hris-shell [role=dialog] { box-shadow: 0 22px 80px #001c1940; }
   .hris-login, .bqa-bg-pattern:not(aside) {
     background-color: #083c34;
-    background-image: linear-gradient(115deg,#042821f2,#095546e8 56%,#052d2aef),url('/girih.svg');
+    background-image: linear-gradient(#063c34ee,#063c34ee),url('/girih.svg');
     background-size: cover, 92px;
   }
   .login-layout { display: grid; gap: 1.5rem; max-width: 28rem; padding-block: 3rem 1rem; }
-  .login-card { box-shadow: 0 24px 90px #001f1c42; }
+  .login-card { box-shadow: 0 12px 32px #0000001a; }
   .login-card h2 { font-size: 1.5rem; }
   .login-card input,.login-card button[type=submit] { min-height: 46px; font-size: .95rem; }
   .login-brand .font-arabic { letter-spacing: 0; }
@@ -183,10 +199,7 @@
     .hris-shell > header button { padding-inline: .3rem; min-width: 30px; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .bqa-metric, .hris-shell [role=dialog], .bqa-trend svg, #hris-nav nav > div { animation: bqa-reveal .28s ease-out backwards; }
-    .bqa-metric:nth-child(2) { animation-delay: .04s; }
-    .bqa-metric:nth-child(3) { animation-delay: .08s; }
-    .bqa-metric:nth-child(4) { animation-delay: .12s; }
+    .hris-shell [role=dialog], .bqa-trend svg { animation: bqa-reveal .18s ease-out backwards; }
     @keyframes bqa-reveal { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
   }
   @media (prefers-reduced-motion: reduce) {

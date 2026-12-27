@@ -173,7 +173,7 @@ export const TahfidzPayrollView: React.FC = () => {
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-bold text-[#051F20] tracking-tight">Payroll Tahfidz</h1>
               <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider ${isConnected ? 'bg-[#DAF1DE] text-[#051F20]' : 'bg-rose-100 text-rose-700'}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-[#163832] animate-pulse' : 'bg-rose-500'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-[#163832]' : 'bg-rose-500'}`} />
                 {isFetching ? 'Memuat' : isConnected ? 'Terhubung API' : 'Belum dapat dimuat'}
               </span>
             </div>

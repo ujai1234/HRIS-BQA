@@ -421,7 +421,7 @@ html.dark {
   }
 
   .text-slate-400 {
-    color: rgba(142, 182, 155, 0.7) !important;
+    color: var(--muted, #b1ccc1) !important;
   }
 
   .text-rose-900,

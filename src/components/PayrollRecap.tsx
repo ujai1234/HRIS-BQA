@@ -1,9 +1,14 @@
+import { DashboardMetricTile } from './DashboardVisuals';
 import React, { useState } from 'react';
 import { Calendar, Download, Printer, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useHRIS } from '../context/HRISContext';
 import { formatRupiah, exportToCSV } from '../utils/formatters';
 import { AdminOfficialReportModal } from './AdminOfficialReportModal';
+
+function displayAmount(amount: number) {
+  return Number.isFinite(amount) ? formatRupiah(amount) : '—';
+}
 
 const MONTH_OPTIONS = [
   { value: 1, label: 'Januari' },
@@ -149,13 +154,13 @@ export const PayrollRecap: React.FC = () => {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold text-[#051F20] tracking-tight">Generate Payroll & Kafa'ah</h1>
+              <h1 className="text-lg font-bold text-[#051F20] tracking-tight">Rekap Kafa’ah</h1>
               <span className="bg-[#DAF1DE] text-[#051F20] font-bold px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider">
                 Periode {selectedPeriod}
               </span>
             </div>
             <p className="text-[11px] font-semibold text-[#8EB69B] mt-0.5">
-              Kalkulasi otomatis per bulan dari jam KBM, presensi, badal & honor tahfidz
+              Dihitung dari jam KBM, presensi, badal, dan honor Tahfidz
             </p>
           </div>
         </div>
@@ -190,43 +195,13 @@ export const PayrollRecap: React.FC = () => {
         </div>
       </div>
 
-      {/* Aggregate Payroll Metrics */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-[#8EB69B] uppercase tracking-wider block">Gaji Pokok</span>
-          <p className="text-base sm:text-lg font-bold text-[#051F20] tracking-tight mt-1 truncate">
-            {formatRupiah(payrollSummary.items.reduce((s, i) => s + i.baseSalary, 0))}
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-[#8EB69B] uppercase tracking-wider block">Honor Mengajar</span>
-          <p className="text-base sm:text-lg font-bold text-[#163832] tracking-tight mt-1 truncate">
-            {formatRupiah(payrollSummary.items.reduce((s, i) => s + i.teachingHonorarium, 0))}
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-[#8EB69B] uppercase tracking-wider block">Uang Transport</span>
-          <p className="text-base sm:text-lg font-bold text-[#051F20] tracking-tight mt-1 truncate">
-            {formatRupiah(payrollSummary.items.reduce((s, i) => s + i.totalTransport, 0))}
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold text-rose-500 uppercase tracking-wider block">Potongan SOP</span>
-          <p className="text-base sm:text-lg font-bold text-rose-600 tracking-tight mt-1 truncate">
-            -{formatRupiah(payrollSummary.totalDeductions)}
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs col-span-2 sm:col-span-1 border-l-4 border-l-[#163832]">
-          <span className="text-[11px] font-bold text-[#163832] uppercase tracking-wider block">Total Bersih</span>
-          <p className="text-base sm:text-lg font-bold text-[#163832] tracking-tight mt-1 truncate">
-            {formatRupiah(payrollSummary.totalNet)}
-          </p>
-        </div>
-      </div>
+      <dl aria-label="Ringkasan Kafa’ah" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4">
+        <DashboardMetricTile label="Gaji pokok" value={displayAmount(payrollSummary.items.reduce((s, i) => s + i.baseSalary, 0))} />
+        <DashboardMetricTile label="Honor mengajar" value={displayAmount(payrollSummary.items.reduce((s, i) => s + i.teachingHonorarium, 0))} />
+        <DashboardMetricTile label="Uang transport" value={displayAmount(payrollSummary.items.reduce((s, i) => s + i.totalTransport, 0))} />
+        <DashboardMetricTile label="Potongan SOP" tone="rose" value={displayAmount(payrollSummary.totalDeductions === 0 ? 0 : -payrollSummary.totalDeductions)} />
+        <DashboardMetricTile label="Total bersih" tone="teal" value={displayAmount(payrollSummary.totalNet)} />
+      </dl>
 
       {/* Filter and Action Toolbar */}
       <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
@@ -250,7 +225,7 @@ export const PayrollRecap: React.FC = () => {
                 className={`px-3 py-1.5 rounded-[8px] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                   unitFilter === unit
                     ? 'bg-white text-[#163832] shadow-xs'
-                    : 'text-[#8EB69B] hover:text-[#051F20]'
+                    : 'text-slate-600 hover:text-[#051F20]'
                 }`}
               >
                 {unit === 'ALL' ? 'Semua' : unit}
@@ -313,28 +288,28 @@ export const PayrollRecap: React.FC = () => {
                     </span>
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-[#051F20]">
-                    {formatRupiah(item.baseSalary)}
+                    {displayAmount(item.baseSalary)}
                   </td>
                   <td className="py-3.5 px-4 text-center font-mono font-bold text-[#163832]">
                     {item.totalTaughtHours}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-[#8EB69B]">
-                    {formatRupiah(item.teachingHonorarium)}
+                    {displayAmount(item.teachingHonorarium)}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-[#8EB69B]">
-                    {formatRupiah(item.tahfidzHonorarium || 0)}
+                    {displayAmount(item.tahfidzHonorarium || 0)}
                   </td>
                   <td className="py-3.5 px-4 text-center font-mono font-bold text-[#163832]">
                     {item.totalPresentDays}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-[#051F20]">
-                    {formatRupiah(item.totalTransport)}
+                    {displayAmount(item.totalTransport)}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-500">
-                    {item.totalDeductions > 0 ? `-${formatRupiah(item.totalDeductions)}` : '-'}
+                    {item.totalDeductions > 0 ? `-${displayAmount(item.totalDeductions)}` : '-'}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-[#163832] whitespace-nowrap">
-                    {formatRupiah(item.netSalary)}
+                    {displayAmount(item.netSalary)}
                   </td>
                 </tr>
               ))}

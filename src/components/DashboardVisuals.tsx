@@ -1,11 +1,11 @@
-import React, { useId } from 'react';
+import React from 'react';
 import { dashboardCompositionTotal, type DashboardComposition } from '../lib/dashboard-chart-print';
 
 type Tone = 'sky' | 'teal' | 'amber' | 'violet' | 'slate' | 'rose';
 export function DashboardMetricTile({ label, value, detail, tone = 'sky' }: { label:string; value:string | number; detail?:string; tone?:Tone }) {
-  return <div className="bqa-metric min-w-0 rounded-2xl border bg-white p-3.5 sm:p-4 dark:bg-slate-900" data-tone={tone}>
+  return <div className="bqa-metric min-w-0 rounded-2xl border bg-white p-4 dark:bg-slate-900" data-tone={tone}>
     <dt className="text-xs font-semibold text-slate-600 dark:text-slate-300">{label}</dt>
-    <dd className="mt-1 break-words text-2xl font-extrabold tabular-nums tracking-tight text-slate-900 sm:text-[1.85rem] dark:text-slate-100">{typeof value === 'number' ? value.toLocaleString('id-ID') : value}</dd>
+    <dd className={`${typeof value === "string" && value.includes("Rp") ? "amount" : ""} mt-1 break-words text-2xl font-semibold tabular-nums tracking-tight text-slate-900 sm:text-[1.85rem] dark:text-slate-100`}>{typeof value === 'number' ? value.toLocaleString('id-ID') : value}</dd>
     {detail && <dd className="mt-1 text-xs leading-snug text-slate-600 dark:text-slate-300">{detail}</dd>}
   </div>;
 }
@@ -13,7 +13,6 @@ export function DashboardMetricTile({ label, value, detail, tone = 'sky' }: { la
 const pct = new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1});
 const num = new Intl.NumberFormat('id-ID');
 export function DashboardRecordDonut({ composition }: { composition: DashboardComposition }) {
-  const id=useId();
   const total=dashboardCompositionTotal(composition);
   const share=total ? composition.primary.count / total : 0;
   const point=(part:number,r:number)=>[140 + r*Math.sin(2*Math.PI*part), 85 - r*Math.cos(2*Math.PI*part)];
@@ -23,14 +22,10 @@ export function DashboardRecordDonut({ composition }: { composition: DashboardCo
     <figcaption><h2 className="font-bold">{composition.title}</h2><p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{composition.basis}</p></figcaption>
     {total ? <>
       <svg aria-hidden="true" viewBox="0 0 280 166" className="mx-auto block w-full max-w-[17.5rem]">
-        <defs>
-          <linearGradient id={`${id}-teal`} x2="100%" y2="100%"><stop stopColor="#38b6a0"/><stop offset="100%" stopColor="#0f766e"/></linearGradient>
-          <linearGradient id={`${id}-violet`} x2="100%" y2="100%"><stop stopColor="#ffe4a5"/><stop offset="100%" stopColor="#d89932"/></linearGradient>
-        </defs>
-        <circle cx="140" cy="85" r="64" fill={`url(#${id}-${share === 1 ? 'teal' : 'violet'})`}/>
-        {share > 0 && share < 1 && <path d={`M140 85 L140 21 A64 64 0 ${share>0.5?1:0} 1 ${endX} ${endY} Z`} fill={`url(#${id}-teal)`} className="stroke-white dark:stroke-slate-900" strokeWidth="1.5"/>}
+        <circle cx="140" cy="85" r="64" fill={colors[share === 1 ? 0 : 1]}/>
+        {share > 0 && share < 1 && <path d={`M140 85 L140 21 A64 64 0 ${share>0.5?1:0} 1 ${endX} ${endY} Z`} fill={colors[0]} className="stroke-white dark:stroke-slate-900" strokeWidth="1.5"/>}
         <circle cx="140" cy="85" r="37" className="fill-white dark:fill-slate-900"/>
-        <text x="140" y="85" textAnchor="middle" className="fill-slate-900 text-[20px] font-extrabold dark:fill-slate-100">{num.format(total)}</text>
+        <text x="140" y="85" textAnchor="middle" className="fill-slate-900 text-[20px] font-semibold dark:fill-slate-100">{num.format(total)}</text>
         <text x="140" y="100" textAnchor="middle" className="fill-slate-600 text-[11px] dark:fill-slate-300">Sesi tercatat</text>
         {share>0 && share<1 && [share,1-share].map((value,i)=>{
           const mid=i===0?share/2:share+value/2;
