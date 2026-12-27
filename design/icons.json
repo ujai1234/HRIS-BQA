@@ -1,0 +1,152 @@
+{
+  "package": {
+    "name": "@bqa/icons",
+    "version": "1.0.0"
+  },
+  "framework": "react",
+  "style": {
+    "name": "outline",
+    "grid": 24,
+    "live": 22,
+    "paint": "stroke",
+    "prefix": "ic",
+    "stroke": {
+      "width": 1.75,
+      "linecap": "round",
+      "linejoin": "round"
+    },
+    "radius": {
+      "outer": 2.5,
+      "inner": 1
+    },
+    "tones": {
+      "line": {
+        "fallbackOpacity": 1
+      }
+    },
+    "palette": {
+      "light": {
+        "default": {
+          "line": "#365852"
+        },
+        "hover": {
+          "line": "#154e45"
+        },
+        "active": {
+          "line": "#006149"
+        },
+        "disabled": {
+          "line": "#7b9289"
+        }
+      },
+      "dark": {
+        "default": {
+          "line": "#b9d5cb"
+        },
+        "hover": {
+          "line": "#ffffff"
+        },
+        "active": {
+          "line": "#ffdc95"
+        },
+        "disabled": {
+          "line": "#728b86"
+        }
+      }
+    },
+    "sizes": [
+      16,
+      20,
+      24
+    ],
+    "darkMode": "class",
+    "context": {
+      "font": "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      "radius": 10,
+      "brand": "#3D4FE0",
+      "onBrand": "#FFFFFF",
+      "surface": "#FFFFFF",
+      "sidebar": "#F4F5F8",
+      "text": "#1B1F27",
+      "border": "#E3E6EC",
+      "surfaceDark": "#12151C",
+      "sidebarDark": "#181C25",
+      "textDark": "#E6E8EE",
+      "borderDark": "#2A303C"
+    }
+  },
+  "icons": [
+    {
+      "name": "pondok",
+      "label": "Beranda",
+      "group": "HRIS",
+      "shapes": [
+        {
+          "type": "path",
+          "tone": "line",
+          "d": "M3 21V11Q3 6 12 2Q21 6 21 11V21H3Z M9 21V15Q9 13 12 11Q15 13 15 15V21"
+        }
+      ]
+    },
+    {
+      "name": "hadir",
+      "label": "Presensi",
+      "group": "HRIS",
+      "shapes": [
+        {
+          "type": "path",
+          "tone": "line",
+          "d": "M12 22Q4 15 4 10A8 8 0 1 1 20 10Q20 15 12 22Z M9 10L11 12L15 8"
+        }
+      ]
+    },
+    {
+      "name": "tahfidz",
+      "label": "Tahfidz",
+      "group": "HRIS",
+      "shapes": [
+        {
+          "type": "path",
+          "tone": "line",
+          "d": "M12 9Q8 6 2 7V18Q8 17 12 20Q16 17 22 18V7Q16 6 12 9V20 M10 4L12 2L14 4"
+        }
+      ]
+    },
+    {
+      "name": "kafaah",
+      "label": "Kafa’ah",
+      "group": "HRIS",
+      "shapes": [
+        {
+          "type": "path",
+          "tone": "line",
+          "d": "M4 3H20V21L16 19L12 21L8 19L4 21Z M8 8H16 M8 12H11 M14 14L16 12L18 14L16 16Z"
+        }
+      ]
+    },
+    {
+      "name": "jadwal",
+      "label": "Jadwal",
+      "group": "HRIS",
+      "shapes": [
+        {
+          "type": "path",
+          "tone": "line",
+          "d": "M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5Z M8 3V7 M16 3V7 M3 10H21 M8 15L11 18L16 13"
+        }
+      ]
+    },
+    {
+      "name": "jurnal",
+      "label": "Jurnal",
+      "group": "HRIS",
+      "shapes": [
+        {
+          "type": "path",
+          "tone": "line",
+          "d": "M6 3H18Q20 3 20 5V19Q20 21 18 21H6Z M3 8H8 M3 16H8 M12 8H16 M12 12H16 M12 16H14"
+        }
+      ]
+    }
+  ]
+}

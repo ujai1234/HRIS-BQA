@@ -1,0 +1,50 @@
+{
+  "name": "@bqa/icons",
+  "style": "outline",
+  "framework": "react",
+  "grid": 24,
+  "icons": [
+    {
+      "name": "pondok",
+      "label": "Beranda",
+      "group": "HRIS",
+      "tags": [],
+      "component": "PondokIcon"
+    },
+    {
+      "name": "hadir",
+      "label": "Presensi",
+      "group": "HRIS",
+      "tags": [],
+      "component": "HadirIcon"
+    },
+    {
+      "name": "tahfidz",
+      "label": "Tahfidz",
+      "group": "HRIS",
+      "tags": [],
+      "component": "TahfidzIcon"
+    },
+    {
+      "name": "kafaah",
+      "label": "Kafa’ah",
+      "group": "HRIS",
+      "tags": [],
+      "component": "KafaahIcon"
+    },
+    {
+      "name": "jadwal",
+      "label": "Jadwal",
+      "group": "HRIS",
+      "tags": [],
+      "component": "JadwalIcon"
+    },
+    {
+      "name": "jurnal",
+      "label": "Jurnal",
+      "group": "HRIS",
+      "tags": [],
+      "component": "JurnalIcon"
+    }
+  ]
+}

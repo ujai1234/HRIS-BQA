@@ -1,3 +1,4 @@
+import { TableRegion } from './TableRegion';
 import { addLessonHour, validateSchedule } from '../lib/schedule-input';
 import React, { useState } from 'react';
 import { 
@@ -411,7 +412,7 @@ export const MasterSchedules: React.FC = () => {
 
       {/* 3. Clean Spacious List Table View */}
       <div className="bqa-card overflow-hidden">
-        <div className="overflow-x-auto">
+        <TableRegion label="Jadwal pelajaran">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50 text-[#8EB69B] font-bold border-b border-slate-200 uppercase tracking-wider text-[10px]">
@@ -532,7 +533,7 @@ export const MasterSchedules: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </TableRegion>
       </div>
       </>
       )}

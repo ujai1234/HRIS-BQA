@@ -1,3 +1,4 @@
+import { TableRegion } from './TableRegion';
 import { useState } from 'react';
 import { Search } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
@@ -27,7 +28,7 @@ export function FinanceOverview() {
             <Search size={16} /><input type="search" aria-label="Cari nama atau unit" placeholder="Cari nama atau unit" className="min-w-0 bg-transparent py-2 text-sm" value={search} onChange={e => setSearch(e.target.value)} />
           </label>
         </div>
-        <div className="overflow-x-auto" role="region" aria-label="Rekap per pegawai" tabIndex={0}>
+        <TableRegion label="Rekap per pegawai">
           <table className="w-full whitespace-nowrap text-right text-sm">
             <thead><tr>{['Nama', 'Unit', 'Bruto', 'Potongan', 'Bersih'].map((label,i) =>
               <th key={label} scope="col" className={i < 2 ? 'p-4 text-left' : 'p-4'}>{label}</th>)}</tr></thead>
@@ -39,7 +40,7 @@ export function FinanceOverview() {
               <td className="p-4 font-bold">{formatRupiah(row.netSalary)}</td>
             </tr>)}</tbody>
           </table>
-        </div>
+        </TableRegion>
         {!rows.length && <p role="status" className="p-5 text-sm">Tidak ada pegawai yang sesuai.</p>}
       </section>
     </>}

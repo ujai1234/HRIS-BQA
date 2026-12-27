@@ -1,20 +1,18 @@
+import { PondokIcon, HadirIcon, TahfidzIcon, KafaahIcon, JadwalIcon, JurnalIcon } from '../bqa-icons/src';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   Search,
   Building2, 
   UserCheck, 
   ShieldCheck, 
-  GraduationCap, 
   RotateCcw,
   Calendar,
   Sparkles,
   ChevronDown,
   LayoutDashboard,
   Clock,
-  CreditCard,
   FileText,
   Users,
-  CalendarDays,
   Menu,
   X,
   Printer,
@@ -29,9 +27,7 @@ import {
   Check,
   RefreshCw,
   ChevronLeft,
-  Book,
   DollarSign,
-  FileCheck,
   MapPin,
   Utensils,
   Wrench,
@@ -50,6 +46,24 @@ import { BrandLogo } from './BrandLogo';
 import { TeacherAvatar } from './TeacherAvatar';
 import { PeriodSelect } from './PeriodSelect';
 import { UserProfileModal } from './UserProfileModal';
+
+const shortcutLabels: Record<string, string> = {
+  '/dashboard/admin': 'Beranda',
+  '/dashboard/admin/guru': 'Data guru',
+  '/dashboard/admin/jadwal': 'Jadwal',
+  '/dashboard/guru': 'Presensi',
+  '/dashboard/guru/akademik': 'Akademik',
+  '/dashboard/guru/catatan': 'Catatan',
+  '/dashboard/kepsek': 'Ringkasan',
+  '/dashboard/kepsek/audit': 'Jurnal',
+  '/dashboard/kepsek/badal': 'Badal',
+  '/dashboard/staff': 'Presensi',
+  '/dashboard/staff/laporan': 'Laporan',
+  '/dashboard/sarpras': 'Belanja',
+  '/dashboard/sarpras/absensi': 'Presensi',
+  '/dashboard/sarpras/penugasan': 'Tugas',
+  '/dashboard/keuangan': 'Kafa’ah',
+};
 
 interface HeaderProps {
   sidebarOpen: boolean;
@@ -148,7 +162,7 @@ export const Header: React.FC<HeaderProps> = ({
     return true;
   });
 
-  // Breadcrumb generation based on role and path (CoreUI style)
+  // Search within the current role’s destinations.
   const [query, setQuery] = useState('');
   const folded = sidebarFolded && !sidebarOpen;
   useEffect(() => {
@@ -178,10 +192,10 @@ export const Header: React.FC<HeaderProps> = ({
         {
           title: 'Portal guru',
           items: [
-            { path: '/dashboard/guru', label: 'Absen & Jurnal', icon: CheckCircle2 },
+            { path: '/dashboard/guru', label: 'Absen & Jurnal', icon: HadirIcon },
             { path: '/dashboard/guru/akademik', label: 'Akademik & Nilai', icon: BookOpen },
-            { path: '/dashboard/guru/catatan', label: 'Buku Penghubung', icon: Book },
-            { path: '/dashboard/guru/slip', label: 'Slip Kafa\'ah', icon: CreditCard },
+            { path: '/dashboard/guru/catatan', label: 'Buku Penghubung', icon: JurnalIcon },
+            { path: '/dashboard/guru/slip', label: 'Slip Kafa\'ah', icon: KafaahIcon },
             { path: '/dashboard/guru/kebutuhan', label: 'Ajuan Fasilitas', icon: ClipboardList },
           ]
         }
@@ -191,9 +205,9 @@ export const Header: React.FC<HeaderProps> = ({
         {
           title: 'Akademik',
           items: [
-            { path: '/dashboard/admin', label: 'Dashboard Admin', icon: LayoutDashboard },
+            { path: '/dashboard/admin', label: 'Dashboard Admin', icon: PondokIcon },
             { path: '/dashboard/admin/guru', label: "Data Guru & Kafa'ah", icon: Users },
-            { path: '/dashboard/admin/jadwal', label: 'Jadwal Pelajaran', icon: CalendarDays },
+            { path: '/dashboard/admin/jadwal', label: 'Jadwal Pelajaran', icon: JadwalIcon },
             { path: '/dashboard/admin/badal', label: 'Guru Pengganti', icon: UserCheck },
           ]
         },
@@ -201,8 +215,8 @@ export const Header: React.FC<HeaderProps> = ({
           title: 'Keuangan & audit',
           items: [
             { path: '/dashboard/admin/kebutuhan', label: 'Monitoring Kebutuhan', icon: ClipboardList },
-            { path: '/dashboard/admin/payroll', label: 'Rekap Kafa’ah', icon: FileCheck },
-            { path: '/dashboard/admin/tahfidz-payroll', label: 'Kafa’ah Tahfidz', icon: BookOpen },
+            { path: '/dashboard/admin/payroll', label: 'Rekap Kafa’ah', icon: KafaahIcon },
+            { path: '/dashboard/admin/tahfidz-payroll', label: 'Kafa’ah Tahfidz', icon: TahfidzIcon },
             { path: '/dashboard/admin/laporan-kbm', label: 'Laporan KBM Bulanan', icon: Receipt },
             { path: '/dashboard/admin/laporan-staff', label: 'Laporan Staf & Dapur', icon: Receipt },
           ]
@@ -212,7 +226,7 @@ export const Header: React.FC<HeaderProps> = ({
           items: [
             { path: '/dashboard/admin/santri', label: 'Master Santri', icon: UserCheck },
             { path: '/dashboard/admin/wali', label: 'Master Wali Santri', icon: Users },
-            { path: '/dashboard/admin/catatan', label: 'Buku Penghubung', icon: Book },
+            { path: '/dashboard/admin/catatan', label: 'Buku Penghubung', icon: JurnalIcon },
           ]
         },
         {
@@ -225,8 +239,8 @@ export const Header: React.FC<HeaderProps> = ({
     } else if (isKepsekRole(currentRole)) {
       const unit = currentRole === 'KEPALA_SMP' ? 'SMP' : currentRole === 'KEPALA_MA' ? 'MA' : 'PESANTREN';
       const items = [
-        { path: '/dashboard/kepsek', label: 'Ringkasan Unit', icon: LayoutDashboard },
-        { path: '/dashboard/kepsek/audit', label: 'Monitoring Jurnal', icon: GraduationCap },
+        { path: '/dashboard/kepsek', label: 'Ringkasan Unit', icon: PondokIcon },
+        { path: '/dashboard/kepsek/audit', label: 'Monitoring Jurnal', icon: JurnalIcon },
         { path: '/dashboard/kepsek/badal', label: 'Guru Pengganti', icon: UserCheck },
         { path: '/dashboard/kepsek/kebutuhan', label: 'Persetujuan Kebutuhan', icon: ClipboardList },
       ];
@@ -239,17 +253,17 @@ export const Header: React.FC<HeaderProps> = ({
         {
           title: 'Portal mengajar (guru)',
           items: [
-            { path: '/dashboard/guru', label: 'Absen & Jurnal KBM', icon: CheckCircle2 },
+            { path: '/dashboard/guru', label: 'Absen & Jurnal KBM', icon: HadirIcon },
             { path: '/dashboard/guru/akademik', label: 'Akademik & Nilai', icon: BookOpen },
-            { path: '/dashboard/guru/catatan', label: 'Buku Penghubung', icon: Book },
-            { path: '/dashboard/guru/slip', label: "Slip Kafa'ah Saya", icon: CreditCard },
+            { path: '/dashboard/guru/catatan', label: 'Buku Penghubung', icon: JurnalIcon },
+            { path: '/dashboard/guru/slip', label: "Slip Kafa'ah Saya", icon: KafaahIcon },
             { path: '/dashboard/guru/kebutuhan', label: 'Ajuan Fasilitas KBM', icon: ClipboardList },
           ]
         }
       ];
     } else if (currentRole === 'KEUANGAN') {
       sections = [{ title: 'Keuangan', items: [
-        {path: '/dashboard/keuangan', label: 'Rekap Kafa’ah', icon: CreditCard},
+        {path: '/dashboard/keuangan', label: 'Rekap Kafa’ah', icon: KafaahIcon},
       ] }];
     } else if (isStaffRole(currentRole)) {
       const isDapur = currentRole === 'STAFF_DAPUR' || /dapur/i.test(currentUser.position);
@@ -262,7 +276,7 @@ export const Header: React.FC<HeaderProps> = ({
             { 
               path: '/dashboard/staff', 
               label: isDapur ? 'Presensi & Menu Dapur' : isSarpras ? 'Presensi & Perbaikan' : 'Presensi & Tugas Utama', 
-              icon: isDapur ? Utensils : isSarpras ? Wrench : CheckCircle2 
+              icon: isDapur ? Utensils : isSarpras ? Wrench : HadirIcon
             },
             { 
               path: '/dashboard/staff/laporan', 
@@ -280,7 +294,7 @@ export const Header: React.FC<HeaderProps> = ({
             { path: '/dashboard/sarpras', label: 'Ajuan Belanja', icon: Receipt },
             { path: '/dashboard/sarpras/absensi', label: 'Presensi Staf', icon: UserCheck },
             { path: '/dashboard/sarpras/penugasan', label: 'Penugasan', icon: ClipboardList },
-            { path: '/dashboard/sarpras/jurnal', label: 'Jurnal Harian', icon: CheckCircle2 },
+            { path: '/dashboard/sarpras/jurnal', label: 'Jurnal Harian', icon: JurnalIcon },
           ]
         }
       ];
@@ -292,6 +306,8 @@ export const Header: React.FC<HeaderProps> = ({
   const navSections = getNavSections();
   const links = navSections.flatMap(section => section.items);
   const activePage = links.find(item => item.path === currentPath) ?? links[0];
+  // Only expose shortcuts present in this user's navigation.
+  const shortcuts = links.slice(0, 3);
   const keyword = folded ? '' : query.trim().toLocaleLowerCase('id');
   const matches = navSections.map(section => ({ ...section, items: section.items.filter(item =>
     (section.title + ' ' + item.label).toLocaleLowerCase('id').includes(keyword)) })).filter(section => section.items.length);
@@ -380,7 +396,7 @@ export const Header: React.FC<HeaderProps> = ({
                             }`} strokeWidth={1.75} />
                             
                             {!folded && (
-                              <span className="truncate leading-snug">{item.label}</span>
+                              <span className="wrap-anywhere leading-snug">{item.label}</span>
                             )}
                           </div>
 
@@ -707,6 +723,19 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </header>
+
+      <nav className="phone-nav lg:hidden print:hidden" aria-label="Akses cepat">
+        {shortcuts.map(({ path, label, icon: Icon }) => (
+          <button key={path} type="button" onClick={() => navigate(path)}
+            aria-current={currentPath === path ? 'page' : undefined}>
+            <Icon size={21} strokeWidth={1.75} aria-hidden="true" />
+            <span>{shortcutLabels[path] ?? label}</span>
+          </button>
+        ))}
+        <button type="button" onClick={() => setSidebarOpen(true)} aria-controls="hris-nav" aria-expanded={sidebarOpen}>
+          <Menu size={21} aria-hidden="true" />Menu
+        </button>
+      </nav>
 
       {/* User Profile Modal */}
       <UserProfileModal

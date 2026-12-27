@@ -182,7 +182,7 @@ export const TeacherDashboard: React.FC = () => {
         <DashboardBanner role="Ruang guru" title={currentUser.name || 'Asatidz'}>
           <p>{currentUser.position || 'Pengajar'} · Unit {currentUser.unit || 'Pesantren'} · NIP {currentUser.nip || '—'}</p>
           <button type="button" onClick={() => setShowProfileModal(true)}
-            className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 py-1 pr-3 pl-1 text-xs font-semibold text-white hover:bg-white/20">
+            className="profile-photo mt-3 inline-flex items-center gap-2 py-1 pr-3 pl-1 text-xs font-semibold">
             <TeacherAvatar teacher={currentUser} size="sm" />
             <Camera className="size-4" /> Ubah foto profil
           </button>

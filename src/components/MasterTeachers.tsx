@@ -1,3 +1,4 @@
+import { TableRegion } from './TableRegion';
 import { validTeacherPassword } from '../lib/teacher-update';
 import React, { useState } from 'react';
 import { Search, Plus, Edit3, Trash2, UploadCloud, RotateCcw, Eye, EyeOff, RefreshCw } from 'lucide-react';
@@ -288,7 +289,7 @@ export const MasterTeachers: React.FC = () => {
 
           {/* Clean Teachers Table */}
           <div className="bqa-card overflow-hidden">
-            <div className="overflow-x-auto">
+            <TableRegion label="Data guru dan staf">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-[#8EB69B] text-[10px] font-bold uppercase tracking-wider border-b border-slate-200">
@@ -402,7 +403,7 @@ export const MasterTeachers: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableRegion>
           </div>
         </div>
       )}

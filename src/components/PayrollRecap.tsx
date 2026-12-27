@@ -1,3 +1,4 @@
+import { TableRegion } from './TableRegion';
 import { DashboardMetricTile } from './DashboardVisuals';
 import React, { useState } from 'react';
 import { Calendar, Download, Printer, Search } from 'lucide-react';
@@ -255,7 +256,7 @@ export const PayrollRecap: React.FC = () => {
 
       {/* Payroll Table */}
       <div className="bg-white rounded-[16px] border border-slate-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
+        <TableRegion label="Rekap Kafa’ah">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50 text-[#8EB69B] font-bold border-b border-slate-200 text-[10px] uppercase tracking-wider">
@@ -315,7 +316,7 @@ export const PayrollRecap: React.FC = () => {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableRegion>
       </div>
 
       {/* Official PDF Report Modal */}

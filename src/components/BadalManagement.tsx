@@ -1,3 +1,4 @@
+import { TableRegion } from './TableRegion';
 import React, { useState, useMemo } from 'react';
 import { 
   Plus, 
@@ -650,7 +651,7 @@ export const BadalManagement: React.FC = () => {
 
           {/* Badal Records Table */}
           <div className="bg-white dark:bg-[#0B2B26]/60 border border-slate-200/80 dark:border-[#163832] rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.2)] overflow-hidden">
-            <div className="overflow-x-auto">
+            <TableRegion label="Guru pengganti">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 text-[#8EB69B] font-bold border-b border-slate-200 text-[10px] uppercase tracking-wider">
@@ -781,7 +782,7 @@ export const BadalManagement: React.FC = () => {
                   )}
                 </tbody>
               </table>
-            </div>
+            </TableRegion>
           </div>
         </div>
       )}

@@ -1,0 +1,8 @@
+export { PondokIcon } from "./icons/pondok"
+export { HadirIcon } from "./icons/hadir"
+export { TahfidzIcon } from "./icons/tahfidz"
+export { KafaahIcon } from "./icons/kafaah"
+export { JadwalIcon } from "./icons/jadwal"
+export { JurnalIcon } from "./icons/jurnal"
+export { createIcon } from "./create-icon"
+export type { IconProps, Icon } from "./create-icon"

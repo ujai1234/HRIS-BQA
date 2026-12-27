@@ -55,10 +55,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
   };
 
   return (
-    <div className="min-h-screen bg-[#ebedef] dark:bg-[#131924] flex items-center justify-center p-4 font-sans transition-colors duration-200">
+    <div className="hris-auth min-h-screen flex items-center justify-center p-4 font-sans transition-colors duration-200">
       <div className="max-w-md w-full">
         {/* CoreUI Register Card */}
-        <div className="bg-white dark:bg-[#1e293b] rounded-lg border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden">
+        <div className="bg-white dark:bg-[#0b2b26] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden">
           
           {/* Card Top Border Accent */}
           <div className="h-1 bg-emerald-500 w-full" />
@@ -86,7 +86,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Nama Lengkap / NIP"
-                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-indigo-500"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -103,7 +103,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Email Resmi Asatidz (e.g. ustadz@bqa.sch.id)"
-                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-indigo-500"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -116,7 +116,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
                 <select
                   value={unit}
                   onChange={(e) => setUnit(e.target.value as any)}
-                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2 px-3 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2 px-3 focus:outline-none focus:border-emerald-500 cursor-pointer"
                 >
                   <option value="SMP">SMP Putri Baitul Qur'an</option>
                   <option value="MA">MA Unggulan Baitul Qur'an</option>
@@ -136,7 +136,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Kata Sandi (minimal 6 karakter)"
-                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-indigo-500"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -153,7 +153,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
                     value={repeatPassword}
                     onChange={(e) => setRepeatPassword(e.target.value)}
                     placeholder="Ulangi Kata Sandi"
-                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-indigo-500"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -162,7 +162,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs py-2.5 px-4 rounded-md shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
+                className="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-semibold text-xs py-2.5 px-4 rounded-md shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
               >
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -178,7 +178,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLogin, onReg
             <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
               <button
                 onClick={onBackToLogin}
-                className="inline-flex items-center gap-1.5 text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-medium cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Sudah memiliki akun? Masuk di sini</span>

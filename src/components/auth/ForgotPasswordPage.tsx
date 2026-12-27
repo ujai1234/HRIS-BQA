@@ -22,12 +22,12 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onBackTo
   };
 
   return (
-    <div className="min-h-screen bg-[#ebedef] dark:bg-[#131924] flex items-center justify-center p-4 font-sans transition-colors duration-200">
+    <div className="hris-auth min-h-screen flex items-center justify-center p-4 font-sans transition-colors duration-200">
       <div className="max-w-md w-full">
         {/* CoreUI Password Recovery Card */}
-        <div className="bg-white dark:bg-[#1e293b] rounded-lg border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden">
+        <div className="bg-white dark:bg-[#0b2b26] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden">
           
-          <div className="h-1 bg-indigo-600 w-full" />
+          <div className="h-1 bg-emerald-600 w-full" />
 
           <div className="p-6 sm:p-8">
             <div className="mb-6">
@@ -55,7 +55,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onBackTo
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="e.g. ustadz@bqa.sch.id"
-                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-indigo-500"
+                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 rounded-md py-2.5 pl-10 pr-3 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -63,7 +63,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onBackTo
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs py-2.5 px-4 rounded-md shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
+                  className="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-semibold text-xs py-2.5 px-4 rounded-md shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
                 >
                   {loading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -91,7 +91,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onBackTo
             <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
               <button
                 onClick={onBackToLogin}
-                className="inline-flex items-center gap-1.5 text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-medium cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Kembali ke Halaman Masuk</span>
