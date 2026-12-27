@@ -2,8 +2,8 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { dashboardChartPlot, type DashboardChartModel } from '../lib/dashboard-chart-print';
 
 export const kbmTrendSeries = [
-  { key: 'presence', label: 'Presensi hadir', color: '#0284c7' },
-  { key: 'journals', label: 'Jurnal terisi', color: '#ea580c' },
+  { key: 'presence', label: 'Presensi hadir', color: '#298461' },
+  { key: 'journals', label: 'Jurnal terisi', color: '#607994' },
 ];
 
 export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: DashboardChartModel; dateHeading?: string }) {

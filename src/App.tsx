@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Toaster } from 'sonner';
-import { motion } from 'motion/react';
 import { HRISProvider, useHRIS } from './context/HRISContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import { LoginPage } from './components/LoginPage';
@@ -163,7 +162,8 @@ const MainContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#051F20] text-[#051F20] dark:text-[#DAF1DE] flex font-sans antialiased transition-colors duration-200">
+    <div className="hris-shell min-h-screen flex font-sans antialiased">
+      <a className="hris-skip-link print:hidden" href="#main-content">Lewati ke konten utama</a>
       {/* Sidebar & Topbar Shell */}
       <Header 
         sidebarOpen={sidebarOpen}
@@ -176,32 +176,25 @@ const MainContent: React.FC = () => {
       <GuruDeviceNotificationToast />
 
       {/* Main Workspace Area */}
-      <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${sidebarFolded ? 'lg:pl-20' : 'lg:pl-64'}`}>
+      <div className={`flex-1 flex flex-col min-w-0 ${sidebarFolded ? 'lg:pl-20' : 'lg:pl-64'}`}>
         {/* Top Spacer for Fixed Header (h-16) */}
         <div className="h-16" />
 
         {/* Content Container */}
-        <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-6 max-w-7xl w-full mx-auto space-y-5">
-          <motion.div
-            key={currentPath}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {renderDashboardByRole()}
-          </motion.div>
+        <main id="main-content" tabIndex={-1} className="hris-workspace flex-1 p-4 sm:p-6 lg:p-8 w-full mx-auto">
+          {renderDashboardByRole()}
         </main>
 
         {/* Institutional Footer */}
-        <footer className="bg-white dark:bg-[#0B2B26] border-t border-slate-200 dark:border-[#163832]/60 py-4 mt-auto print:hidden">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+        <footer className="hris-footer py-4 mt-auto print:hidden">
+          <div className="hris-workspace mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
             <div className="flex items-center gap-2 text-xs">
               <span className="font-display font-bold text-[#051F20] dark:text-[#DAF1DE]">Baitul Qur'an Al-Ikhwan</span>
               <span className="text-slate-300 dark:text-[#8EB69B]/40">•</span>
-              <span className="text-[#8EB69B] hidden md:inline font-medium">HRIS & Kafa'ah Asatidz</span>
+              <span className="hris-muted hidden md:inline font-medium">HRIS & Kafa'ah Asatidz</span>
             </div>
 
-            <div className="flex items-center gap-2 text-[#8EB69B] text-[11px] font-medium">
+            <div className="flex items-center gap-2 hris-muted text-xs font-medium">
               <span>Tahun Ajaran 2026/2027</span>
               <span>•</span>
               <span className="text-[#163832] dark:text-[#DAF1DE] font-bold">Sistem Aktif</span>

@@ -6,7 +6,6 @@ import {
   Loader2,
   Sun,
   Moon,
-  ShieldCheck,
   AlertCircle
 } from 'lucide-react';
 import { useHRIS } from '../context/HRISContext';
@@ -156,67 +155,48 @@ export const LoginPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#065f46] via-[#044e3a] to-[#0f1713] dark:from-[#092e22] dark:via-[#09221a] dark:to-[#09110d] flex flex-col items-center justify-center p-4 sm:p-6 font-sans antialiased transition-colors duration-200 relative overflow-hidden bqa-bg-pattern">
-
-      {/* Decorative Glow Elements — identik Tahfidz */}
-      <div className="absolute top-[-10%] left-[-10%] w-[45%] h-[45%] bg-amber-500/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[45%] h-[45%] bg-emerald-400/10 rounded-full blur-[120px] pointer-events-none" />
-
+    <main className="hris-login min-h-screen flex flex-col items-center justify-center px-4 py-16 sm:px-6 font-sans relative">
       {/* Top Controls: Dark Mode */}
       <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50">
         <button
           onClick={toggleDarkMode}
-          className="flex items-center gap-1.5 text-xs font-semibold text-emerald-100 hover:text-white bg-white/10 backdrop-blur-md border border-white/20 px-3.5 py-2 rounded-xl shadow-lg transition-all cursor-pointer"
+          className="hris-auth-secondary flex items-center gap-2 px-3 rounded-lg cursor-pointer"
+          aria-label={isDarkMode ? "Aktifkan mode terang" : "Aktifkan mode gelap"}
         >
-          {isDarkMode ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-emerald-200" />}
+          {isDarkMode ? <Sun className="w-4 h-4 " /> : <Moon className="w-4 h-4" />}
           <span className="hidden sm:inline">{isDarkMode ? 'Mode Terang' : 'Mode Gelap'}</span>
         </button>
       </div>
 
       {/* Brand Section */}
-      <div className="w-full max-w-md space-y-6 animate-fade-up z-10 relative">
+      <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center">
-          <div className="mb-3 relative group">
-            <BrandLogo size="xl" className="transition-transform duration-300 hover:scale-105 filter drop-shadow-2xl" />
+          <div className="mb-3">
+            <BrandLogo size="xl" />
           </div>
 
           {/* Bismillah — identik Tahfidz */}
-          <p className="font-arabic text-amber-300 text-lg font-bold tracking-wide mb-1 drop-shadow-xs">
+          <p lang="ar" dir="rtl" className="hris-login-motto font-arabic text-xl mb-1">
             بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
           </p>
 
-          <h1 className="text-2xl sm:text-3xl font-display font-extrabold text-white tracking-tight drop-shadow-md">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
             Sistem HRIS & Kafa'ah
           </h1>
-          <p className="mt-1 text-xs font-semibold text-amber-300 uppercase tracking-widest bg-amber-500/20 inline-block px-3 py-1 rounded-full border border-amber-400/30">
+          <p className="hris-muted mt-1 text-sm">
             Baitul Qur'an Al-Ikhwan
           </p>
         </div>
 
-        {/* ===================================== */}
-        {/* Auth Card — identik dengan Tahfidz   */}
-        {/* rounded-3xl, gold border top & left  */}
-        {/* ===================================== */}
-        <div className="bg-white/95 dark:bg-[#16201b]/95 backdrop-blur-xl py-7 px-6 sm:px-8 shadow-2xl shadow-emerald-950/40 rounded-3xl border border-slate-200/80 dark:border-emerald-800/40 border-t-4 border-t-[#d97706] border-l-4 border-l-[#d97706]">
-
-          {/* Card Header */}
-          <div className="mb-6 pb-3.5 border-b border-[#e2e8f0] dark:border-slate-800/80 flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-display font-bold text-[#1e293b] dark:text-slate-100 tracking-tight">
-                Masuk ke Akun
-              </h2>
-              <p className="text-xs text-[#64748b] dark:text-slate-400 mt-0.5">
-                Gunakan Username / NIP dan Password Anda
-              </p>
-            </div>
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-[#d97706] dark:text-amber-400 flex items-center justify-center border border-amber-500/20">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
+        <div className="hris-auth-card rounded-2xl p-5 sm:p-6">
+          <div className="mb-5">
+            <h2 className="text-lg font-semibold">Masuk ke HRIS</h2>
+            <p className="hris-muted mt-1 text-sm">Untuk guru dan staf Baitul Qur'an Al-Ikhwan</p>
           </div>
 
           {/* Error Alert — identik style Tahfidz */}
           {error && (
-            <div className="mb-4 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-semibold py-2.5 px-3.5 rounded-xl border border-rose-200 dark:border-rose-900/50 flex flex-col gap-2">
+            <div role="alert" className="mb-4 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-semibold py-2.5 px-3.5 rounded-xl border border-rose-200 dark:border-rose-900/50 flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
@@ -244,40 +224,46 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Username */}
             <div>
-              <label className="block text-[11px] font-semibold text-[#1e293b] dark:text-slate-300 mb-1.5 uppercase tracking-wider">
-                Username / NIP
+              <label htmlFor="hris-account" className="block text-sm font-medium mb-2">
+                Email, nama pengguna, atau NIP
               </label>
               <div className="relative flex items-center">
                 <div className="absolute left-3.5 text-[#94a3b8] dark:text-slate-500 pointer-events-none">
                   <User className="w-4 h-4" />
                 </div>
                 <input
+                  id="hris-account"
                   type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Contoh: T-08 (Ust. Muhammad Ziyad)"
-                  className="w-full bg-slate-50 dark:bg-slate-900/80 border border-[#e2e8f0] dark:border-slate-700 text-xs text-[#1e293b] dark:text-slate-100 rounded-xl py-2.5 pl-10 pr-3 focus:outline-none focus:ring-2 focus:ring-[#d97706]/30 focus:border-[#d97706] transition-all placeholder:text-[#94a3b8]"
+                  placeholder="Masukkan identitas akun Anda"
+                  className="hris-auth-input w-full rounded-lg pl-10 pr-3"
                 />
               </div>
             </div>
 
             {/* Password */}
             <div>
-              <label className="block text-[11px] font-semibold text-[#1e293b] dark:text-slate-300 mb-1.5 uppercase tracking-wider">
-                Kata Sandi
+              <label htmlFor="hris-password" className="block text-sm font-medium mb-2">
+                Kata sandi
               </label>
               <div className="relative flex items-center">
                 <div className="absolute left-3.5 text-[#94a3b8] dark:text-slate-500 pointer-events-none">
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
+                  id="hris-password"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan kata sandi"
-                  className="w-full bg-slate-50 dark:bg-slate-900/80 border border-[#e2e8f0] dark:border-slate-700 text-xs text-[#1e293b] dark:text-slate-100 rounded-xl py-2.5 pl-10 pr-3 focus:outline-none focus:ring-2 focus:ring-[#d97706]/30 focus:border-[#d97706] transition-all placeholder:text-[#94a3b8]"
+                  className="hris-auth-input w-full rounded-lg pl-10 pr-3"
                 />
               </div>
             </div>
@@ -287,14 +273,15 @@ export const LoginPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={loading}
-                className="bg-gradient-to-r from-[#065f46] to-[#047857] hover:from-[#044e3a] hover:to-[#065f46] active:scale-95 text-white font-display font-bold text-xs py-2.5 px-6 rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 disabled:opacity-50"
+                className="hris-auth-primary flex items-center gap-2 rounded-lg px-5 cursor-pointer disabled:opacity-50"
+                aria-busy={loading}
               >
                 {loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <><Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /><span>Memproses</span></>
                 ) : (
                   <>
                     <LogIn className="w-4 h-4" />
-                    <span>Masuk App</span>
+                    <span>Masuk</span>
                   </>
                 )}
               </button>
@@ -302,7 +289,7 @@ export const LoginPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setAuthView('FORGOT')}
-                className="text-xs text-[#065f46] dark:text-emerald-400 hover:text-[#d97706] dark:hover:text-amber-400 hover:underline font-bold transition-colors cursor-pointer"
+                className="hris-auth-link text-sm hover:underline cursor-pointer"
               >
                 Lupa kata sandi?
               </button>
@@ -315,7 +302,7 @@ export const LoginPage: React.FC = () => {
               <div className="w-full border-t border-[#e2e8f0] dark:border-slate-800"></div>
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="bg-white dark:bg-[#16201b] px-2 text-[#64748b] font-semibold uppercase tracking-wider">Atau</span>
+              <span className="hris-auth-divider px-2 hris-muted font-medium">Atau</span>
             </div>
           </div>
 
@@ -323,9 +310,8 @@ export const LoginPage: React.FC = () => {
           <button
             type="button"
             onClick={() => authClient.signIn.social({ provider: 'google', callbackURL: window.location.origin })}
-            className="w-full flex items-center justify-center gap-3 bg-white dark:bg-slate-900 border border-[#e2e8f0] dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-emerald-500/30 text-[#1e293b] dark:text-slate-200 font-bold text-xs py-2.5 px-4 rounded-xl shadow-sm transition-all cursor-pointer group relative overflow-hidden"
+            className="hris-auth-secondary w-full flex items-center justify-center gap-3 rounded-lg px-4 cursor-pointer"
           >
-            <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/10 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
               <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
               <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
@@ -341,19 +327,19 @@ export const LoginPage: React.FC = () => {
               Belum punya akun?{' '}
               <button
                 onClick={() => setAuthView('REGISTER')}
-                className="text-[#d97706] dark:text-amber-400 font-bold hover:underline cursor-pointer"
+                className="hris-auth-link font-medium hover:underline cursor-pointer"
               >
-                Daftar Sekarang
+                Daftar
               </button>
             </p>
           </div>
         </div>
 
         {/* Footer Note */}
-        <p className="text-center text-[11px] text-emerald-100/80 dark:text-slate-400 font-medium">
-          Sesi diamankan JWT · &copy; 2026 Pondok Pesantren Baitul Qur'an Al-Ikhwan
+        <p className="hris-muted text-center text-xs">
+          &copy; 2026 Pondok Pesantren Baitul Qur'an Al-Ikhwan
         </p>
       </div>
-    </div>
+    </main>
   );
 };

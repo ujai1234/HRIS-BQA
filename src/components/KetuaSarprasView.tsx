@@ -215,11 +215,11 @@ export const KetuaSarprasView: React.FC<KetuaSarprasViewProps> = ({ initialTab =
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
       {/* Header Minimalis */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#163832]">
+      <div className="hris-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-[#DAF1DE]">Sarpras & Operasional</h1>
+          <h1 className="text-xl sm:text-2xl font-semibold">Sarpras & Operasional</h1>
           <p className="text-xs text-slate-500 dark:text-[#8EB69B]">
-            Pusat persetujuan belanja, kehadiran, dan penugasan staf non-akademik (Jadwal: Senin – Sabtu)
+            Persetujuan belanja, kehadiran, dan penugasan staf · Senin–Sabtu
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs">

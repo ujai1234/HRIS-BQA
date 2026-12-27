@@ -326,7 +326,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Mobile Sidebar Backdrop */}
       <div 
         onClick={() => setSidebarOpen(false)}
-        className={`fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] z-40 lg:hidden print:hidden transition-opacity duration-300 ease-in-out ${
+        className={`fixed inset-0 bg-slate-950/50 z-40 lg:hidden print:hidden transition-opacity duration-300 ease-in-out ${
           sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       />
@@ -335,19 +335,20 @@ export const Header: React.FC<HeaderProps> = ({
       {/* BQA ISLAMIC THEMED SIDEBAR (CSidebar)                      */}
       {/* ========================================================= */}
       <aside 
-        className={`fixed top-0 bottom-0 left-0 z-50 bg-[#051F20] text-slate-100 flex flex-col justify-between transition-all duration-300 ease-in-out print:hidden shadow-2xl lg:shadow-none border-r border-[#163832]/30 ${
+        className={`hris-sidebar fixed top-0 bottom-0 left-0 z-50 text-slate-100 flex flex-col justify-between lg:visible print:hidden ${
           sidebarFolded ? 'lg:w-20' : 'lg:w-64'
         } ${
-          sidebarOpen ? 'w-64 translate-x-0' : '-translate-x-full lg:translate-x-0'
+          sidebarOpen ? 'visible w-64 translate-x-0' : 'invisible -translate-x-full lg:translate-x-0'
         }`}
       >
         <div className="flex flex-col flex-1 overflow-y-auto scrollbar-thin">
           
           {/* Sidebar Brand Header - Removed Logo & Text per user request */}
-          <div className="h-16 px-4 border-b border-[#163832]/50 flex items-center justify-end shrink-0 bg-[#051F20] backdrop-blur-xs lg:hidden">
+          <div className="h-16 px-4 border-b border-[#163832]/50 flex items-center justify-end shrink-0 lg:hidden">
             {/* Mobile close button */}
             <button 
               onClick={() => setSidebarOpen(false)}
+              aria-label="Tutup navigasi"
               className="text-[#8EB69B] hover:text-white p-1 rounded-md hover:bg-white/10 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -355,22 +356,23 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Sidebar Navigation Links */}
-          <div className="p-3 space-y-4 flex-1 mt-2">
+          <div className="p-3 space-y-4 flex-1 mt-3">
             {navSections.map((section, sIdx) => {
               const isExpanded = expandedSections[section.title] ?? true;
               return (
                 <div key={sIdx} className="space-y-1">
-                  {!sidebarFolded && (
+                  {(!sidebarFolded || sidebarOpen) && (
                     <button 
                       onClick={() => toggleSection(section.title)}
-                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-[#8EB69B] uppercase tracking-widest mb-2 hover:text-[#DAF1DE] transition-colors cursor-pointer"
+                      aria-expanded={isExpanded}
+                      className="hris-sidebar-group w-full flex items-center justify-between px-3 py-2 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       <span>{section.title}</span>
                       <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
                     </button>
                   )}
                   
-                  <div className={`space-y-1 overflow-hidden transition-all duration-300 ${(!sidebarFolded && !isExpanded) ? 'max-h-0 opacity-0' : 'max-h-[500px] opacity-100'}`}>
+                  <div hidden={(!sidebarFolded || sidebarOpen) && !isExpanded} className="space-y-1">
                     {section.items.map((item) => {
                       const IconComponent = item.icon;
                       const isActive = currentPath === item.path;
@@ -382,24 +384,20 @@ export const Header: React.FC<HeaderProps> = ({
                             setSidebarOpen(false);
                           }}
                           title={sidebarFolded ? item.label : undefined}
-                          className={`w-full flex items-center justify-between px-4 py-3 rounded-[12px] text-sm transition-all text-left cursor-pointer group relative ${
-                            isActive
-                              ? 'bg-[#163832] text-[#DAF1DE] font-bold shadow-md'
-                              : 'text-white/70 hover:text-white hover:bg-white/5 font-semibold'
-                          }`}
+                          aria-label={item.label}
+                          aria-current={isActive ? "page" : undefined}
+                          className="hris-nav-item w-full flex items-center justify-between min-h-10 px-3 py-2 rounded-lg text-sm transition-colors text-left cursor-pointer group relative"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <IconComponent className={`w-5 h-5 shrink-0 transition-transform duration-150 ${
-                              isActive ? 'text-[#DAF1DE] scale-110' : 'text-[#8EB69B] group-hover:text-white'
-                            }`} strokeWidth={1.75} />
+                            <IconComponent className="size-[18px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
                             
-                            {!sidebarFolded && (
+                            {(!sidebarFolded || sidebarOpen) && (
                               <span className="truncate leading-snug">{item.label}</span>
                             )}
                           </div>
 
                           {/* Badge if present */}
-                          {!sidebarFolded && item.badge && (
+                          {(!sidebarFolded || sidebarOpen) && item.badge && (
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                               isActive ? 'bg-[#DAF1DE] text-[#051F20]' : item.badgeColor || 'bg-[#163832] text-[#DAF1DE] border border-[#8EB69B]/40'
                             }`}>
@@ -419,7 +417,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Sidebar Footer & Fold Toggler */}
         <div className="border-t border-[#163832]/50 bg-[#051F20] backdrop-blur-xs">
           {/* User Profile Mini Bar */}
-          {!sidebarFolded ? (
+          {(!sidebarFolded || sidebarOpen) ? (
             <div className="p-3 flex items-center justify-between gap-2.5">
               <button
                 type="button"
@@ -470,7 +468,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ========================================================= */}
       {/* TOP HEADER (CHeader)                                      */}
       {/* ========================================================= */}
-      <header className={`fixed top-0 right-0 left-0 z-30 bg-white dark:bg-[#0B2B26] border-b border-slate-200 dark:border-[#163832]/60 transition-all duration-300 print:hidden ${
+      <header className={`fixed top-0 right-0 left-0 z-30 hris-topbar print:hidden ${
         sidebarFolded ? 'lg:left-20' : 'lg:left-64'
       }`}>
         
@@ -482,14 +480,15 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
               className="lg:hidden p-1.5 sm:p-2 text-[#051F20] dark:text-[#DAF1DE] hover:bg-slate-100 dark:hover:bg-[#163832]/50 rounded-lg transition-colors cursor-pointer shrink-0"
-              aria-label="Toggle Menu"
+              aria-label="Buka navigasi"
+              aria-expanded={sidebarOpen}
             >
               <Menu className="w-5 h-5" />
             </button>
 
             {/* BQA Islamic Brand Header */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <BrandLogo size="md" className="filter drop-shadow-sm shrink-0" />
+              <BrandLogo size="md" className="hris-topbar-logo shrink-0" />
 
               <div className="leading-tight min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -500,7 +499,7 @@ export const Header: React.FC<HeaderProps> = ({
                     HRIS Asatidz
                   </span>
                 </div>
-                <p className="text-[10px] text-[#8EB69B] font-medium hidden sm:block truncate">Pondok Pesantren Tahfidz Qur'an</p>
+                <p className="text-xs hris-muted hidden sm:block truncate">Pondok Pesantren Tahfidz Qur'an</p>
               </div>
             </div>
           </div>
@@ -532,12 +531,13 @@ export const Header: React.FC<HeaderProps> = ({
                       ? 'text-[#163832] bg-[#DAF1DE]' 
                       : 'text-[#8EB69B] hover:text-[#163832] hover:bg-slate-100'
                   }`}
+                  aria-label="Notifikasi aktivitas"
+                  aria-expanded={showNotifPopover}
                   title="Notifikasi Aktivitas"
                 >
                   <Bell className="w-4 h-4" />
                   {unreadCount > 0 && (
                     <span className="absolute top-1 right-1 flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
                     </span>
                   )}
@@ -545,39 +545,40 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* Islamic Styled Notification Dropdown */}
                 {showNotifPopover && (
-                  <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-[24px] border border-slate-100 shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
-                    <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                  <div className="hris-notifications fixed inset-x-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-xl border shadow-lg z-50 overflow-hidden">
+                    <div className="hris-notification-header p-4 border-b flex items-center justify-between">
                       <div>
-                        <h3 className="text-sm font-bold text-[#051F20]">
+                        <h3 className="text-sm font-semibold">
                           Pemberitahuan Guru
                         </h3>
-                        <p className="text-[10px] text-[#8EB69B]">
+                        <p className="text-xs hris-muted">
                           Info badal, jadwal KBM & verifikasi
                         </p>
                       </div>
                       {unreadCount > 0 && (
                         <button
                           onClick={markAllAsRead}
-                          className="text-[10px] font-semibold text-[#163832] hover:underline cursor-pointer flex items-center gap-1"
+                          className="text-xs font-medium hris-auth-link hover:underline cursor-pointer flex items-center gap-1"
                         >
                           <Check className="w-3 h-3" />
-                          <span>Tandai Dibaca</span>
+                          <span>Tandai dibaca</span>
                         </button>
                       )}
                     </div>
 
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 p-2">
+                    <div className="max-h-72 overflow-y-auto  p-2">
                       {filteredNotifications.length === 0 ? (
-                        <div className="p-6 text-center text-xs font-medium text-[#8EB69B]">
+                        <div className="p-6 text-center text-sm hris-muted">
                           Tidak ada notifikasi baru
                         </div>
                       ) : (
                         filteredNotifications.map((notif) => (
-                          <div 
+                          <button
+                            type="button"
                             key={notif.id}
-                            className={`p-3 rounded-xl transition-all cursor-pointer ${
-                              notif.isRead ? 'opacity-70 hover:opacity-100' : 'bg-slate-50/80'
-                            } hover:bg-slate-100/70`}
+                            className={`hris-notification-row w-full p-3 rounded-lg text-left transition-colors cursor-pointer ${
+                              notif.isRead ? '' : 'hris-notification-unread'
+                            }`}
                             onClick={() => {
                               markAsRead(notif.id);
                               setCurrentPath(notif.actionPath);
@@ -585,17 +586,17 @@ export const Header: React.FC<HeaderProps> = ({
                             }}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <p className="text-sm font-bold text-[#051F20] truncate">
+                              <p className="text-sm font-semibold truncate">
                                 {notif.title}
                               </p>
-                              <span className="text-[9px] text-[#8EB69B] font-mono">
+                              <span className="text-xs hris-muted tabular-nums shrink-0">
                                 {notif.timeLabel}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#163832]/80 font-medium mt-1 line-clamp-1">
+                            <p className="text-xs hris-muted mt-1 line-clamp-1">
                               {notif.subtitle}
                             </p>
-                          </div>
+                          </button>
                         ))
                       )}
                     </div>

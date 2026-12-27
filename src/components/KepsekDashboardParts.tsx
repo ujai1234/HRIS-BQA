@@ -55,8 +55,8 @@ export function KepsekSeries({
     {values.some(point => point.first > 0 || point.second > 0) ? <KbmTrendChart chart={{
       title, takeaway: '', note: '', rows: values.map(({ label, first, second }) => ({ label, first, second })),
       series: [
-        { key: 'first', label: legend[0], color: '#0284c7' },
-        { key: 'second', label: legend[1], color: '#ea580c' },
+        { key: 'first', label: legend[0], color: '#298461' },
+        { key: 'second', label: legend[1], color: '#607994' },
       ],
     }} /> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-[#051F20] dark:text-emerald-100/75">{empty}</p>}
   </figure>;

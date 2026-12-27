@@ -62,7 +62,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ initialTab = 'presensi' })
   return (
     <div className="space-y-6">
       {/* Compact Clean Header Bar */}
-      <div className="bg-white dark:bg-[#0B2B26] p-4 sm:p-5 rounded-[16px] border border-slate-200/90 dark:border-[#163832] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="hris-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-[12px] bg-emerald-50 dark:bg-[#163832] text-[#065f46] dark:text-[#8EB69B] flex items-center justify-center border border-emerald-200/60 dark:border-[#0B2B26] shrink-0">
             {activeTab === 'presensi' ? (
@@ -72,9 +72,9 @@ export const StaffView: React.FC<StaffViewProps> = ({ initialTab = 'presensi' })
             )}
           </div>
           <div>
-            <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-[#DAF1DE] tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
               {activeTab === 'presensi' 
-                ? (isDapur ? 'Presensi & Menu Dapur' : isSarpras ? 'Presensi & Perbaikan Sarpras' : 'Presensi & Operasional Staff')
+                ? (isDapur ? 'Presensi & Menu Dapur' : isSarpras ? 'Presensi & Perbaikan Sarpras' : 'Presensi & operasional staf')
                 : (isDapur ? 'Jurnal Kerja & Belanja Dapur' : isSarpras ? 'Jurnal Kerja & Belanja Sarpras' : 'Jurnal Kerja & Pengajuan Belanja')}
             </h1>
             <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-[#8EB69B]">

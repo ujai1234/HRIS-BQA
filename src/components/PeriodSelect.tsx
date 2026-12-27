@@ -11,7 +11,7 @@ export function PeriodSelect({ value, onChange, context = 'Periode', compact = f
   const period = parseHrisPeriod(value) ?? current;
   const lastYear = Math.min(MAX_HRIS_YEAR, Math.max(current.year + 2, period.year));
   const years = Array.from({ length: lastYear - MIN_HRIS_YEAR + 1 }, (_, i) => lastYear - i);
-  const field = 'min-w-0 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-1 text-xs font-semibold text-[#051F20] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#163832]';
+  const field = 'hris-period-field min-w-0 rounded-lg border px-2 text-xs font-medium';
   return (
     <div role="group" aria-label={context} className="flex min-w-0 items-center gap-1 sm:gap-2">
       <select aria-label={`Bulan ${context}`} title={`Bulan ${context}`} value={period.month}
