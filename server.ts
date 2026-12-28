@@ -449,18 +449,24 @@ async function startServer() {
     }
   });
 
+  class HonorError extends Error {
+    constructor(readonly reason: string) { super(reason); }
+  }
+
   async function loadTahfidzHonor(bulan:string,tahun:string) {
     const key = process.env.TAHFIDZ_PAYROLL_KEY?.trim();
-    if (!key || key.length < 32 || !TAHFIDZ_BASE_URL.startsWith('https://')) {
-      return null;
-    }
+    if (!key || key.length < 32) return null;
+    const endpoint = URL.parse(TAHFIDZ_BASE_URL);
+    if (!endpoint || endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
+        endpoint.search || endpoint.hash) throw new HonorError('invalid_url');
     const tahfidzRes = await fetch(
       `${TAHFIDZ_BASE_URL}/api/payroll?bulan=${bulan}&tahun=${tahun}`,
-      {signal:AbortSignal.timeout(5000), redirect:'error', headers:{'x-api-key':key}}
+      {signal:AbortSignal.timeout(8000), redirect:'error', headers:{'x-api-key':key}}
     );
     if (!tahfidzRes.ok) {
-      console.warn('[tahfidz/payroll] upstream status:', tahfidzRes.status);
-      throw new Error('Upstream unavailable');
+      const code = tahfidzRes.status;
+      throw new HonorError(code === 401 || code === 403 ? 'unauthorized' :
+        code === 503 ? 'upstream_unavailable' : code === 404 ? 'invalid_url' : 'unavailable');
     }
 
     interface TahfidzPayrollItem {
@@ -493,12 +499,13 @@ async function startServer() {
       apiStatus: string;
     }
 
-    const payrollData = await tahfidzRes.json() as TahfidzPayrollSummary;
+    const payrollData = await tahfidzRes.json().catch(() => null) as TahfidzPayrollSummary | null;
+    if (!payrollData) throw new HonorError('invalid_response');
     const expected = new Date(Date.UTC(Number(tahun),Number(bulan)-1,15))
       .toLocaleDateString('id-ID',{month:'long',year:'numeric',timeZone:'UTC'});
     if (payrollData.period !== expected || payrollData.apiStatus !== 'connected' ||
         !Array.isArray(payrollData.items) || payrollData.items.some(item =>
-          !Number.isSafeInteger(item.totalHonor) || item.totalHonor < 0)) throw new Error('Invalid payroll');
+          !Number.isSafeInteger(item.totalHonor) || item.totalHonor < 0)) throw new HonorError('invalid_response');
     const allTeachers = await db.query.teachers.findMany({columns:{id:true,name:true,username:true}});
     const normalize = (text:string) => String(text ?? '').toLowerCase().replace(/\s+/g,' ').trim();
     const mappedItems = payrollData.items.map(item => {
@@ -3789,7 +3796,13 @@ async function startServer() {
       });
 
       if (finance) {
-        const source = await loadTahfidzHonor(monthStr, yearStr).catch(() => undefined);
+        let failure = 'unavailable';
+        const source = await loadTahfidzHonor(monthStr, yearStr).catch(error => {
+          if (error instanceof HonorError) failure = error.reason;
+          if (error?.name === 'TimeoutError') failure = 'timeout';
+          console.warn('[finance/payroll]',failure);
+          return undefined;
+        });
         const honors = new Map<string,number|null>();
         for (const row of source?.mappedItems ?? []) {
           if (row.teacherId) honors.set(row.teacherId, honors.has(row.teacherId) ? null : row.totalHonor);
@@ -3797,7 +3810,8 @@ async function startServer() {
         const unmatched = source?.mappedItems.filter(row => !row.teacherId || honors.get(row.teacherId) === null).length;
         return res.json({
           month:periodPrefix,
-          tahfidzStatus:source === null ? 'unconfigured' : !source ? 'unavailable' : unmatched ? 'unmatched' : 'connected',
+          tahfidzStatus:source === null ? 'unconfigured' : !source ? failure : unmatched ? 'unmatched' :
+            !source.mappedItems.length ? 'empty' : 'connected',
           items:items.map(({teacher,baseSalary,totalPresentDays,totalTransport,totalDeductions,
             teachingHonorarium,monthlyMealAllowance,netSalary}) => {
             const tahfidzHonorarium = honors.get(teacher.id) ?? null;

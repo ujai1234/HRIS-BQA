@@ -11,6 +11,8 @@ services:
     ports:
       - "3000:3000"
     environment:
+      - TAHFIDZ_PAYROLL_KEY=${TAHFIDZ_PAYROLL_KEY:-}
+      - TAHFIDZ_API_URL=${TAHFIDZ_API_URL:-}
       - NODE_ENV=production
       - PORT=3000
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-}
