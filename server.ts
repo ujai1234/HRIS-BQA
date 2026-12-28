@@ -3,7 +3,8 @@ import { familyProfileRouter } from './src/lib/family-profile';
 import { miniReportStaffRouter, miniReportStore } from './src/lib/mini-report';
 import { initializeAdmin } from './src/lib/initial-admin';
 import { readGuardianTahfidz } from './src/lib/guardian-tahfidz-client';
-import { isPortalImage, verifySppPayment } from './src/lib/portal-payment';
+import { financeRouter } from './src/lib/finance-router';
+import { isPortalImage } from './src/lib/portal-payment';
 import { canSubmitKitchenMenu, kitchenMenuValues, listKitchenMenus, saveKitchenMenu } from './src/lib/kitchen-menu-store';
 import { isStaffDay, isStaffMonth } from './src/lib/staff-report-filter';
 import { belongsToJournalClass, isStudentAttendanceStatus, journalAttendanceMonth, projectPortalAttendance, summarizeStudentAttendance, validateJournalRoster } from './src/lib/student-journal-attendance';
@@ -20,7 +21,7 @@ import cors from 'cors';
 
 import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
-import { eq, and, or, inArray, desc, asc, gte, lt, like, ne, getTableColumns } from 'drizzle-orm';
+import { eq, and, or, inArray, desc, asc, gte, lt, ne, getTableColumns } from 'drizzle-orm';
 import { calculateLatePenalty, getWibClock, validateScheduleTimeWindow } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth, isPortalOrigin, portalAuth, portalGoogleEnabled } from "./src/lib/auth";
@@ -46,17 +47,30 @@ async function startServer() {
     'https://keuangan.baitulquranalikhwan.cloud',
   ].filter(Boolean) as string[];
 
+  app.use('/api/finance', (req,res,next) => {
+    res.set('Cache-Control','private, no-store');
+    const origin = req.get('origin');
+    const trusted = origin && !isPortalOrigin(origin) &&
+      (allowedOrigins.includes(origin) || origin === 'https://www.keuangan.baitulquranalikhwan.cloud');
+    if (!trusted && (origin || !['GET','HEAD','OPTIONS'].includes(req.method))) {
+      return res.status(403).json({error:'Asal permintaan tidak diizinkan.'});
+    }
+    next();
+  });
   app.use(cors({
     origin: (origin, callback) => {
       // Allow requests with no origin (mobile apps, curl, Postman)
       if (!origin || isPortalOrigin(origin) || allowedOrigins.includes(origin) || origin === 'https://www.keuangan.baitulquranalikhwan.cloud') {
         callback(null, true);
       } else {
-        callback(new Error(`CORS: origin ${origin} not allowed`));
+        callback(null, false);
       }
     },
     credentials: true
   }));
+  app.use('/api/finance', express.json({limit:'32kb'}), ((err, _req, res, _next) => {
+    res.status(err.status === 413 ? 413 : 400).json({error:'Periksa ukuran dan format JSON.'});
+  }) as import('express').ErrorRequestHandler);
   app.use(express.json({ limit: '10mb' }));
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -147,11 +161,12 @@ async function startServer() {
       }
 
       // Allow both ADMIN and KEUANGAN full access
-      (req as any).teacherRole = teacher.role;
+      res.locals.financeRole = teacher.role;
+      res.locals.financeActor = teacher.id;
       next();
     } catch (error) {
-      console.error('[requireFinanceAuth] error:', error);
-      res.status(401).json({ error: 'Gagal memverifikasi sesi.' });
+      console.error('[requireFinanceAuth] pemeriksaan sesi gagal');
+      res.status(503).json({ error: 'Gagal memverifikasi sesi.' });
     }
   };
 
@@ -159,266 +174,7 @@ async function startServer() {
   // KEUANGAN API (Requires Finance Auth)
   // ==========================================
 
-  const financeRouter = express.Router();
-  financeRouter.use(requireFinanceAuth);
-
-  financeRouter.get('/me', (req, res) => {
-    res.json({ role: (req as any).teacherRole });
-  });
-
-  financeRouter.get('/summary', async (req, res) => {
-    try {
-      const { month } = req.query;
-      let whereClause = undefined;
-      if (month && typeof month === 'string') {
-        whereClause = like(schema.financeTransactions.date, `${month}-%`);
-      }
-
-      const allTxs = await db.select({
-        amount: schema.financeTransactions.amount,
-        type: schema.financeCategories.type
-      })
-      .from(schema.financeTransactions)
-      .leftJoin(schema.financeCategories, eq(schema.financeTransactions.categoryId, schema.financeCategories.id))
-      .where(whereClause);
-
-      let income = 0;
-      let expense = 0;
-      for (const tx of allTxs) {
-        if (tx.type === 'INCOME') income += tx.amount;
-        else if (tx.type === 'EXPENSE') expense += tx.amount;
-      }
-      res.json({ income, expense, balance: income - expense });
-    } catch (e) {
-      console.error(e);
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.get('/transactions', async (req, res) => {
-    try {
-      const { month } = req.query;
-      let whereClause = undefined;
-      if (month && typeof month === 'string') {
-        whereClause = like(schema.financeTransactions.date, `${month}-%`);
-      }
-
-      const allTxs = await db.select({
-        id: schema.financeTransactions.id,
-        date: schema.financeTransactions.date,
-        description: schema.financeTransactions.description,
-        amount: schema.financeTransactions.amount,
-        category_name: schema.financeCategories.name,
-        category_type: schema.financeCategories.type
-      })
-      .from(schema.financeTransactions)
-      .leftJoin(schema.financeCategories, eq(schema.financeTransactions.categoryId, schema.financeCategories.id))
-      .where(whereClause)
-      .orderBy(desc(schema.financeTransactions.date));
-
-      res.json(allTxs);
-    } catch (e) {
-      console.error(e);
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.post('/transactions', async (req, res) => {
-    try {
-      const data = req.body;
-      let categoryId = data.categoryId;
-
-      if (!categoryId && data.categoryName && data.type) {
-        let cat = await db.query.financeCategories.findFirst({
-          where: and(eq(schema.financeCategories.name, data.categoryName), eq(schema.financeCategories.type, data.type))
-        });
-        if (!cat) {
-          const ins = await db.insert(schema.financeCategories).values({ name: data.categoryName, type: data.type }).returning();
-          cat = ins[0];
-        }
-        categoryId = cat.id;
-      }
-
-      const inserted = await db.insert(schema.financeTransactions).values({
-        categoryId: categoryId || 1, // assume 1 is general if missing
-        amount: data.amount,
-        date: data.date,
-        description: data.description,
-        referenceType: data.referenceType || 'MANUAL',
-        referenceId: data.referenceId || ''
-      }).returning();
-      res.json({ success: true, data: inserted[0] });
-    } catch (e) {
-      console.error(e);
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.put('/transactions/:id', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const data = req.body;
-      
-      let categoryId = data.categoryId;
-      if (!categoryId && data.categoryName && data.type) {
-        let cat = await db.query.financeCategories.findFirst({
-          where: and(eq(schema.financeCategories.name, data.categoryName), eq(schema.financeCategories.type, data.type))
-        });
-        if (!cat) {
-          const ins = await db.insert(schema.financeCategories).values({ name: data.categoryName, type: data.type }).returning();
-          cat = ins[0];
-        }
-        categoryId = cat.id;
-      }
-
-      const updated = await db.update(schema.financeTransactions)
-        .set({
-          amount: data.amount,
-          date: data.date,
-          description: data.description,
-          categoryId: categoryId,
-        })
-        .where(eq(schema.financeTransactions.id, Number(id)))
-        .returning();
-      if (updated.length === 0) return res.status(404).json({ error: 'Not found' });
-      res.json(updated[0]);
-    } catch (e) {
-      console.error(e);
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.delete('/transactions/:id', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const deleted = await db.delete(schema.financeTransactions)
-        .where(eq(schema.financeTransactions.id, Number(id)))
-        .returning();
-      if (deleted.length === 0) return res.status(404).json({ error: 'Not found' });
-      res.json({ success: true });
-    } catch (e) {
-      console.error(e);
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.get('/spp/pending', async (req, res) => {
-    try {
-      const { month, status } = req.query;
-      const filters = [];
-      
-      if (month && typeof month === 'string') {
-        filters.push(eq(schema.payments.billingMonth, month));
-      }
-      
-      if (status && typeof status === 'string' && status !== 'ALL') {
-        filters.push(eq(schema.payments.status, status as any));
-      } else if (!month && !status) {
-        filters.push(eq(schema.payments.status, 'MENUNGGU_VERIFIKASI'));
-      }
-
-      const pending = await db.select({
-        id: schema.payments.id,
-        studentId: schema.payments.studentId,
-        studentName: schema.students.name,
-        studentNis: schema.students.nis,
-        billingMonth: schema.payments.billingMonth,
-        amount: schema.payments.amount,
-        receiptUrl: schema.payments.receiptUrl,
-        paymentDate: schema.payments.paymentDate,
-        status: schema.payments.status
-      })
-      .from(schema.payments)
-      .leftJoin(schema.students, eq(schema.payments.studentId, schema.students.id))
-      .where(filters.length > 0 ? and(...filters) : undefined);
-      res.json(pending);
-    } catch (e) {
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.post('/spp/verify/:id', (req, res) => {
-    try {
-      const result = verifySppPayment(sqliteDb, req.params.id, todayWib());
-      res.status(result.status).json(result.status === 200 ? { success: true } : { error: result.error });
-    } catch (error) {
-      console.error('Failed to verify SPP:', error);
-      res.status(500).json({ error: 'Verifikasi belum disimpan. Silakan coba lagi.' });
-    }
-  });
-
-  financeRouter.put('/spp/:id', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const data = req.body;
-      if (data.status === 'LUNAS') return res.status(409).json({ error: 'Gunakan verifikasi untuk pelunasan.' });
-      const updated = await db.update(schema.payments)
-        .set({
-          amount: data.amount,
-          status: data.status,
-          billingMonth: data.billingMonth,
-          paymentDate: data.paymentDate,
-        })
-        .where(and(eq(schema.payments.id, id), ne(schema.payments.status, 'LUNAS')))
-        .returning();
-      if (updated.length === 0) return res.status(409).json({ error: 'Tagihan tidak ditemukan atau sudah lunas. Gunakan koreksi bendahara.' });
-      res.json(updated[0]);
-    } catch (e) {
-      console.error(e);
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.delete('/spp/:id', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const deleted = await db.delete(schema.payments)
-        .where(and(eq(schema.payments.id, id), ne(schema.payments.status, 'LUNAS')))
-        .returning();
-      if (deleted.length === 0) return res.status(409).json({ error: 'Tagihan tidak ditemukan atau sudah lunas. Gunakan koreksi bendahara.' });
-      res.json({ success: true });
-    } catch (e) {
-      console.error(e);
-      res.status(500).json({ error: 'Server error' });
-    }
-  });
-
-  financeRouter.post('/spp/bulk-generate', async (req, res) => {
-    try {
-      const { billingMonth, amount, recordedBy } = req.body;
-      if (!billingMonth || !amount) {
-        return res.status(400).json({ error: 'Billing month and amount are required' });
-      }
-
-      const activeStudents = await db.query.students.findMany({
-        where: eq(schema.students.status, 'AKTIF')
-      });
-
-      if (activeStudents.length === 0) {
-        return res.status(404).json({ error: 'No active students found' });
-      }
-
-      const paymentsToInsert = activeStudents.map((student, index) => ({
-        id: `PAY-${Date.now()}-${student.id}-${index}`,
-        studentId: student.id,
-        billingMonth,
-        amount: Number(amount),
-        status: 'BELUM_LUNAS',
-        recordedBy: recordedBy || 'System'
-      }));
-
-      const result = await db.insert(schema.payments).values(paymentsToInsert).returning();
-      res.json({ success: true, generatedCount: result.length, count: result.length });
-    } catch (error) {
-      console.error('Failed to bulk generate payments:', error);
-      res.status(500).json({ error: 'Failed to generate payments' });
-    }
-  });
-  financeRouter.get('/payroll-preview', async (req, res) => {
-    res.json([]);
-  });
-
-  app.use('/api/finance', financeRouter);
+  app.use('/api/finance', requireFinanceAuth, financeRouter(sqliteDb, () => getWibClock().date));
 
   // ==========================================
   // PORTAL SANTRI PAYMENTS API 
@@ -682,15 +438,14 @@ async function startServer() {
       if (response.ok) {
         const data = await response.json() as Record<string, unknown>;
         lastTahfidzCheck = { status: true, timestamp: now };
-        res.json({ connected: true, ...data });
+        res.json({ connected: true, status: data.status });
       } else {
         lastTahfidzCheck = { status: false, timestamp: now };
         res.status(502).json({ connected: false, error: 'Server Tahfidz merespons dengan error' });
       }
     } catch (err: unknown) {
       lastTahfidzCheck = { status: false, timestamp: now };
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(503).json({ connected: false, error: `Tidak dapat menghubungi server Tahfidz: ${message}` });
+      res.status(503).json({connected:false,error:'Tidak dapat menghubungi server Tahfidz.'});
     }
   });
 
@@ -706,14 +461,14 @@ async function startServer() {
         return res.status(400).json({ error: 'Parameter bulan dan tahun diperlukan' });
       }
 
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
+      const key = process.env.TAHFIDZ_PAYROLL_KEY?.trim();
+      if (!key || key.length < 32 || !TAHFIDZ_BASE_URL.startsWith('https://')) {
+        return res.status(503).json({error:'Integrasi honor belum dikonfigurasi.'});
+      }
       const tahfidzRes = await fetch(
         `${TAHFIDZ_BASE_URL}/api/payroll?bulan=${bulan}&tahun=${tahun}`,
-        { signal: controller.signal, redirect: 'error' }
+        {signal:AbortSignal.timeout(5000), redirect:'error', headers:{'x-api-key':key}}
       );
-      clearTimeout(timeout);
-
       if (!tahfidzRes.ok) {
         console.warn('[tahfidz/payroll] upstream status:', tahfidzRes.status);
         return res.status(502).json({ error: 'Server Tahfidz belum menyediakan rekap honor.' });
@@ -750,37 +505,21 @@ async function startServer() {
       }
 
       const payrollData = await tahfidzRes.json() as TahfidzPayrollSummary;
-      const allTeachers = await db.query.teachers.findMany();
-
-      const mappedItems = payrollData.items.map((item) => {
-        let matchedTeacher = allTeachers.find(
-          (t) => String(t.username ?? '').toLowerCase() === item.teacherUsername.toLowerCase()
-        );
-        if (!matchedTeacher) {
-          const normItemName = item.teacherName.toLowerCase().replace(/\s+/g, ' ').trim();
-          matchedTeacher = allTeachers.find(
-            (t) => String(t.name).toLowerCase().replace(/\s+/g, ' ').trim() === normItemName
-          );
-        }
-        return { ...item, teacherId: matchedTeacher?.id ?? undefined };
+      const allTeachers = await db.query.teachers.findMany({columns:{id:true,name:true,username:true}});
+      const normalize = (text:string) => String(text ?? '').toLowerCase().replace(/\s+/g,' ').trim();
+      const mappedItems = payrollData.items.map(item => {
+        const username = normalize(item.teacherUsername);
+        const name = normalize(item.teacherName);
+        let matches = allTeachers.filter(t => username && normalize(t.username) === username);
+        if (!matches.length && name) matches = allTeachers.filter(t => normalize(t.name) === name);
+        return {...item, teacherId:matches.length === 1 ? matches[0].id : undefined};
       });
-
+      if (req.query.view === 'finance') {
+        return res.json({items:mappedItems.map(({teacherId,totalHonor}) => ({teacherId,totalHonor}))});
+      }
       res.json({ ...payrollData, items: mappedItems, apiStatus: 'connected' });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error('[tahfidz/payroll] Proxy error:', message);
-      res.status(503).json({
-        error: `Gagal menghubungi server Tahfidz: ${message}`,
-        period: `${req.query.bulan}/${req.query.tahun}`,
-        totalUstadz: 0,
-        totalJP: 0,
-        totalSubuhJP: 0,
-        totalMaghribJP: 0,
-        totalHonor: 0,
-        generatedDate: new Date().toISOString(),
-        items: [],
-        apiStatus: 'disconnected',
-      });
+    } catch {
+      res.status(503).json({error:'Rekap honor Tahfidz belum tersedia.',apiStatus:'disconnected'});
     }
   });
 
@@ -2427,253 +2166,6 @@ async function startServer() {
     }
   });
 
-  // ====== TAHFIDZ PAYROLL INTEGRATION ======
-  const TAHFIDZ_API_URL = process.env.TAHFIDZ_API_URL || 'http://localhost:4000/api';
-  const TAHFIDZ_RATE_PER_JP = 40000; // Rp 40.000 per Jam Pelajaran
-
-  // Health check: is Tahfidz API reachable?
-  app.get('/api/tahfidz/status', async (req, res) => {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4000);
-      
-      // Ping /health or base API endpoint (does not require Auth token)
-      let response = await fetch(`${TAHFIDZ_API_URL}/health`, {
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' }
-      }).catch(() => null);
-
-      clearTimeout(timeout);
-
-      if (response && response.ok) {
-        return res.json({ connected: true, url: TAHFIDZ_API_URL });
-      }
-
-      // Fallback ping
-      const controller2 = new AbortController();
-      const timeout2 = setTimeout(() => controller2.abort(), 3000);
-      response = await fetch(`${TAHFIDZ_API_URL}/auth/me`, {
-        signal: controller2.signal
-      }).catch(() => null);
-      clearTimeout(timeout2);
-
-      // 401 or 200 means server IS running
-      if (response && (response.ok || response.status === 401)) {
-        return res.json({ connected: true, url: TAHFIDZ_API_URL });
-      }
-
-      res.json({ connected: false, url: TAHFIDZ_API_URL, message: 'Server tidak merespons' });
-    } catch (error) {
-      res.json({ connected: false, url: TAHFIDZ_API_URL, error: String(error) });
-    }
-  });
-
-  // Helper to obtain admin token from Tahfidz API if needed
-  async function getTahfidzToken(): Promise<string | null> {
-    try {
-      const { TAHFIDZ_API_USERNAME, TAHFIDZ_API_PASSWORD } = process.env;
-      if (!TAHFIDZ_API_USERNAME || !TAHFIDZ_API_PASSWORD) return null;
-      const res = await fetch(`${TAHFIDZ_API_URL}/auth/login`, {
-        signal: AbortSignal.timeout(2500),
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usernameOrEmail: TAHFIDZ_API_USERNAME, password: TAHFIDZ_API_PASSWORD })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return data.token || null;
-      }
-    } catch (e) {
-      // Ignore login error
-    }
-    return null;
-  }
-
-  // Fetch & calculate Tahfidz payroll for a given month/year
-  app.get('/api/tahfidz/payroll', requireStaff, requireAdmin, async (req, res) => {
-    try {
-      const bulan = parseInt(req.query.bulan as string) || (new Date().getMonth() + 1);
-      const tahun = parseInt(req.query.tahun as string) || new Date().getFullYear();
-
-      const startDate = `${tahun}-${String(bulan).padStart(2, '0')}-01`;
-      const endMonth = bulan === 12 ? 1 : bulan + 1;
-      const endYear = bulan === 12 ? tahun + 1 : tahun;
-      const endDate = `${endYear}-${String(endMonth).padStart(2, '0')}-01`;
-
-      let absensiData: any[] = [];
-      let apiStatus: 'connected' | 'disconnected' = 'disconnected';
-
-      // Attempt 1: Fetch via HTTP API
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000);
-
-        let token = req.headers.authorization?.replace('Bearer ', '') || null;
-        if (!token) {
-          token = await getTahfidzToken();
-        }
-
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-
-        const response = await fetch(`${TAHFIDZ_API_URL}/absensi?limit=10000`, {
-          signal: controller.signal,
-          headers
-        });
-        clearTimeout(timeout);
-
-        if (response.ok) {
-          const result = await response.json();
-          absensiData = result.data || result || [];
-          apiStatus = 'connected';
-        } else if (response.status === 401) {
-          apiStatus = 'connected'; // Server is up but auth required
-        }
-      } catch (fetchError) {
-        console.warn('Tahfidz HTTP API fetch failed, checking local database fallback...');
-      }
-
-      // Attempt 2: Try direct SQLite read if HTTP failed or returned empty
-      if (absensiData.length === 0) {
-        const possibleDbPaths = [
-          '../scratch/Aplikasi-Tahfidz-BQA/server/data/bqa.db',
-          '../Aplikasi-Tahfidz-BQA/server/data/bqa.db',
-          './data/tahfidz.db',
-          'C:/Users/hudza/.gemini/antigravity-ide/brain/34e32b61-c544-4fa1-92b0-f688ce947898/scratch/Aplikasi-Tahfidz-BQA/server/data/bqa.db'
-        ];
-        
-        for (const dbPath of possibleDbPaths) {
-          try {
-            const fs = await import('fs');
-            if (fs.existsSync(dbPath)) {
-              const BetterSqlite = (await import('better-sqlite3')).default;
-              const tDb = new BetterSqlite(dbPath, { readonly: true });
-              absensiData = tDb.prepare('SELECT * FROM absensi_ustadz').all() || [];
-              tDb.close();
-              if (absensiData.length > 0) {
-                apiStatus = 'connected';
-                break;
-              }
-            }
-          } catch (e) {
-            // Ignore SQLite fallback errors
-          }
-        }
-      }
-
-      // Filter by the requested month/year
-      const monthlyRecords = absensiData.filter((record: any) => {
-        if (!record.tanggal) return false;
-        return record.tanggal >= startDate && record.tanggal < endDate;
-      });
-
-      // Group by ustadz username and calculate payroll
-      const ustadzMap = new Map<string, {
-        nama: string;
-        username: string;
-        halqah: string;
-        subuhHadir: number;
-        maghribHadir: number;
-        subuhIzin: number;
-        maghribIzin: number;
-        subuhSakit: number;
-        maghribSakit: number;
-        presentDates: Set<string>;
-      }>();
-
-      for (const record of monthlyRecords) {
-        const key = record.username || record.nama;
-        if (!ustadzMap.has(key)) {
-          ustadzMap.set(key, {
-            nama: record.nama || key,
-            username: record.username || key,
-            halqah: record.halqah || 'Halqah Utama',
-            subuhHadir: 0,
-            maghribHadir: 0,
-            subuhIzin: 0,
-            maghribIzin: 0,
-            subuhSakit: 0,
-            maghribSakit: 0,
-            presentDates: new Set<string>(),
-          });
-        }
-
-        const entry = ustadzMap.get(key)!;
-        const sesi = record.sesi as string;
-        const status = record.status as string;
-
-        if (sesi === 'Subuh') {
-          if (status === 'Hadir') { entry.subuhHadir++; entry.presentDates.add(record.tanggal); }
-          else if (status === 'Izin') entry.subuhIzin++;
-          else if (status === 'Sakit') entry.subuhSakit++;
-        } else if (sesi === 'Maghrib') {
-          if (status === 'Hadir') { entry.maghribHadir++; entry.presentDates.add(record.tanggal); }
-          else if (status === 'Izin') entry.maghribIzin++;
-          else if (status === 'Sakit') entry.maghribSakit++;
-        }
-      }
-
-      // Try to map Tahfidz usernames to HRIS teacher IDs
-      const teachersList = await db.query.teachers.findMany();
-
-      const bulanNames = [
-        '', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-      ];
-      const periodLabel = `${bulanNames[bulan]} ${tahun}`;
-
-      const items = Array.from(ustadzMap.values()).map((entry) => {
-        const totalJP = entry.subuhHadir + entry.maghribHadir;
-        const totalHonor = totalJP * TAHFIDZ_RATE_PER_JP;
-
-        const matchedTeacher = teachersList.find(t =>
-          (t.username && String(t.username).toLowerCase() === String(entry.username).toLowerCase()) ||
-          String(t.name).toLowerCase() === String(entry.nama).toLowerCase()
-        );
-
-        return {
-          teacherName: entry.nama,
-          teacherUsername: entry.username,
-          teacherId: matchedTeacher?.id || undefined,
-          halqah: entry.halqah,
-          period: periodLabel,
-          totalSubuhHadir: entry.subuhHadir,
-          totalMaghribHadir: entry.maghribHadir,
-          totalSubuhIzin: entry.subuhIzin,
-          totalMaghribIzin: entry.maghribIzin,
-          totalSubuhSakit: entry.subuhSakit,
-          totalMaghribSakit: entry.maghribSakit,
-          totalJP,
-          ratePerJP: TAHFIDZ_RATE_PER_JP,
-          totalHonor,
-          presentDates: Array.from(entry.presentDates),
-        };
-      });
-
-      items.sort((a, b) => a.teacherName.localeCompare(b.teacherName));
-
-      const totalJP = items.reduce((s, i) => s + i.totalJP, 0);
-      const totalSubuhJP = items.reduce((s, i) => s + i.totalSubuhHadir, 0);
-      const totalMaghribJP = items.reduce((s, i) => s + i.totalMaghribHadir, 0);
-      const totalHonor = items.reduce((s, i) => s + i.totalHonor, 0);
-
-      res.json({
-        period: periodLabel,
-        totalUstadz: items.length,
-        totalJP,
-        totalSubuhJP,
-        totalMaghribJP,
-        totalHonor,
-        generatedDate: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
-        items,
-        apiStatus,
-      });
-    } catch (error) {
-      console.error('Tahfidz payroll calculation error:', error);
-      res.status(500).json({ error: 'Failed to calculate Tahfidz payroll' });
-    }
-  });
-
   // WhatsApp Integration
   async function sendWhatsApp(target: string, message: string) {
     const apiKey = process.env.WA_GATEWAY_API_KEY;
@@ -3939,45 +3431,6 @@ async function startServer() {
   // FINANCE (KEUANGAN) API ROUTES
   // ========================================================
 
-  app.get('/api/finance/summary', requireFinanceAuth, async (req, res) => {
-    try {
-      const rows = sqliteDb.prepare(`
-        SELECT c.type, SUM(t.amount) as total 
-        FROM finance_transactions t
-        JOIN finance_categories c ON t.category_id = c.id
-        GROUP BY c.type
-      `).all() as { type: string, total: number }[];
-      
-      let income = 0, expense = 0;
-      for (const r of rows) {
-        if (r.type === 'INCOME') income += r.total;
-        if (r.type === 'EXPENSE') expense += r.total;
-      }
-      res.json({ income, expense, balance: income - expense });
-    } catch (e) {
-      res.status(500).json({ error: 'Failed to fetch summary' });
-    }
-  });
-
-  app.get('/api/finance/categories', requireFinanceAuth, async (req, res) => {
-    try {
-      const cats = await db.query.financeCategories.findMany();
-      res.json(cats);
-    } catch (e) {
-      res.status(500).json({ error: 'Failed to fetch categories' });
-    }
-  });
-
-  app.post('/api/finance/categories', requireFinanceAuth, async (req, res) => {
-    try {
-      const { name, type } = req.body;
-      const newCat = await db.insert(schema.financeCategories).values({ name, type }).returning();
-      res.json({ success: true, data: newCat[0] });
-    } catch (e) {
-      res.status(500).json({ error: 'Failed to add category' });
-    }
-  });
-
   app.get('/api/finance/payroll-preview', requireFinanceAuth, async (req, res) => {
     try {
       const teachers = await db.query.teachers.findMany({
@@ -4315,6 +3768,13 @@ async function startServer() {
         };
       });
 
+      if (req.query.view === 'finance' && ['ADMIN','KEUANGAN'].includes(req.staff.role)) {
+        return res.json({items:items.map(({teacher,baseSalary,totalPresentDays,totalTransport,
+          teachingHonorarium,monthlyMealAllowance,netSalary}) => ({
+          teacher:{id:teacher.id,name:teacher.name},baseSalary,totalPresentDays,totalTransport,
+          teachingHonorarium,monthlyMealAllowance,netSalary
+        }))});
+      }
       const totalGross = items.reduce((sum, item) => sum + item.grossSalary, 0);
       const totalDeductions = items.reduce((sum, item) => sum + item.totalDeductions, 0);
       const totalNet = items.reduce((sum, item) => sum + item.netSalary, 0);

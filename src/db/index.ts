@@ -560,3 +560,8 @@ sqliteDb.transaction(() => {
     CREATE INDEX IF NOT EXISTS exam_reports_attendance ON exam_reports(attendance_id);
   `);
 }).immediate();
+
+sqliteDb.exec(`
+  CREATE INDEX IF NOT EXISTS finance_date_idx ON finance_transactions(date);
+  CREATE INDEX IF NOT EXISTS payments_student_period_idx ON payments(student_id,billing_month);
+`);
