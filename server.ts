@@ -449,6 +449,68 @@ async function startServer() {
     }
   });
 
+  async function loadTahfidzHonor(bulan:string,tahun:string) {
+    const key = process.env.TAHFIDZ_PAYROLL_KEY?.trim();
+    if (!key || key.length < 32 || !TAHFIDZ_BASE_URL.startsWith('https://')) {
+      return null;
+    }
+    const tahfidzRes = await fetch(
+      `${TAHFIDZ_BASE_URL}/api/payroll?bulan=${bulan}&tahun=${tahun}`,
+      {signal:AbortSignal.timeout(5000), redirect:'error', headers:{'x-api-key':key}}
+    );
+    if (!tahfidzRes.ok) {
+      console.warn('[tahfidz/payroll] upstream status:', tahfidzRes.status);
+      throw new Error('Upstream unavailable');
+    }
+
+    interface TahfidzPayrollItem {
+      teacherName: string;
+      teacherUsername: string;
+      teacherId?: string;
+      halqah: string;
+      period: string;
+      totalSubuhHadir: number;
+      totalMaghribHadir: number;
+      totalSubuhIzin: number;
+      totalMaghribIzin: number;
+      totalSubuhSakit: number;
+      totalMaghribSakit: number;
+      totalJP: number;
+      ratePerJP: number;
+      totalHonor: number;
+      presentDates: string[];
+    }
+
+    interface TahfidzPayrollSummary {
+      period: string;
+      totalUstadz: number;
+      totalJP: number;
+      totalSubuhJP: number;
+      totalMaghribJP: number;
+      totalHonor: number;
+      generatedDate: string;
+      items: TahfidzPayrollItem[];
+      apiStatus: string;
+    }
+
+    const payrollData = await tahfidzRes.json() as TahfidzPayrollSummary;
+    const expected = new Date(Date.UTC(Number(tahun),Number(bulan)-1,15))
+      .toLocaleDateString('id-ID',{month:'long',year:'numeric',timeZone:'UTC'});
+    if (payrollData.period !== expected || payrollData.apiStatus !== 'connected' ||
+        !Array.isArray(payrollData.items) || payrollData.items.some(item =>
+          !Number.isSafeInteger(item.totalHonor) || item.totalHonor < 0)) throw new Error('Invalid payroll');
+    const allTeachers = await db.query.teachers.findMany({columns:{id:true,name:true,username:true}});
+    const normalize = (text:string) => String(text ?? '').toLowerCase().replace(/\s+/g,' ').trim();
+    const mappedItems = payrollData.items.map(item => {
+      const username = normalize(item.teacherUsername);
+      const name = normalize(item.teacherName);
+      let matches = allTeachers.filter(t => username && normalize(t.username) === username);
+      if (!matches.length && name) matches = allTeachers.filter(t => normalize(t.name) === name);
+      return {...item, teacherId:matches.length === 1 ? matches[0].id : undefined};
+    });
+    return {payrollData,mappedItems};
+  }
+
   /**
    * GET /api/tahfidz/payroll?bulan=8&tahun=2026
    * Proxy yang mengambil rekap honor Ustadz Tahfidz, lalu mencocokkan
@@ -461,59 +523,9 @@ async function startServer() {
         return res.status(400).json({ error: 'Parameter bulan dan tahun diperlukan' });
       }
 
-      const key = process.env.TAHFIDZ_PAYROLL_KEY?.trim();
-      if (!key || key.length < 32 || !TAHFIDZ_BASE_URL.startsWith('https://')) {
-        return res.status(503).json({error:'Integrasi honor belum dikonfigurasi.'});
-      }
-      const tahfidzRes = await fetch(
-        `${TAHFIDZ_BASE_URL}/api/payroll?bulan=${bulan}&tahun=${tahun}`,
-        {signal:AbortSignal.timeout(5000), redirect:'error', headers:{'x-api-key':key}}
-      );
-      if (!tahfidzRes.ok) {
-        console.warn('[tahfidz/payroll] upstream status:', tahfidzRes.status);
-        return res.status(502).json({ error: 'Server Tahfidz belum menyediakan rekap honor.' });
-      }
-
-      interface TahfidzPayrollItem {
-        teacherName: string;
-        teacherUsername: string;
-        teacherId?: string;
-        halqah: string;
-        period: string;
-        totalSubuhHadir: number;
-        totalMaghribHadir: number;
-        totalSubuhIzin: number;
-        totalMaghribIzin: number;
-        totalSubuhSakit: number;
-        totalMaghribSakit: number;
-        totalJP: number;
-        ratePerJP: number;
-        totalHonor: number;
-        presentDates: string[];
-      }
-
-      interface TahfidzPayrollSummary {
-        period: string;
-        totalUstadz: number;
-        totalJP: number;
-        totalSubuhJP: number;
-        totalMaghribJP: number;
-        totalHonor: number;
-        generatedDate: string;
-        items: TahfidzPayrollItem[];
-        apiStatus: string;
-      }
-
-      const payrollData = await tahfidzRes.json() as TahfidzPayrollSummary;
-      const allTeachers = await db.query.teachers.findMany({columns:{id:true,name:true,username:true}});
-      const normalize = (text:string) => String(text ?? '').toLowerCase().replace(/\s+/g,' ').trim();
-      const mappedItems = payrollData.items.map(item => {
-        const username = normalize(item.teacherUsername);
-        const name = normalize(item.teacherName);
-        let matches = allTeachers.filter(t => username && normalize(t.username) === username);
-        if (!matches.length && name) matches = allTeachers.filter(t => normalize(t.name) === name);
-        return {...item, teacherId:matches.length === 1 ? matches[0].id : undefined};
-      });
+      const result = await loadTahfidzHonor(bulan,tahun);
+      if (!result) return res.status(503).json({error:'Integrasi honor belum dikonfigurasi.'});
+      const {payrollData,mappedItems} = result;
       if (req.query.view === 'finance') {
         return res.json({items:mappedItems.map(({teacherId,totalHonor}) => ({teacherId,totalHonor}))});
       }
@@ -3532,6 +3544,14 @@ async function startServer() {
       const now = new Date();
       const currentPeriod = `${monthNames[now.getMonth()]} ${now.getFullYear()}`;
       const period = (req.query.period as string) || currentPeriod;
+      const finance = req.query.view === 'finance';
+      if (finance && !['ADMIN','KEUANGAN'].includes(req.staff.role)) {
+        return res.status(403).json({error:'Akses keuangan diperlukan.'});
+      }
+      if (finance && (typeof req.query.period !== 'string' ||
+          !monthNames.some(name => period.startsWith(name+' ') && /^20\d{2}$/.test(period.slice(name.length+1))))) {
+        return res.status(400).json({error:'Periode gaji tidak valid.'});
+      }
       const unitFilter = (req.query.unitFilter as string) || 'ALL';
       const singleTeacherId = ['ADMIN','KEUANGAN'].includes(req.staff.role)
         ? req.query.teacherId as string | undefined : req.staff.id;
@@ -3768,12 +3788,26 @@ async function startServer() {
         };
       });
 
-      if (req.query.view === 'finance' && ['ADMIN','KEUANGAN'].includes(req.staff.role)) {
-        return res.json({items:items.map(({teacher,baseSalary,totalPresentDays,totalTransport,
-          teachingHonorarium,monthlyMealAllowance,netSalary}) => ({
-          teacher:{id:teacher.id,name:teacher.name},baseSalary,totalPresentDays,totalTransport,
-          teachingHonorarium,monthlyMealAllowance,netSalary
-        }))});
+      if (finance) {
+        const source = await loadTahfidzHonor(monthStr, yearStr).catch(() => undefined);
+        const honors = new Map<string,number|null>();
+        for (const row of source?.mappedItems ?? []) {
+          if (row.teacherId) honors.set(row.teacherId, honors.has(row.teacherId) ? null : row.totalHonor);
+        }
+        const unmatched = source?.mappedItems.filter(row => !row.teacherId || honors.get(row.teacherId) === null).length;
+        return res.json({
+          month:periodPrefix,
+          tahfidzStatus:source === null ? 'unconfigured' : !source ? 'unavailable' : unmatched ? 'unmatched' : 'connected',
+          items:items.map(({teacher,baseSalary,totalPresentDays,totalTransport,totalDeductions,
+            teachingHonorarium,monthlyMealAllowance,netSalary}) => {
+            const tahfidzHonorarium = honors.get(teacher.id) ?? null;
+            return {
+              teacher:{id:teacher.id,name:teacher.name},baseSalary,totalPresentDays,totalTransport,totalDeductions,
+              teachingHonorarium,monthlyMealAllowance,netSalary,tahfidzHonorarium,
+              combinedNet:tahfidzHonorarium === null ? null : netSalary + tahfidzHonorarium
+            };
+          })
+        });
       }
       const totalGross = items.reduce((sum, item) => sum + item.grossSalary, 0);
       const totalDeductions = items.reduce((sum, item) => sum + item.totalDeductions, 0);

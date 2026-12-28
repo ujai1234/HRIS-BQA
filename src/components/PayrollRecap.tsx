@@ -30,7 +30,7 @@ const YEAR_OPTIONS = [2024, 2025, 2026, 2027, 2028];
 
 export const PayrollRecap: React.FC = () => {
   const { 
-    calculateAllPayroll, 
+    calculateAllPayroll, currentRole, fetchTahfidzPayroll,
     selectedPeriod, 
     setSelectedPeriod 
   } = useHRIS();
@@ -45,6 +45,21 @@ export const PayrollRecap: React.FC = () => {
     (m) => m.label.toLowerCase() === periodParts[0]?.toLowerCase()
   )?.value || 9;
   const currentYearNum = parseInt(periodParts[1]) || 2026;
+
+  const [honorStatus,setHonorStatus] = useState('');
+  React.useEffect(() => {
+    if (currentRole !== 'ADMIN') return;
+    let active = true;
+    setHonorStatus('Memuat honor Tahfidz…');
+    fetchTahfidzPayroll(currentMonthNum,currentYearNum).then(data => {
+      if (active) setHonorStatus(data.apiStatus === 'connected' && data.period === selectedPeriod
+        ? 'Rekap Tahfidz terhubung untuk ' + selectedPeriod
+        : 'Rekap Tahfidz belum tersedia. Total belum lengkap.');
+    }).catch(() => {
+      if (active) setHonorStatus('Gagal memuat honor Tahfidz. Total belum lengkap.');
+    });
+    return () => { active = false; };
+  }, [currentRole,currentMonthNum,currentYearNum,selectedPeriod]);
 
   const handleMonthChange = (newMonthNum: number) => {
     const m = MONTH_OPTIONS.find((opt) => opt.value === newMonthNum);
@@ -147,7 +162,7 @@ export const PayrollRecap: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top Banner with Period Filter */}
+      {currentRole === 'ADMIN' && <p role="status" className="text-sm text-slate-600">{honorStatus}</p>}
       <div className="bg-white p-4 rounded-[16px] border border-slate-200 shadow-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-[12px] bg-slate-50 border border-slate-200 flex items-center justify-center text-[#163832] font-bold">

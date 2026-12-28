@@ -1397,7 +1397,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Ensure Tahfidz honor is also merged if available
         let tahfidzHonor = item.tahfidzHonorarium || 0;
         if (tahfidzPayroll && tahfidzPayroll.period === _period) {
-          const tItem = tahfidzPayroll.items.find((ti) => ti.teacherId === teacherId);
+          const matches = tahfidzPayroll.items.filter(ti => ti.teacherId === teacherId);
+          const tItem = matches.length === 1 ? matches[0] : undefined;
           if (tItem) tahfidzHonor = tItem.totalHonor;
         }
         return {
@@ -1562,7 +1563,8 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Merge tahfidz honorarium dynamically
     let tahfidzHonor = 0;
     if (tahfidzPayroll && tahfidzPayroll.period === _period && Array.isArray(tahfidzPayroll.items)) {
-      const tItem = tahfidzPayroll.items.find((ti) => ti.teacherId === teacher.id);
+      const matches = tahfidzPayroll.items.filter(ti => ti.teacherId === teacher.id);
+      const tItem = matches.length === 1 ? matches[0] : undefined;
       if (tItem) tahfidzHonor = tItem.totalHonor;
     }
     grossSalary += tahfidzHonor;
@@ -1796,10 +1798,13 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // ====== TAHFIDZ PAYROLL INTEGRATION ======
   const [tahfidzPayroll, setTahfidzPayroll] = useState<import('../types').TahfidzPayrollSummary | null>(null);
 
+  const honorRequest = React.useRef(0);
   const fetchTahfidzPayroll = async (bulan: number, tahun: number) => {
     if (!isAuthenticated || !currentUserId || currentRole !== 'ADMIN') {
       throw new Error('Rekap honor Tahfidz hanya dapat dibuka oleh Admin HRIS.');
     }
+    const revision = ++honorRequest.current;
+    setTahfidzPayroll(null);
     try {
       const response = await fetch(`/api/tahfidz/payroll?bulan=${bulan}&tahun=${tahun}`);
       if (response.status === 401 || response.status === 403) {
@@ -1807,7 +1812,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (!response.ok) throw new Error('Rekap honor Tahfidz belum bisa dimuat. Coba lagi.');
       const data = await response.json();
-      setTahfidzPayroll(data);
+      if (revision === honorRequest.current) setTahfidzPayroll(data);
       return data;
     } catch (error) {
       console.error('Failed to fetch Tahfidz payroll:', error);
@@ -1824,7 +1829,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         items: [],
         apiStatus: 'disconnected'
       };
-      setTahfidzPayroll(fallback);
+      if (revision === honorRequest.current) setTahfidzPayroll(fallback);
       return fallback;
     }
   };
