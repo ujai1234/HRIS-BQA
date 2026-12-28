@@ -22,3 +22,18 @@ coverage/
 *.db.auth-secret-v2*
 *.sqlite
 *.sqlite-*
+# Private data, local credentials and generated artifacts
+*.pem
+*.key
+*.p12
+*.pfx
+*.db*
+*.sqlite*
+*.bak
+*.sql.gz
+*.csv
+*.xlsx
+*.xls
+*.tsbuildinfo
+private-data/
+backups/

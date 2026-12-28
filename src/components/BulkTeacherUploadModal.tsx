@@ -70,42 +70,42 @@ export const BulkTeacherUploadModal: React.FC<BulkTeacherUploadModalProps> = ({ 
 
     const sampleRows = [
       [
-        'PBQ-2026-030',
-        'Ust. Ahmad Fathoni, M.Pd.',
-        'ahmad.fathoni@gmail.com',
+        'CONTOH-001',
+        'Pegawai Contoh 1',
+        'contoh1@example.invalid',
         'Guru Bahasa Arab & Tahfidz',
         'SMP',
         '850000',
         '40000',
         '10000',
         'GURU',
-        '081234567890',
+        '',
         ''
       ],
       [
-        'PBQ-2026-031',
-        'Usth. Siti Khodijah, S.Pd.I.',
-        'siti.khodijah@gmail.com',
+        'CONTOH-002',
+        'Pegawai Contoh 2',
+        'contoh2@example.invalid',
         'Guru Fiqih & Akhlaq',
         'MA',
         '800000',
         '40000',
         '10000',
         'GURU',
-        '082198765432',
+        '',
         ''
       ],
       [
-        'PBQ-2026-032',
-        'Ust. Muhammad Ridwan',
-        'ridwan.musyrif@gmail.com',
+        'CONTOH-003',
+        'Pegawai Contoh 3',
+        'contoh3@example.invalid',
         'Musyrif Asrama & Al-Qur\'an',
         'PESANTREN',
         '950000',
         '40000',
         '15000',
         'GURU',
-        '085612345678',
+        '',
         ''
       ]
     ];
