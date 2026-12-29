@@ -1,3 +1,4 @@
+import { FamilyReviewers } from './FamilyReviewers';
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Search, UserPlus, XCircle, Users, Link as LinkIcon, Trash2, CheckCircle2 } from 'lucide-react';
@@ -131,7 +132,9 @@ export const MasterParents: React.FC = () => {
   };
   const originalProfile = React.useRef<Record<string,string>>({});
   const revision = React.useRef(0);
+  const expiry = React.useRef<number | undefined>(undefined);
   const clearProfile = () => {
+    window.clearTimeout(expiry.current);
     revision.current++;
     previewVersion.current++;
     setDocumentPreview('');
@@ -142,7 +145,14 @@ export const MasterParents: React.FC = () => {
   React.useEffect(()=>{
     const hide=()=>{if(document.hidden) clearProfile();};
     document.addEventListener('visibilitychange',hide);
-    return ()=>document.removeEventListener('visibilitychange',hide);
+    window.addEventListener('pagehide',clearProfile);
+    return ()=>{
+      revision.current++;
+      previewVersion.current++;
+      window.clearTimeout(expiry.current);
+      window.removeEventListener('pagehide',clearProfile);
+      document.removeEventListener('visibilitychange',hide);
+    };
   },[]);
   const openEditModal = (parent: any) => {
     clearProfile();
@@ -153,16 +163,19 @@ export const MasterParents: React.FC = () => {
   const openPrivate = async () => {
     if(activeTab==='profile') return;
     const version=++revision.current;
+    const started=performance.now();
     try {
       const res=await fetch('/api/admin/parents/'+encodeURIComponent(selectedParent.id)+'/private',{cache:'no-store'});
       if(!res.ok) throw new Error();
       const data=await res.json();
       if(version!==revision.current || document.hidden) return;
+      const remaining=data.expiresIn-(performance.now()-started);
+      if(!Number.isFinite(remaining) || remaining<=0 || remaining>300000) throw new Error();
       const fields=Object.fromEntries(Object.keys(profileData).map(key=>[key,data[key]??''])) as typeof profileData;
       originalProfile.current=fields;
       setProfileData(fields);
       setActiveTab('profile');
-      window.setTimeout(()=>{if(version===revision.current) clearProfile();},300000);
+      expiry.current=window.setTimeout(clearProfile,remaining);
     } catch {toast.error('Perlu izin TU dan sesi login baru untuk membuka profil.');}
   };
 
@@ -284,6 +297,7 @@ export const MasterParents: React.FC = () => {
 
       {mainTab === 'parents' ? (
         <>
+          <FamilyReviewers />
           {/* Filter & Search */}
           <div className="flex items-center gap-3">
             <div className="relative flex-1 max-w-md">

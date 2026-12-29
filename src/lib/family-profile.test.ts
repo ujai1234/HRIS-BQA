@@ -9,7 +9,15 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import Database from 'better-sqlite3';
 import express from 'express';
-import { familyProfileRouter, verifiedFamilyId } from './family-profile';
+import { familyProfileRouter, remainingAccess, verifiedFamilyId } from './family-profile';
+
+test('privacy window counts from login for staff and guardians', () => {
+  assert.equal(remainingAccess(100, 100), 300000);
+  assert.equal(remainingAccess(100, 300099), 1);
+  assert.equal(remainingAccess(100, 300100), 0);
+  assert.equal(remainingAccess(100, 99), 0);
+  assert.equal(remainingAccess(NaN), 0);
+});
 
 const image =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jttkAAAAASUVORK5CYII=';
@@ -89,6 +97,7 @@ test('profile reads are scoped/minimized and saves change only explicitly suppli
     assert.equal((await call('/private?stale=1', 'wali-a')).status, 428);
     assert.equal((await call('/state?stale=1', 'wali-a')).status, 200);
     assert.equal((await call('/private', 'wali-a', { documents: { ktp: image } }, uri)).status, 503);
+    assert.equal((await call('/private', 'wali-a', { documents: { beasiswa: image } }, uri)).status, 503);
     assert.equal((await call('/private', 'pending-wali')).status, 403);
     const contact = await call('?parentId=profile-b', 'wali-a');
     assert.equal(contact.headers.get('cache-control'), 'private, no-store');

@@ -29,3 +29,13 @@ Folder lokal `private-data/` diabaikan Git dan Docker. Folder ini tidak dicadang
 Untuk instalasi yang seluruh isian lama profil wali merupakan data uji, gunakan Terminal HRIS di /app setelah deploy. Hentikan perubahan profil sementara. Jalankan sebelum migrasi enkripsi. Periksa jumlah profil dan kolom dengan `node build/clear-legacy-family.cjs --check`. Jika semua isian lama memang data uji, jalankan `node build/clear-legacy-family.cjs --clear` lalu ulangi pemeriksaan. Jangan jalankan perintah ini sebagai hook deploy.
 
 Perintah mengosongkan kolom profil dan gambar lama pada tabel parents. Semua nilai lama tanpa penanda bqa: dalam kolom tersebut diperlakukan sebagai data uji tanpa memeriksa tanggal. Akun, relasi, pembayaran dan nilai terenkripsi tetap ada. Salinan cadangan dan WAL tidak ikut dibersihkan.
+
+### Privasi keluarga Portal
+
+Tambahkan satu rahasia runtime HRIS, `PRIVACY_ENCRYPTION_KEY`, dari hasil `openssl rand -base64 32`. Cadangkan kunci terpisah dan pertahankan nilainya selama data digunakan. Pasang volume persisten di `/app/data`. Dokumen terenkripsi disimpan di subfolder `private-documents` di samping SQLite. Cadangkan database dan dokumen bersama.
+
+Unggahan otomatis tersedia saat kunci dan penyimpanan siap, maksimal 5 MiB per gambar. Instalasi lama dengan sakelar unggahan bernilai false tetap dijeda. Pertahankan lokasi kustom jika sudah berisi dokumen.
+
+Di Master Data Wali & Masukan, buka Izin TU untuk profil keluarga. Admin aktif dapat memberi izin ke admin aktif lain dalam lima menit pertama setelah login. Izin mencakup semua keluarga. Daftar izin lama dari environment tidak diimpor. Pemberian dan pencabutan manual tercatat. Nonaktif atau perubahan peran mencabut izin.
+
+Data lama tidak otomatis dihapus atau dienkripsi. Periksa jumlah kolom lama dengan `node build/clear-legacy-family.cjs --check`. Gunakan `--clear` hanya jika seluruh kolom lama berisi data uji. Untuk data nyata, cadangkan dahulu dan gunakan `node build/migrate-family.cjs --check` lalu `--apply`.

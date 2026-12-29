@@ -1,6 +1,7 @@
+import { setupReviewers, canReview, setReviewer } from './src/lib/family-reviewers';
 import { profileChanges, teacherChanges, validTeacherPassword, validTeacherRole } from './src/lib/teacher-update';
 import { audit, reveal, saveFamily } from './src/lib/family-vault';
-import { familyProfileRouter, staffTextPatch, readFamily, recent } from './src/lib/family-profile';
+import { familyProfileRouter, staffTextPatch, readFamily, recent, remainingAccess } from './src/lib/family-profile';
 import { miniReportStaffRouter, miniReportStore } from './src/lib/mini-report';
 import { initializeAdmin } from './src/lib/initial-admin';
 import { readGuardianTahfidz } from './src/lib/guardian-tahfidz-client';
@@ -3335,14 +3336,32 @@ async function startServer() {
     }
   });
 
+  setupReviewers(sqliteDb);
+  app.get('/api/admin/family-reviewers', requireStaff, requireAdmin, (req:any, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const rows = sqliteDb.prepare(`SELECT t.id, t.name, t.unit, t.id=? AS self,
+      r.teacher_id IS NOT NULL AS enabled FROM teachers t
+      LEFT JOIN family_reviewers r ON r.teacher_id=t.id
+      WHERE t.role='ADMIN' AND t.is_active=1 ORDER BY t.name`).all(req.staff.id);
+    res.json(rows);
+  });
+  app.put('/api/admin/family-reviewers/:id', requireStaff, requireAdmin, (req:any, res) => {
+    const origin = req.get('origin');
+    if (!origin || ![process.env.APP_URL,'https://hris.baitulquranalikhwan.cloud'].includes(origin))
+      return res.sendStatus(403);
+    if (!recent(res.locals.staffLogin)) return res.sendStatus(428);
+    if (!req.is('application/json') || typeof req.body?.enabled !== 'boolean') return res.sendStatus(400);
+    if (!setReviewer(sqliteDb, req.staff.id, req.params.id, req.body.enabled)) return res.sendStatus(403);
+    res.sendStatus(204);
+  });
+
   // Administrators can manage relationships without seeing family documents.
   app.get('/api/admin/parents/:id/private',requireStaff,requireAdmin,(req:any,res)=>{
     res.set('Cache-Control','private, no-store');
     const actor=req.staff.id;
     const id=req.params.id;
-    const allowed=(process.env.PRIVATE_TU_IDS || '').split(',').map(value=>value.trim()).filter(Boolean);
     if(req.get('origin') && ![process.env.APP_URL,'https://hris.baitulquranalikhwan.cloud'].includes(req.get('origin'))) return res.sendStatus(403);
-    if(!allowed.includes(actor)) return res.sendStatus(403);
+    if(!canReview(sqliteDb,actor)) return res.sendStatus(403);
     if(!recent(res.locals.staffLogin)) return res.sendStatus(428);
     try {
       if(req.query.document!==undefined) {
@@ -3358,13 +3377,13 @@ async function startServer() {
         return res.json({data:value});
       }
       const data={...readFamily(sqliteDb,id,actor,'contact'),...readFamily(sqliteDb,id,actor,'private')};
-      res.json(data);
+      res.json({...data, expiresIn: remainingAccess(res.locals.staffLogin)});
     } catch {res.status(503).json({error:'Profil tidak tersedia.'});}
   });
   app.put('/api/admin/parents/:id',requireStaff,requireAdmin,async(req:any,res)=>{
     const actor=req.staff.id;
     const permitted=()=>recent(res.locals.staffLogin) &&
-      (process.env.PRIVATE_TU_IDS || '').split(',').map(value=>value.trim()).includes(actor);
+      canReview(sqliteDb,actor);
     if(!permitted() || !req.is('application/json') || ![process.env.APP_URL,'https://hris.baitulquranalikhwan.cloud'].filter(Boolean).includes(req.get('origin'))) return res.sendStatus(403);
     const fields=staffTextPatch(req.body);
     if(!fields) return res.sendStatus(400);

@@ -9,7 +9,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve, isAbsolute } from 'node:path';
+import { dirname, join, resolve, isAbsolute } from 'node:path';
 import sharp from 'sharp';
 
 type DB = Database.Database;
@@ -76,7 +76,7 @@ function checkKey(db: DB) {
     );
 }
 function folder() {
-  const path = process.env.PRIVATE_DOCUMENT_PATH || '';
+  const path = process.env.PRIVATE_DOCUMENT_PATH || join(dirname(resolve(process.env.DATABASE_URL || 'sqlite.db')), 'private-documents');
   if (
     !isAbsolute(path) ||
     resolve(path) === '/' ||
@@ -100,7 +100,7 @@ function limit() {
   return mb * 1024 * 1024;
 }
 export function uploadReady(db: DB) {
-  if (process.env.PRIVATE_DOCUMENT_UPLOAD_ENABLED !== 'true') return false;
+  if ((process.env.PRIVATE_DOCUMENT_UPLOAD_ENABLED ?? 'true') !== 'true') return false;
   try {
     limit();
     folder();
@@ -170,7 +170,7 @@ export async function saveFamily(
       continue;
     }
     const doc = documentColumn(column);
-    if (doc && column !== 'scholarship_doc_url' && !migration && !uploadReady(db)) throw new PrivacyError();
+    if (doc && !migration && !uploadReady(db)) throw new PrivacyError();
     const plain = doc ? await cleanImage(value) : Buffer.from(value);
     const sealed = seal(id, column, plain);
     if (!open(id, column, sealed).equals(plain)) throw new PrivacyError();

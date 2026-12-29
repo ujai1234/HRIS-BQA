@@ -94,9 +94,13 @@ export function staffTextPatch(raw: unknown) {
   return fields.size ? fields : null;
 }
 
+export function remainingAccess(time: number, now = Date.now()) {
+  const age = now - time;
+  return age >= 0 && age < 300000 ? 300000 - age : 0;
+}
+
 export function recent(time: number) {
-  const age = Date.now() - time;
-  return age >= 0 && age < 300000;
+  return remainingAccess(time) > 0;
 }
 
 export function readFamily(db: Database.Database, id: string, actor: string, section: 'contact' | 'private') {
@@ -153,7 +157,7 @@ export function familyProfileRouter(
       const phone = reveal(id, 'phone', row.phone)?.replace(/[^0-9]/g, '') || '';
       return res.json({
         suffix: phone.length > 6 ? phone.slice(-4) : null,
-        expiresIn: recent(res.locals.loginTime) ? 300000 - (Date.now() - res.locals.loginTime) : 0,
+        expiresIn: remainingAccess(res.locals.loginTime),
       });
     }
     if (!recent(res.locals.loginTime))
