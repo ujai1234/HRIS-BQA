@@ -37,3 +37,6 @@ coverage/
 *.tsbuildinfo
 private-data/
 backups/
+
+private-documents/
+data/private-documents/

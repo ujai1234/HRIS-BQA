@@ -22,7 +22,7 @@ export const MasterParents: React.FC = () => {
   // Profile Form State
   const [profileData, setProfileData] = useState({
     nik: '', kkNumber: '', phone: '', address: '', job: '', income: '', vehicle: '', homeOwnership: '',
-    scholarshipType: '', ktpUrl: '', kkUrl: '', scholarshipDocUrl: ''
+    scholarshipType: ''
   });
 
   // Relation State
@@ -117,25 +117,53 @@ export const MasterParents: React.FC = () => {
     fetchFeedbacks();
   }, []);
 
+  const [documentPreview,setDocumentPreview]=useState('');
+  const previewVersion=React.useRef(0);
+  const openDocument=async(kind:string)=>{
+    const request=++previewVersion.current;
+    setDocumentPreview('');
+    try {
+      const res=await fetch('/api/admin/parents/'+encodeURIComponent(selectedParent.id)+'/private?document='+kind,{cache:'no-store'});
+      if(!res.ok) throw new Error();
+      const {data}=await res.json();
+      if(request===previewVersion.current && !document.hidden) setDocumentPreview(data);
+    } catch {toast.error('Dokumen belum tersedia atau sesi akses berakhir.');}
+  };
+  const originalProfile = React.useRef<Record<string,string>>({});
+  const revision = React.useRef(0);
+  const clearProfile = () => {
+    revision.current++;
+    previewVersion.current++;
+    setDocumentPreview('');
+    originalProfile.current = {};
+    setProfileData(previous=>Object.fromEntries(Object.keys(previous).map(k=>[k,''])) as typeof previous);
+    setActiveTab('students');
+  };
+  React.useEffect(()=>{
+    const hide=()=>{if(document.hidden) clearProfile();};
+    document.addEventListener('visibilitychange',hide);
+    return ()=>document.removeEventListener('visibilitychange',hide);
+  },[]);
   const openEditModal = (parent: any) => {
+    clearProfile();
     setSelectedParent(parent);
-    setProfileData({
-      nik: parent.nik || '',
-      kkNumber: parent.kkNumber || '',
-      phone: parent.phone || '',
-      address: parent.address || '',
-      job: parent.job || '',
-      income: parent.income || '',
-      vehicle: parent.vehicle || '',
-      homeOwnership: parent.homeOwnership || '',
-      scholarshipType: parent.scholarshipType || '',
-      ktpUrl: parent.ktpUrl || '',
-      kkUrl: parent.kkUrl || '',
-      scholarshipDocUrl: parent.scholarshipDocUrl || ''
-    });
     fetchLinkedStudents(parent.id);
-    setActiveTab('profile');
     setShowModal(true);
+  };
+  const openPrivate = async () => {
+    if(activeTab==='profile') return;
+    const version=++revision.current;
+    try {
+      const res=await fetch('/api/admin/parents/'+encodeURIComponent(selectedParent.id)+'/private',{cache:'no-store'});
+      if(!res.ok) throw new Error();
+      const data=await res.json();
+      if(version!==revision.current || document.hidden) return;
+      const fields=Object.fromEntries(Object.keys(profileData).map(key=>[key,data[key]??''])) as typeof profileData;
+      originalProfile.current=fields;
+      setProfileData(fields);
+      setActiveTab('profile');
+      window.setTimeout(()=>{if(version===revision.current) clearProfile();},300000);
+    } catch {toast.error('Perlu izin TU dan sesi login baru untuk membuka profil.');}
   };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
@@ -144,10 +172,12 @@ export const MasterParents: React.FC = () => {
       const res = await fetch(`/api/admin/parents/${selectedParent.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(profileData)
+        body: JSON.stringify(Object.fromEntries(Object.entries(profileData)
+          .filter(([key,value])=>!key.endsWith('Url') && originalProfile.current[key]!==value)))
       });
       if (res.ok) {
         toast.success('Profil wali berhasil diperbarui');
+        originalProfile.current=profileData;
         fetchParents();
       } else {
         toast.error('Gagal memperbarui profil');
@@ -207,7 +237,7 @@ export const MasterParents: React.FC = () => {
 
   const filteredParents = parents.filter(p => 
     p.userId?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    p.phone?.includes(searchTerm) || p.accountEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    p.accountEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     p.accountName?.toLowerCase().includes(searchTerm.toLowerCase()) || p.portalLinkNis?.includes(searchTerm)
   );
 
@@ -260,7 +290,7 @@ export const MasterParents: React.FC = () => {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input 
                 type="text" 
-                placeholder="Cari nama, email, NIS pengajuan, atau No. HP..."
+                placeholder="Cari nama, email atau NIS pengajuan..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-[#121f1a] border border-slate-200 dark:border-emerald-900/40 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 dark:text-emerald-100 outline-none"
@@ -275,20 +305,17 @@ export const MasterParents: React.FC = () => {
                 <thead className="bg-slate-50 dark:bg-[#0f1a15] text-slate-500 dark:text-emerald-400/80 border-b border-slate-200 dark:border-emerald-900/40">
                   <tr>
                     <th className="px-6 py-4 font-semibold">Akun Wali</th>
-                    <th className="px-6 py-4 font-semibold">NIK</th>
-                    <th className="px-6 py-4 font-semibold">No. HP</th>
-                    <th className="px-6 py-4 font-semibold">Alamat</th>
                     <th className="px-6 py-4 font-semibold text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-emerald-900/40">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-8 text-center text-slate-500">Memuat data...</td>
+                      <td colSpan={2} className="px-6 py-8 text-center text-slate-500">Memuat data...</td>
                     </tr>
                   ) : filteredParents.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-8 text-center text-slate-500">Belum ada data wali santri.</td>
+                      <td colSpan={2} className="px-6 py-8 text-center text-slate-500">Belum ada data wali santri.</td>
                     </tr>
                   ) : (
                     filteredParents.map((parent) => (
@@ -298,9 +325,6 @@ export const MasterParents: React.FC = () => {
                           {parent.accountEmail && <div className="text-xs">{parent.accountEmail}</div>}
                           {parent.portalLinkNis && <div className="text-xs font-bold text-amber-700">Verifikasi TU · NIS {parent.portalLinkNis}</div>}
                         </td>
-                        <td className="px-6 py-4 font-mono text-xs text-slate-600 dark:text-emerald-300/80">{parent.nik || '-'}</td>
-                        <td className="px-6 py-4 text-slate-600 dark:text-emerald-100">{parent.phone || '-'}</td>
-                        <td className="px-6 py-4 text-slate-600 dark:text-emerald-100 truncate max-w-xs">{parent.address || '-'}</td>
                         <td className="px-6 py-4 text-right">
                           <button onClick={() => openEditModal(parent)} className="text-emerald-600 hover:text-emerald-700 font-medium text-xs bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition-colors">Edit / Relasi</button>
                         </td>
@@ -384,7 +408,7 @@ export const MasterParents: React.FC = () => {
                 <h3 className="font-bold text-slate-800 dark:text-emerald-50 text-lg">Kelola Wali Santri</h3>
                 <p className="text-sm text-slate-500 dark:text-emerald-400/80">User ID: {selectedParent?.userId}</p>
               </div>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 bg-white dark:bg-[#121f1a] p-2 rounded-full shadow-sm border border-slate-200 dark:border-emerald-900/40">
+              <button onClick={() => {clearProfile();setShowModal(false);}} className="text-slate-400 hover:text-slate-600 bg-white dark:bg-[#121f1a] p-2 rounded-full shadow-sm border border-slate-200 dark:border-emerald-900/40">
                 <XCircle className="w-5 h-5" />
               </button>
             </div>
@@ -392,13 +416,13 @@ export const MasterParents: React.FC = () => {
             {/* Tabs */}
             <div className="flex border-b border-slate-200 dark:border-emerald-900/40 px-5 pt-2 bg-slate-50 dark:bg-[#0f1a15]/50 dark:bg-[#0f1a15]/50">
               <button 
-                onClick={() => setActiveTab('profile')}
+                onClick={openPrivate}
                 className={`px-5 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'profile' ? 'border-emerald-600 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
               >
                 Profil Wali
               </button>
               <button 
-                onClick={() => setActiveTab('students')}
+                onClick={clearProfile}
                 className={`px-5 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'students' ? 'border-emerald-600 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
               >
                 Santri Terhubung
@@ -455,50 +479,14 @@ export const MasterParents: React.FC = () => {
                   </div>
                   <div className="pt-4 border-t border-slate-200 dark:border-emerald-900/40">
                     <h4 className="text-sm font-bold text-slate-800 dark:text-emerald-50 mb-3">Dokumen Berkas Wali</h4>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {/* KTP */}
-                      <div className="space-y-2">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-emerald-300/80">Foto KTP</label>
-                        {profileData.ktpUrl ? (
-                          <div className="border border-slate-200 dark:border-emerald-900/40 rounded-lg overflow-hidden bg-slate-50 dark:bg-black/20 aspect-video flex items-center justify-center relative group">
-                            <img src={profileData.ktpUrl} alt="KTP" className="max-h-full max-w-full object-contain" />
-                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                              <a href={profileData.ktpUrl} target="_blank" rel="noreferrer" className="text-white text-xs font-semibold px-3 py-1.5 bg-emerald-600 rounded-md">Buka Gambar</a>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="border border-dashed border-slate-300 dark:border-emerald-900/40 rounded-lg p-4 text-center text-xs text-slate-400 bg-slate-50 dark:bg-black/10">Belum diunggah</div>
-                        )}
-                      </div>
-                      {/* KK */}
-                      <div className="space-y-2">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-emerald-300/80">Foto KK</label>
-                        {profileData.kkUrl ? (
-                          <div className="border border-slate-200 dark:border-emerald-900/40 rounded-lg overflow-hidden bg-slate-50 dark:bg-black/20 aspect-video flex items-center justify-center relative group">
-                            <img src={profileData.kkUrl} alt="KK" className="max-h-full max-w-full object-contain" />
-                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                              <a href={profileData.kkUrl} target="_blank" rel="noreferrer" className="text-white text-xs font-semibold px-3 py-1.5 bg-emerald-600 rounded-md">Buka Gambar</a>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="border border-dashed border-slate-300 dark:border-emerald-900/40 rounded-lg p-4 text-center text-xs text-slate-400 bg-slate-50 dark:bg-black/10">Belum diunggah</div>
-                        )}
-                      </div>
-                      {/* Scholarship Doc */}
-                      <div className="space-y-2">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-emerald-300/80">Dokumen Beasiswa</label>
-                        {profileData.scholarshipDocUrl ? (
-                          <div className="border border-slate-200 dark:border-emerald-900/40 rounded-lg overflow-hidden bg-slate-50 dark:bg-black/20 aspect-video flex items-center justify-center relative group">
-                            <img src={profileData.scholarshipDocUrl} alt="Beasiswa" className="max-h-full max-w-full object-contain" />
-                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                              <a href={profileData.scholarshipDocUrl} target="_blank" rel="noreferrer" className="text-white text-xs font-semibold px-3 py-1.5 bg-emerald-600 rounded-md">Buka Gambar</a>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="border border-dashed border-slate-300 dark:border-emerald-900/40 rounded-lg p-4 text-center text-xs text-slate-400 bg-slate-50 dark:bg-black/10">Belum diunggah</div>
-                        )}
-                      </div>
+                    <div className="flex flex-wrap gap-4">
+                      {Object.entries({ktp:'KTP wali',kk:'Kartu keluarga',beasiswa:'Bukti beasiswa'}).map(([kind,label])=>
+                        <button key={kind} type="button" className="text-emerald-700 underline" onClick={()=>openDocument(kind)}>Lihat {label}</button>)}
                     </div>
+                    {documentPreview && <div>
+                      <button type="button" onClick={()=>setDocumentPreview('')}>Tutup pratinjau</button>
+                      <img alt="Dokumen keluarga" className="max-w-full max-h-96 object-contain" src={documentPreview}/>
+                    </div>}
                   </div>
                 </form>
               ) : (
@@ -586,7 +574,7 @@ export const MasterParents: React.FC = () => {
             {/* Modal Footer */}
             {activeTab === 'profile' && (
               <div className="p-5 border-t border-slate-200 dark:border-emerald-900/40 flex justify-end gap-3 bg-slate-50 dark:bg-[#0f1a15]">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-emerald-300 dark:hover:bg-emerald-900/40 rounded-lg transition-colors">Batal</button>
+                <button type="button" onClick={() => {clearProfile();setShowModal(false);}} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-emerald-300 dark:hover:bg-emerald-900/40 rounded-lg transition-colors">Batal</button>
                 <button type="submit" form="profileForm" className="px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors shadow-sm flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4" /> Simpan Profil
                 </button>

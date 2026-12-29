@@ -14,6 +14,7 @@ RUN npm ci --legacy-peer-deps --include=dev
 # Copy only the files needed to build the app. Runtime data stays on its volume.
 COPY index.html server.ts tsconfig.json vite.config.ts drizzle.config.ts ./
 COPY src/ ./src/
+COPY scripts/migrate-family.ts ./scripts/migrate-family.ts
 COPY public/ ./public/
 
 # Build frontend and backend server bundle

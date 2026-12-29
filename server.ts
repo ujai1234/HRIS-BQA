@@ -1,5 +1,6 @@
 import { profileChanges, teacherChanges, validTeacherPassword, validTeacherRole } from './src/lib/teacher-update';
-import { familyProfileRouter } from './src/lib/family-profile';
+import { audit, reveal, saveFamily } from './src/lib/family-vault';
+import { familyProfileRouter, staffTextPatch, readFamily, recent } from './src/lib/family-profile';
 import { miniReportStaffRouter, miniReportStore } from './src/lib/mini-report';
 import { initializeAdmin } from './src/lib/initial-admin';
 import { readGuardianTahfidz } from './src/lib/guardian-tahfidz-client';
@@ -21,7 +22,7 @@ import cors from 'cors';
 
 import { db, sqliteDb } from './src/db';
 import * as schema from './src/db/schema';
-import { eq, and, or, inArray, desc, asc, gte, lt, ne, getTableColumns } from 'drizzle-orm';
+import { eq, and, or, inArray, desc, asc, gte, lt, ne } from 'drizzle-orm';
 import { calculateLatePenalty, getWibClock, validateScheduleTimeWindow } from './src/utils/formatters';
 import { toNodeHandler } from "better-auth/node";
 import { auth, isPortalOrigin, portalAuth, portalGoogleEnabled } from "./src/lib/auth";
@@ -70,6 +71,9 @@ async function startServer() {
   }));
   app.use('/api/finance', express.json({limit:'32kb'}), ((err, _req, res, _next) => {
     res.status(err.status === 413 ? 413 : 400).json({error:'Periksa ukuran dan format JSON.'});
+  }) as import('express').ErrorRequestHandler);
+  app.use(['/api/portal/family-profile','/api/admin/parents'],express.json({limit:'6mb'}),((error,_req,res,_next)=>{
+    res.status(error.status===413?413:400).json({error:'Periksa ukuran dan format data.'});
   }) as import('express').ErrorRequestHandler);
   app.use(express.json({ limit: '10mb' }));
   app.use('/api', (_req, res, next) => {
@@ -123,6 +127,7 @@ async function startServer() {
         columns: { id: true },
       });
       req.authenticatedParent = parent || { id: session.user.id, isNew: true };
+      res.locals.loginTime = new Date(session.session.createdAt).getTime();
       req.authenticatedUserId = session.user.id;
       next();
     } catch (error) {
@@ -336,7 +341,7 @@ async function startServer() {
       const feedbacks = await db.query.parentFeedbacks.findMany({
         orderBy: (f, { desc }) => [desc(f.createdAt)]
       });
-      const allParents = await db.query.parents.findMany();
+      const allParents = await db.query.parents.findMany({columns:{id:true,userId:true}});
       const allUsers = await db.query.user.findMany();
       
       const enrichedFeedbacks = feedbacks.map(fb => {
@@ -920,6 +925,7 @@ async function startServer() {
         ? await db.query.teachers.findFirst({ where: eq(schema.teachers.id, user.teacherId) })
         : null;
       if (!teacher?.isActive) return res.status(403).json({ error: 'Akun pegawai tidak aktif atau belum terhubung.' });
+      res.locals.staffLogin = new Date(session.session.createdAt).getTime();
       req.staff = teacher;
       next();
     } catch (error) {
@@ -3163,7 +3169,7 @@ async function startServer() {
   app.get('/api/parents', requireStaff, requireAdmin, async (req, res) => {
     try {
       const allParents = await db.select({
-        ...getTableColumns(schema.parents), accountEmail: schema.user.email, accountName: schema.user.name,
+        id:schema.parents.id,userId:schema.parents.userId,portalLinkNis:schema.parents.portalLinkNis, accountEmail: schema.user.email, accountName: schema.user.name,
       }).from(schema.parents).leftJoin(schema.user, eq(schema.parents.userId, schema.user.id));
       res.json(allParents);
     } catch (error) {
@@ -3329,24 +3335,43 @@ async function startServer() {
     }
   });
 
-  function parentProfileFields(body: any) {
-    const limits = { nik: 32, kkNumber: 32, phone: 50, address: 1000, job: 120, income: 120,
-      vehicle: 120, homeOwnership: 120, scholarshipType: 120, ktpUrl: 1800000, kkUrl: 1800000, scholarshipDocUrl: 1800000 };
-    const entries = Object.entries(limits).filter(([key]) => body?.[key] !== undefined);
-    for (const [key, limit] of entries) {
-      const value = body[key];
-      if (typeof value !== 'string' || value.length > limit ||
-          (key.endsWith('Url') && value && !isPortalImage(value))) return null;
-    }
-    return Object.fromEntries(entries.map(([key]) => [key, body[key]]));
-  }
-
-  app.put('/api/admin/parents/:id', requireStaff, requireAdmin, async (req, res) => {
-    const input = parentProfileFields(req.body);
-    if (!input) return res.status(400).json({ error: 'Data profil atau lampiran tidak valid.' });
-    const row = db.update(schema.parents).set(input).where(eq(schema.parents.id, req.params.id)).returning().get();
-    if (!row) return res.status(404).json({ error: 'Wali tidak ditemukan.' });
-    res.json({ data: row });
+  // Administrators can manage relationships without seeing family documents.
+  app.get('/api/admin/parents/:id/private',requireStaff,requireAdmin,(req:any,res)=>{
+    res.set('Cache-Control','private, no-store');
+    const actor=req.staff.id;
+    const id=req.params.id;
+    const allowed=(process.env.PRIVATE_TU_IDS || '').split(',').map(value=>value.trim()).filter(Boolean);
+    if(req.get('origin') && ![process.env.APP_URL,'https://hris.baitulquranalikhwan.cloud'].includes(req.get('origin'))) return res.sendStatus(403);
+    if(!allowed.includes(actor)) return res.sendStatus(403);
+    if(!recent(res.locals.staffLogin)) return res.sendStatus(428);
+    try {
+      if(req.query.document!==undefined) {
+        const kind=req.query.document;
+        const columns:Record<string,string>={ktp:'ktp_url',kk:'kk_url',beasiswa:'scholarship_doc_url'};
+        if(typeof kind!=='string'|| !Object.hasOwn(columns,kind)) return res.sendStatus(400);
+        const col=columns[kind];
+        const row=sqliteDb.prepare('SELECT '+col+' AS value FROM parents WHERE id=?').get(id) as {value:string|null}|undefined;
+        if(!row?.value) return res.sendStatus(404);
+        const value=reveal(id,col,row.value);
+        if(!isPortalImage(value)) return res.sendStatus(404);
+        audit(sqliteDb,actor,id,'review:'+kind);
+        return res.json({data:value});
+      }
+      const data={...readFamily(sqliteDb,id,actor,'contact'),...readFamily(sqliteDb,id,actor,'private')};
+      res.json(data);
+    } catch {res.status(503).json({error:'Profil tidak tersedia.'});}
+  });
+  app.put('/api/admin/parents/:id',requireStaff,requireAdmin,async(req:any,res)=>{
+    const actor=req.staff.id;
+    const permitted=()=>recent(res.locals.staffLogin) &&
+      (process.env.PRIVATE_TU_IDS || '').split(',').map(value=>value.trim()).includes(actor);
+    if(!permitted() || !req.is('application/json') || ![process.env.APP_URL,'https://hris.baitulquranalikhwan.cloud'].filter(Boolean).includes(req.get('origin'))) return res.sendStatus(403);
+    const fields=staffTextPatch(req.body);
+    if(!fields) return res.sendStatus(400);
+    try {
+      await saveFamily(sqliteDb,req.params.id,actor,fields,permitted);
+      res.json({success:true});
+    } catch {res.sendStatus(503);}
   });
 
   app.put('/api/students/:id', requireStaff, requireAdmin, async (req, res) => {

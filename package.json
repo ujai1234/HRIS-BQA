@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=build/server.cjs",
+    "build": "vite build && esbuild server.ts scripts/migrate-family.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outdir=build --entry-names=[name] --out-extension:.js=.cjs",
     "start": "node build/server.cjs",
     "db:push": "drizzle-kit push --config=drizzle.config.ts",
     "preview": "vite preview",
@@ -43,6 +43,7 @@
     "react-dom": "^19.0.1",
     "react-is": "^19.2.8",
     "recharts": "^3.10.1",
+    "sharp": "^0.34.5",
     "sonner": "^2.0.8",
     "vite": "^6.2.3",
     "xlsx": "^0.18.5"
