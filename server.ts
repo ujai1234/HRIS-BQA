@@ -531,20 +531,23 @@ async function startServer() {
    */
   app.get('/api/tahfidz/payroll', requireStaff, requireAdmin, async (req, res) => {
     try {
+      res.set('Cache-Control', 'private, no-store');
       const { bulan, tahun } = req.query;
       if (typeof bulan !== 'string' || !/^(0?[1-9]|1[0-2])$/.test(bulan) || typeof tahun !== 'string' || !/^20\d{2}$/.test(tahun)) {
         return res.status(400).json({ error: 'Parameter bulan dan tahun diperlukan' });
       }
 
       const result = await loadTahfidzHonor(bulan,tahun);
-      if (!result) return res.status(503).json({error:'Integrasi honor belum dikonfigurasi.'});
+      if (!result) return res.status(503).json({error:'Integrasi honor belum dikonfigurasi.',reason:'missing_key',apiStatus:'disconnected'});
       const {payrollData,mappedItems} = result;
       if (req.query.view === 'finance') {
         return res.json({items:mappedItems.map(({teacherId,totalHonor}) => ({teacherId,totalHonor}))});
       }
       res.json({ ...payrollData, items: mappedItems, apiStatus: 'connected' });
-    } catch {
-      res.status(503).json({error:'Rekap honor Tahfidz belum tersedia.',apiStatus:'disconnected'});
+    } catch (error) {
+      const reason = error instanceof HonorError ? error.reason :
+        error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'unavailable';
+      res.status(503).json({error:'Rekap honor Tahfidz belum tersedia.',reason,apiStatus:'disconnected'});
     }
   });
 

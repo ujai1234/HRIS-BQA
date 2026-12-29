@@ -342,6 +342,7 @@ export interface TahfidzPayrollSummary {
   generatedDate: string;
   items: TahfidzPayrollItem[];
   apiStatus: 'connected' | 'disconnected' | 'loading';
+  failureMessage?: string;
 }
 
 // ====== EXPENSE REPORT INTEGRATION ======

@@ -1,3 +1,4 @@
+import { honorMessage } from '../lib/honor-status';
 import type { ExamWeekday } from '../lib/exam-weekday';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { toast } from 'sonner';
@@ -1805,19 +1806,20 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const revision = ++honorRequest.current;
     setTahfidzPayroll(null);
+    let failureMessage = honorMessage(0);
     try {
-      const response = await fetch(`/api/tahfidz/payroll?bulan=${bulan}&tahun=${tahun}`);
-      if (response.status === 401 || response.status === 403) {
-        throw new Error('Sesi Admin HRIS tidak valid. Masuk kembali untuk membuka rekap honor.');
+      const response = await fetch(`/api/tahfidz/payroll?bulan=${bulan}&tahun=${tahun}`, {
+        cache: 'no-store', signal: AbortSignal.timeout(12000),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.apiStatus !== 'connected' || !Array.isArray(data.items)) {
+        failureMessage = honorMessage(response.status, response.ok ? 'invalid_response' : data?.reason);
+        throw new Error('Payroll unavailable');
       }
-      if (!response.ok) throw new Error('Rekap honor Tahfidz belum bisa dimuat. Coba lagi.');
-      const data = await response.json();
       if (revision === honorRequest.current) setTahfidzPayroll(data);
       return data;
     } catch (error) {
-      console.error('Failed to fetch Tahfidz payroll:', error);
-      toast.error(error instanceof Error && error.message.startsWith('Sesi Admin')
-        ? error.message : 'Rekap honor Tahfidz belum bisa dimuat. Coba lagi.');
+      if (error instanceof Error && error.name === 'TimeoutError') failureMessage = honorMessage(0, 'timeout');
       const fallback: import('../types').TahfidzPayrollSummary = {
         period: `${bulan}/${tahun}`,
         totalUstadz: 0,
@@ -1827,7 +1829,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
         totalHonor: 0,
         generatedDate: new Date().toISOString(),
         items: [],
-        apiStatus: 'disconnected'
+        apiStatus: 'disconnected', failureMessage
       };
       if (revision === honorRequest.current) setTahfidzPayroll(fallback);
       return fallback;

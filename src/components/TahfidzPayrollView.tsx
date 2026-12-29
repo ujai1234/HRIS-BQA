@@ -41,7 +41,8 @@ export const TahfidzPayrollView: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState<number>(initMonth);
   const [selectedYear, setSelectedYear] = useState<number>(initYear);
   const [isFetching, setIsFetching] = useState(false);
-  const [isConnected, setIsConnected] = useState(false);
+  const request = React.useRef(0);
+  const isConnected = tahfidzPayroll?.apiStatus === 'connected' && tahfidzPayroll.period === selectedPeriod;
 
   // Sync state if selectedPeriod in context changes externally
   useEffect(() => {
@@ -69,15 +70,14 @@ export const TahfidzPayrollView: React.FC = () => {
   };
 
   const loadData = async () => {
+    const revision = ++request.current;
     setIsFetching(true);
     try {
-      const data = await fetchTahfidzPayroll(selectedMonth, selectedYear);
-      setIsConnected(data?.apiStatus === 'connected');
-    } catch (error) {
-      setIsConnected(false);
-      console.error(error);
+      await fetchTahfidzPayroll(selectedMonth, selectedYear);
+    } catch {
+      // Access may have changed while switching periods.
     } finally {
-      setIsFetching(false);
+      if (revision === request.current) setIsFetching(false);
     }
   };
 
@@ -311,7 +311,7 @@ export const TahfidzPayrollView: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {(isFetching || !isConnected || !tahfidzPayroll?.items.length) && (
                 <tr><td colSpan={5} className="px-5 py-6 text-center text-slate-600" role="status">
-                  {isFetching ? 'Memuat rekap honor…' : !isConnected ? 'Rekap honor belum bisa dimuat.' : 'Tidak ada catatan honor untuk periode ini.'}
+                  {isFetching ? 'Memuat rekap honor…' : !isConnected ? (tahfidzPayroll?.failureMessage || 'Rekap honor belum bisa dimuat.') : 'Tidak ada catatan honor untuk periode ini.'}
                 </td></tr>
               )}
               {isConnected && !isFetching && tahfidzPayroll?.items.map((item, idx) => (

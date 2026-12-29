@@ -54,7 +54,7 @@ export const PayrollRecap: React.FC = () => {
     fetchTahfidzPayroll(currentMonthNum,currentYearNum).then(data => {
       if (active) setHonorStatus(data.apiStatus === 'connected' && data.period === selectedPeriod
         ? 'Rekap Tahfidz terhubung untuk ' + selectedPeriod
-        : 'Rekap Tahfidz belum tersedia. Total belum lengkap.');
+        : (data.failureMessage || 'Rekap Tahfidz belum tersedia.') + ' Total belum lengkap.');
     }).catch(() => {
       if (active) setHonorStatus('Gagal memuat honor Tahfidz. Total belum lengkap.');
     });
