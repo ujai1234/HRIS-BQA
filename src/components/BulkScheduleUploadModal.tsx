@@ -25,6 +25,8 @@ interface BulkScheduleUploadModalProps {
 
 interface ParsedScheduleRow {
   rowNum: number;
+  existingId?: string | null;
+  replace?: boolean;
   nip: string; // Used to find teacherId
   teacherName?: string;
   teacherId?: string;
@@ -87,7 +89,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
 
   const processRawMatrix = (rows: unknown[][], expectedUnit?: string) => {
     try {
-      const parsed = parseScheduleSheet(rows, teachers.filter(t => t.isActive && !t.role.startsWith('STAFF')), schedules, expectedUnit);
+      const parsed = parseScheduleSheet(rows, teachers.filter(t => t.isActive && !t.role.startsWith('STAFF')), schedules, expectedUnit, true);
       if (parsed.length > 1000) throw new Error('Maksimal 1.000 jadwal per impor.');
       setParsedRows(parsed);
       if (!parsed.length) setErrorMessage('Belum ada jadwal di lembar pertama. Isi mulai baris 2.');
@@ -184,14 +186,15 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
   };
 
   const handleConfirmImport = async () => {
-    const validRows = parsedRows.filter(r => r.isValid && r.teacherId);
-    if (isProcessing || validRows.length === 0 || validRows.length !== parsedRows.length) return;
+    const validRows = selectedRows;
+    if (isProcessing || validRows.length === 0 || invalidCount > 0) return;
 
     setIsProcessing(true);
     setErrorMessage(null);
 
     try {
       const payload: Omit<ClassSchedule, 'id'>[] = validRows.map(r => ({
+        ...(r.existingId ? {replaceId:r.existingId} : {}),
         teacherId: r.teacherId!,
         subject: r.subject,
         className: r.className,
@@ -201,7 +204,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
         endTime: r.endTime,
         hours: r.hours,
         room: r.room,
-        customRate: r.customRate || null,
+        customRate: r.customRate ?? null,
         scheduleType: r.scheduleType || 'REGULER'
       }));
 
@@ -215,8 +218,10 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
     }
   };
 
-  const validCount = parsedRows.filter(r => r.isValid).length;
-  const invalidCount = parsedRows.length - validCount;
+  const selectedRows = parsedRows.filter(r => r.isValid && r.teacherId && (!r.existingId || r.replace));
+  const validCount = selectedRows.length;
+  const invalidCount = parsedRows.filter(r => !r.isValid).length;
+  const kept = parsedRows.length - validCount - invalidCount;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-2xs animate-in fade-in duration-150">
@@ -307,7 +312,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
             </div>
           ) : (
             <div className="space-y-4">
-              {/* File Info & Stats */}
+              <p className="text-sm">Jadwal baru dihitung mulai hari ini (WIB). Untuk jadwal sama, pilih Tetap atau Ganti. Jika sudah ada riwayat, hanya ruangan yang bisa diganti.</p>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2">
                   <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
@@ -318,7 +323,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
                 <div className="flex items-center gap-3 text-xs">
                   <span className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {validCount} Siap Impor
+                    {validCount} siap · {kept} tetap
                   </span>
                   {invalidCount > 0 && (
                     <span className="text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
@@ -327,7 +332,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
                     </span>
                   )}
                   <button
-                    onClick={() => {
+                    disabled={isProcessing} onClick={() => {
                       setParsedRows([]);
                       setFileName(null);
                     }}
@@ -384,7 +389,18 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
                           <div className="text-[10px] text-slate-500">{row.startTime} - {row.endTime} ({row.hours} JP)</div>
                         </td>
                         <td className="py-2 px-3 text-center">
-                          {row.isValid ? (
+                          {row.isValid && row.existingId ? (
+                            <select aria-label={`Jadwal sama baris ${row.rowNum}`} className="rounded-lg border p-2 bg-white dark:bg-slate-900"
+                              value={row.replace ? 'replace' : 'keep'} disabled={isProcessing || successCount !== null}
+                              onChange={e => {
+                                const replace = e.target.value === 'replace';
+                                setParsedRows(old => old.map(item => item === row ? {...item,replace} : item));
+                                setErrorMessage(null);
+                              }}>
+                              <option value="keep">Tetap</option>
+                              <option value="replace">Ganti</option>
+                            </select>
+                          ) : row.isValid ? (
                             <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
                               <CheckCircle2 className="w-3 h-3" /> Valid
                             </span>
@@ -412,7 +428,7 @@ export const BulkScheduleUploadModal: React.FC<BulkScheduleUploadModalProps> = (
           {successCount !== null && (
             <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl p-3 flex items-center gap-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>Berhasil mengimpor {successCount} jadwal pelajaran baru.</span>
+              <span>Berhasil mengimpor {successCount} jadwal. {kept} tetap.</span>
             </div>
           )}
         </div>

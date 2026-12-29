@@ -69,3 +69,11 @@ test('Excel per unit preserves NIP, ignores empty stubs and checks partially fil
   assert.equal(parseScheduleSheet(rows,teachers,[],'different')[0].isValid,false);
  }
 });
+
+test('preview offers replacement only on an exact match and detects duplicate file rows',()=>{
+ const [saved]=parseScheduleSheet([SCHEDULE_HEADERS,line],t,[]);
+ const [same,duplicate,conflict]=parseScheduleSheet([SCHEDULE_HEADERS,line,line,[...line.slice(0,2),'VII B',...line.slice(3)]],t,[{...saved,id:'one'}],'SMP',true);
+ assert.equal(same.existingId,'one');
+ assert.ok(same.isValid);
+ assert.ok(!duplicate.isValid && !conflict.isValid);
+});

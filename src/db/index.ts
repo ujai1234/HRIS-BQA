@@ -482,6 +482,9 @@ try { sqliteDb.exec("ALTER TABLE account ADD COLUMN issuer TEXT;"); } catch(e) {
 try { sqliteDb.exec("ALTER TABLE session ADD COLUMN ip_address TEXT;"); } catch(e) {}
 try { sqliteDb.exec("ALTER TABLE session ADD COLUMN user_agent TEXT;"); } catch(e) {}
 try { sqliteDb.exec("ALTER TABLE schedules ADD COLUMN custom_rate INTEGER;"); } catch(e) {}
+if (!sqliteDb.prepare("SELECT 1 FROM pragma_table_info('schedules') WHERE name='effective_from'").get()) {
+  sqliteDb.exec('ALTER TABLE schedules ADD COLUMN effective_from TEXT');
+}
 try { sqliteDb.exec("ALTER TABLE schedules ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'REGULER';"); } catch(e) {}
 try { sqliteDb.exec("ALTER TABLE attendances ADD COLUMN attendance_type TEXT NOT NULL DEFAULT 'KBM_REGULER';"); } catch(e) {}
 try { sqliteDb.exec("ALTER TABLE attendances ADD COLUMN exam_session_id TEXT;"); } catch(e) {}

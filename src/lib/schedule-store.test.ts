@@ -31,6 +31,14 @@ test('manual and bulk writes validate against the same isolated SQLite database'
   assert.equal(count(),1);
   assert.ok('rows' in single && single.rows[0]);
   const id=single.rows[0]!.id;
+  assert.equal(saveScheduleBatch([{...row,replaceId:id,subject:'salah'}]).status,409);
+  assert.equal(saveScheduleBatch([{...row,replaceId:id,room:'B'}]).status,200);
+  assert.equal(count(),1);
+  sqliteDb.prepare("INSERT INTO attendances(id,schedule_id,teacher_id,actual_teacher_id,date,status) VALUES ('A',?,'G1','G1','2026-11-02','SELESAI')").run(id);
+  assert.equal(saveScheduleBatch([{...row,replaceId:id,customRate:50000}]).status,409);
+  assert.equal(saveScheduleBatch([{...row,replaceId:id,room:'C'}]).status,200);
+  assert.equal(sqliteDb.prepare("SELECT schedule_id FROM attendances WHERE id='A'").pluck().get(),id);
+  assert.equal(sqliteDb.prepare("SELECT room FROM schedules WHERE id=?").pluck().get(id),'C');
   const other=saveScheduleBatch([{...row,subject:'Bahasa Arab'}]);
   assert.equal(other.status,200);
   assert.equal(saveScheduleBatch([{subject:'Bahasa Arab'}],id).status,409);

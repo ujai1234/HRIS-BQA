@@ -86,7 +86,7 @@ export const MasterSchedules: React.FC = () => {
   const handleReset = async () => {
     const ok = await confirm({
       title: 'Reset Database Jadwal KBM',
-      message: 'Jadwal pelajaran dan catatan KBM terkait akan dihapus permanen. Presensi staf tidak dihapus. Lanjutkan?',
+      message: 'Reset semua jadwal pelajaran? Reset dibatalkan jika ada riwayat KBM.',
       confirmText: 'Ya, Reset Seluruh Jadwal',
       variant: 'danger',
     });

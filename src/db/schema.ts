@@ -32,6 +32,7 @@ export const schedules = sqliteTable('schedules', {
   hours: integer('hours').notNull(),
   room: text('room').notNull(),
   customRate: integer('custom_rate'),
+  effectiveFrom: text('effective_from'),
   scheduleType: text('schedule_type').notNull().default('REGULER'),
 });
 

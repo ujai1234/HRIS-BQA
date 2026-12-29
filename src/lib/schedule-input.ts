@@ -78,12 +78,18 @@ export function lessonIndex(existing: ScheduleInput[]) {
 }
 
 type ImportTeacher = Pick<Teacher,'id'|'nip'|'name'>;
-export function parseScheduleSheet(rows: unknown[][], teachers: ImportTeacher[], existing: ClassSchedule[], expectedUnit?: string) {
+export function parseScheduleSheet(rows: unknown[][], teachers: ImportTeacher[], existing: ClassSchedule[], expectedUnit?: string, preview = false) {
  const header = (rows[0] || []).map(keyText);
  if (SCHEDULE_HEADERS.slice(0,9).some((s,i)=>header[i]?.split(' (')[0]!==keyText(s).split(' (')[0])) {
    throw new Error('Baris pertama harus memakai kolom template jadwal dengan urutan yang sama.');
  }
  const register = lessonIndex(existing);
+ const insideFile = lessonIndex([]);
+ const matches = new Map<string, string | null>();
+ if (preview) for (const row of existing) {
+   const key = lessonKey(row);
+   matches.set(key, matches.has(key) ? null : row.id);
+ }
  const byNip = new Map<string, ImportTeacher | null>();
  for (const t of teachers) {
    const key = keyText(t.nip);
@@ -100,7 +106,8 @@ export function parseScheduleSheet(rows: unknown[][], teachers: ImportTeacher[],
    const {data,errors}=validateSchedule({teacherId:teacher?.id,subject,className,unit,dayOfWeek,startTime,endTime,hours,room,customRate,scheduleType:cleanScheduleText(type)||'REGULER'});
    if (teacher === null) errors.push('NIP tidak unik. Periksa Data Asatidz.');
    if (expectedUnit && data.unit !== expectedUnit) errors.push('Unit berbeda dari template yang dipilih.');
-   if (!errors.length && register(data)) errors.push('Mapel dan jam bentrok untuk guru atau kelas ini.');
-   return [{...data,rowNum:index+2,nip:cleanScheduleText(nip),teacherName:teacher?.name,isValid:errors.length===0,errors}];
+   const existingId = matches.get(lessonKey(data));
+   if (!errors.length && (insideFile(data) || (!existingId && register(data)))) errors.push('Mapel dan jam bentrok untuk guru atau kelas ini.');
+   return [{...data,existingId,rowNum:index+2,nip:cleanScheduleText(nip),teacherName:teacher?.name,isValid:errors.length===0,errors}];
  });
 }

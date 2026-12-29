@@ -119,3 +119,13 @@ test('November expands lesson slots by matching dates and leaves all operational
     [2, 9, 16, 23, 30].map(n => '2026-11-' + String(n).padStart(2, '0')));
   assert.deepEqual(new Set(result.slots.map(slot => slot.scheduleId)), new Set(['monday', 'ma-fri', 'pes-sat']));
 });
+
+test('new schedule does not create retroactive absence, dated evidence remains', () => {
+  const setup = { ...inputs, schedules:[{...base, effectiveFrom:'2026-11-16'}], badal:[], records:[] };
+  const result = calculateScheduleCompliance(setup);
+  assert.deepEqual(result.slots.map(x => x.date), ['2026-11-16','2026-11-23','2026-11-30']);
+  assert.equal(calculateScheduleCompliance({...setup,month:'2026-10'}).totals.expected,0);
+  const recorded = calculateScheduleCompliance({...setup, records:[record(2),record(2)]});
+  assert.equal(recorded.totals.expected,4);
+  assert.equal(recorded.totals.attendance,1);
+});

@@ -15,7 +15,7 @@ import {
   listGuardianContactBook, listStaffContactBook, parseStudentNote, updateContactNoteVisibility,
 } from './src/lib/student-note-store';
 import express from 'express';
-import { saveScheduleBatch } from './src/lib/schedule-store';
+import { saveScheduleBatch, scheduleHasHistory } from './src/lib/schedule-store';
 import { randomUUID } from 'node:crypto';
 import { checkTeachingLocation } from './src/lib/attendance-location';
 import path from 'path';
@@ -974,11 +974,14 @@ async function startServer() {
         LEFT JOIN teachers t ON t.id = a.actual_teacher_id
         LEFT JOIN journals j ON j.id = (
           SELECT id FROM journals WHERE attendance_id = a.id
+            AND schedule_id = a.schedule_id AND date = a.date AND teacher_id = a.actual_teacher_id
+            AND length(trim(topic)) > 0
           ORDER BY filled_at DESC, id DESC LIMIT 1
         )
         WHERE a.date >= ? || '-01' AND a.date < date(? || '-01', '+1 month')
           AND ${academicScheduleCondition}
           AND (? = 'ALL' OR s.unit = ?)
+          AND COALESCE(s.schedule_type, 'REGULER') = 'REGULER'
           AND COALESCE(a.attendance_type, 'KBM_REGULER') = 'KBM_REGULER'
           AND a.exam_session_id IS NULL
         ORDER BY s.unit, t.name, a.date, a.clock_in_time, a.id
@@ -1007,7 +1010,7 @@ async function startServer() {
       const compliance = scheduleMetrics === 'true' ? calculateScheduleCompliance({
         month, now: new Date(), records: entries,
         schedules: sqliteDb.prepare(`
-          SELECT s.id, s.day_of_week AS day, s.start_time AS start, s.end_time AS end,
+          SELECT s.id, s.effective_from AS effectiveFrom, s.day_of_week AS day, s.start_time AS start, s.end_time AS end,
             s.teacher_id AS teacherId, t.name AS teacherName, s.unit, s.subject, s.class_name AS className
           FROM schedules s LEFT JOIN teachers t ON t.id = s.teacher_id
           WHERE ${academicScheduleCondition} AND (? = 'ALL' OR s.unit = ?)
@@ -1463,13 +1466,13 @@ async function startServer() {
       }
       const target = `SELECT s.id FROM schedules s WHERE ${academicScheduleCondition}${id === 'all' ? '' : ' AND s.id = ?'}`;
       const args = id === 'all' ? [] : [id];
-      sqliteDb.transaction(() => {
-        // Keep staff and exam attendance, which are not managed from Jadwal Pelajaran.
-        sqliteDb.prepare(`DELETE FROM journals WHERE schedule_id IN (${target})`).run(...args);
-        sqliteDb.prepare(`DELETE FROM attendances WHERE schedule_id IN (${target})`).run(...args);
-        sqliteDb.prepare(`DELETE FROM badal_assignments WHERE schedule_id IN (${target})`).run(...args);
+      const removed = sqliteDb.transaction(() => {
+        const ids = sqliteDb.prepare(target).all(...args) as {id:string}[];
+        if (ids.some(row => scheduleHasHistory(row.id))) return false;
         sqliteDb.prepare(`DELETE FROM schedules WHERE id IN (${target})`).run(...args);
-      })();
+        return true;
+      }).immediate();
+      if (!removed) return res.status(409).json({error:'Jadwal masih terkait data KBM. Tidak ada yang dihapus.'});
       res.json({ success: true });
     } catch (error) {
       console.error('Delete schedule error:', error);
@@ -1496,7 +1499,20 @@ async function startServer() {
     };
   };
 
-  app.get('/api/attendances', requireStaff, async (req, res) => {
+  function visibleJournals(staff: {role:string; id:string}) {
+    if (staff.role === 'ADMIN') return db.select().from(schema.journals).all();
+    return db.select({journal:schema.journals}).from(schema.journals)
+      .innerJoin(schema.schedules,eq(schema.journals.scheduleId,schema.schedules.id))
+      .innerJoin(schema.attendances,and(eq(schema.attendances.id,schema.journals.attendanceId),
+        eq(schema.attendances.scheduleId,schema.schedules.id),eq(schema.attendances.date,schema.journals.date),
+        eq(schema.attendances.actualTeacherId,schema.journals.teacherId)))
+      .where(or(eq(schema.journals.teacherId,staff.id),eq(schema.schedules.unit,
+        staff.role.startsWith('KEPALA_') ? staff.role.slice(7) : '__none__')))
+      .all().map(row => row.journal);
+  }
+
+  app.get('/api/attendances', requireStaff, async (req:any, res) => {
+    res.set('Cache-Control','private, no-store');
     try {
       const { teacherId, unit } = req.query;
       let attendancesList = await db.query.attendances.findMany() as (typeof schema.attendances.$inferSelect)[];
@@ -1515,7 +1531,7 @@ async function startServer() {
         attendancesList = attendancesList.filter(a => unitScheduleIds.has(a.scheduleId as string));
       }
 
-      const allJournals = await db.query.journals.findMany() as (typeof schema.journals.$inferSelect)[];
+      const allJournals = visibleJournals(req.staff);
       const allExamReports = await db.query.examReports.findMany();
 
       const byAttendance = new Map(allExamReports.map(report => [report.attendanceId, report]));
@@ -1629,7 +1645,12 @@ async function startServer() {
   app.get('/api/journals/student-roster/:attendanceId', requireStaff, (req: any, res) => {
     try {
       const attendance = db.query.attendances.findFirst({ where: eq(schema.attendances.id, req.params.attendanceId) }).sync();
+      res.set('Cache-Control','private, no-store');
       if (!attendance) return res.status(404).json({ error: 'Sesi jurnal tidak ditemukan.' });
+      if (!attendance.clockInTime || attendance.examSessionId || attendance.attendanceType !== 'KBM_REGULER' ||
+          !attendance.scheduleId || attendance.scheduleId.startsWith('SCHED-STAFF-')) {
+        return res.status(409).json({error:'Presensi KBM diperlukan untuk melihat kelas.'});
+      }
       if (req.staff.role !== 'ADMIN' && (attendance.actualTeacherId || attendance.teacherId) !== req.staff.id) {
         return res.status(403).json({ error: 'Anda tidak ditugaskan mengisi jurnal ini.' });
       }
@@ -1654,9 +1675,10 @@ async function startServer() {
     }
   });
 
-  app.get('/api/journals', requireStaff, async (req, res) => {
+  app.get('/api/journals', requireStaff, async (req:any, res) => {
+    res.set('Cache-Control','private, no-store');
     try {
-      const journalsList = await db.query.journals.findMany();
+      const journalsList = visibleJournals(req.staff);
       const formatted = (journalsList as (typeof schema.journals.$inferSelect)[]).map(formatStoredJournal);
       res.json(formatted);
     } catch (error) {
@@ -1666,13 +1688,14 @@ async function startServer() {
   });
 
   app.post('/api/journals', requireStaff, async (req: any, res) => {
+    res.set('Cache-Control','private, no-store');
+    if (!req.is('application/json') || !req.body || typeof req.body !== 'object')
+      return res.status(400).json({error:'Format jurnal tidak valid.'});
     try {
       const {
-        id,
         attendanceId,
         scheduleId,
         date,
-        teacherId,
         topic,
         learningObjectives,
         classNotes,
@@ -1680,7 +1703,6 @@ async function startServer() {
         studentAttendance,
         studentAttendancesList,
         studentAttendanceReviewed,
-        filledAt,
         totalStudents,
         presentCount,
         sickCount,
@@ -1689,6 +1711,9 @@ async function startServer() {
       } = req.body;
 
       if (typeof topic !== 'string' || !topic.trim()) return res.status(400).json({ error: 'Pokok materi jurnal wajib diisi.' });
+      if (topic.trim().length > 500 || [learningObjectives,classNotes,assignmentGiven].some(v =>
+        v != null && (typeof v !== 'string' || v.length > 4000))) return res.status(400).json({error:'Materi maksimal 500 karakter, keterangan maksimal 4.000 karakter.'});
+      if (typeof attendanceId !== 'string' || !attendanceId.trim()) return res.status(400).json({error:'Pilih presensi yang sudah tersimpan.'});
       const journalId = randomUUID();
       const totStudents = studentAttendance?.totalStudents ?? totalStudents ?? 0;
       const presCount = studentAttendance?.presentCount ?? presentCount ?? 0;
@@ -1702,32 +1727,11 @@ async function startServer() {
         studentAttendancesList.some(entry => typeof entry?.studentId !== 'string' || !entry.studentId || !isStudentAttendanceStatus(entry.status)))) {
         return res.status(400).json({ error: 'Detail kehadiran santri tidak valid.' });
       }
-      const parsedFilledAt = filledAt ? new Date(filledAt) : new Date();
-      const todayStr = todayWib();
-      if (Number.isNaN(parsedFilledAt.getTime())) return res.status(400).json({ error: 'Waktu jurnal tidak valid.' });
+      const parsedFilledAt = new Date();
       const result = db.transaction(tx => {
-
-        // 1. Ensure attendance record exists in DB and is linked
-        let targetAttendance = null;
-        if (attendanceId) {
-          targetAttendance = tx.query.attendances.findFirst({
-            where: eq(schema.attendances.id, attendanceId)
-          }).sync();
-        }
-
-        if (!targetAttendance && scheduleId && date) {
-          targetAttendance = tx.query.attendances.findFirst({
-            where: and(
-              eq(schema.attendances.scheduleId, scheduleId),
-              eq(schema.attendances.date, date)
-            )
-          }).sync();
-        }
-
-        const effectiveDate = date || targetAttendance?.date || todayStr;
-        const effectiveScheduleId = scheduleId || targetAttendance?.scheduleId;
-        let effectiveTeacherId = teacherId || targetAttendance?.actualTeacherId || targetAttendance?.teacherId;
-
+        const targetAttendance = tx.query.attendances.findFirst({
+          where: eq(schema.attendances.id, attendanceId)
+        }).sync();
         if (!targetAttendance || !targetAttendance.clockInTime) {
           return { code: 409, error: 'Presensi GPS harus tersimpan sebelum membuat jurnal.' };
         }
@@ -1738,10 +1742,15 @@ async function startServer() {
         if (staff.role !== 'ADMIN' && (targetAttendance.actualTeacherId || targetAttendance.teacherId) !== staff.id) {
           return { code: 403, error: 'Anda tidak ditugaskan mengisi jurnal ini.' };
         }
-        effectiveTeacherId = targetAttendance.actualTeacherId || targetAttendance.teacherId;
+        if (targetAttendance.examSessionId || (targetAttendance.attendanceType ?? 'KBM_REGULER') !== 'KBM_REGULER'
+          || !targetAttendance.scheduleId || targetAttendance.scheduleId.startsWith('SCHED-STAFF-')
+          || !['HADIR_JURNAL_KOSONG','HADIR','SELESAI'].includes(targetAttendance.status)) {
+          return {code:409,error:'Jurnal hanya tersedia untuk presensi mengajar.'};
+        }
+        const effectiveDate = targetAttendance.date;
+        const effectiveTeacherId = targetAttendance.actualTeacherId || targetAttendance.teacherId;
         const effectiveAttendanceId = targetAttendance.id;
-        const finalScheduleId = effectiveScheduleId || targetAttendance.scheduleId;
-        if (!finalScheduleId) throw new Error('Jurnal KBM tidak memiliki jadwal.');
+        const finalScheduleId = targetAttendance.scheduleId;
 
         // 2. Check if journal already exists for this attendance or (scheduleId, date)
         let existing = null;
@@ -1759,6 +1768,13 @@ async function startServer() {
           }).sync();
         }
 
+        if (existing && (existing.attendanceId !== effectiveAttendanceId || existing.teacherId !== effectiveTeacherId ||
+            existing.scheduleId !== finalScheduleId || existing.date !== effectiveDate)) {
+          return {code:409,error:'Jurnal sebelumnya terkait sesi lain. Hubungi admin.'};
+        }
+        if (staff.role !== 'ADMIN' && (existing || effectiveDate !== todayWib())) {
+          return {code:409,error:'Jurnal sudah dikunci. Muat ulang atau hubungi admin.'};
+        }
         const storedAttendance = existing ? tx.select({ status: schema.studentAttendances.status })
           .from(schema.studentAttendances).where(eq(schema.studentAttendances.journalId, existing.id)).all() : [];
         const requestedDetails = Array.isArray(studentAttendancesList) ? studentAttendancesList : [];
@@ -1769,7 +1785,7 @@ async function startServer() {
         // Edits that omit the roster keep previously recorded statuses intact, even after class changes.
         if (requestedDetails.length > 0 || !existing) {
           const schedule = tx.query.schedules.findFirst({ where: eq(schema.schedules.id, finalScheduleId) }).sync();
-          if (!schedule) return { code: 409, error: 'Jadwal sesi ini tidak ditemukan.' };
+          if (!schedule || !isAcademicUnit(schedule.unit) || schedule.scheduleType !== 'REGULER') return { code: 409, error: 'Jadwal KBM reguler tidak ditemukan.' };
           const roster = tx.select({ id: schema.students.id, status: schema.students.status,
             className: schema.students.className, classPesantren: schema.students.classPesantren }).from(schema.students).all()
             .filter(student => belongsToJournalClass(student, schedule));
@@ -1778,8 +1794,8 @@ async function startServer() {
           if (requestedDetails.length > 0) totals = summarizeStudentAttendance(requestedDetails);
         }
         if (requestedDetails.length === 0 && storedAttendance.length > 0) totals = summarizeStudentAttendance(storedAttendance);
-        if (totals.presentCount + totals.sickCount + totals.permittedCount + totals.absentCount > totals.totalStudents) {
-          return { code: 400, error: 'Jumlah status kehadiran tidak boleh melebihi jumlah santri.' };
+        if (totals.presentCount + totals.sickCount + totals.permittedCount + totals.absentCount !== totals.totalStudents) {
+          return { code: 400, error: 'Jumlah status kehadiran harus sama dengan jumlah santri.' };
         }
         tx.update(schema.attendances).set({ status: 'SELESAI' })
           .where(eq(schema.attendances.id, targetAttendance.id)).run();
@@ -1788,13 +1804,13 @@ async function startServer() {
           scheduleId: finalScheduleId,
           date: effectiveDate,
           teacherId: effectiveTeacherId,
-          topic: topic || 'Materi KBM',
+          topic: topic.trim(),
           learningObjectives: learningObjectives || null,
           classNotes: classNotes || null,
           ...totals,
           assignmentGiven: assignmentGiven || null,
           filledAt: parsedFilledAt,
-          recordedByTeacherId: existing?.recordedByTeacherId ?? (staff.id === effectiveTeacherId ? staff.id : null),
+          recordedByTeacherId: staff.id,
         };
 
         let resultRecord;

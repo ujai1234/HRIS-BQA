@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import { useChartReveal } from './useChartReveal';
+import React, { useEffect, useId, useState } from 'react';
 import { dashboardChartPlot, type DashboardChartModel } from '../lib/dashboard-chart-print';
 
 export const kbmTrendSeries = [
@@ -8,11 +9,12 @@ export const kbmTrendSeries = [
 
 export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: DashboardChartModel; dateHeading?: string }) {
   const id=useId();
-  const holder=useRef<HTMLDivElement>(null);
+
   const [selected, setSelected] = useState<number | null>(null);
   const [width,setWidth]=useState(440);
   const { rows, tallest, top, ticks } = dashboardChartPlot({ ...chart, kind: 'line' });
   const hasData = tallest > 0;
+  const holder = useChartReveal<HTMLDivElement>(hasData);
   useEffect(()=>{
     if (!holder.current || typeof ResizeObserver === 'undefined') return;
     const observer=new ResizeObserver(([entry])=>setWidth(Math.max(240,Math.round(entry.contentRect.width))));
@@ -52,7 +54,7 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
         <line strokeDasharray={tick ? "3 5" : undefined} x1={left} x2={right} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-slate-300 dark:stroke-slate-600' : 'stroke-slate-200 dark:stroke-slate-700'} />
         <text x={left - 5} y={y(tick) + 4} textAnchor="end" className="fill-slate-600 text-[12px] dark:fill-slate-300">{tick}</text>
       </g>)}
-      <g className="trend-plot">
+      <g key={JSON.stringify(rows)} className="trend-plot">
         {chart.series.map((entry,s)=> rows.length > 1 && <path key={entry.key} d={`${paths[s]} L ${x(rows.length-1)} ${baseline} Z`} fill={`url(#${id}-${s})`}/>)}
         {chart.series.map((entry, s) => <g key={entry.key}>
           <path data-series={entry.key} d={paths[s]} stroke={entry.color} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={s === 1 ? '5 4' : undefined} fill="none" vectorEffect="non-scaling-stroke" />

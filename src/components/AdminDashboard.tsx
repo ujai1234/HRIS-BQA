@@ -1,3 +1,4 @@
+import { useChartReveal } from './useChartReveal';
 import { DashboardBanner } from './DashboardBanner';
 import { BookOpen, ChevronRight, Receipt, Users } from 'lucide-react';
 import React, { useId, useMemo, useState } from 'react';
@@ -40,6 +41,7 @@ const payrollSeries: Series[] = [
 function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = false }: DashboardChartModel & { dark: boolean; rupiah?: boolean }) {
   const [showTable, setShowTable] = useState(false);
   const gradient = useId();
+  const bars = useChartReveal<HTMLDivElement>(kind !== "line" && rows.length > 0);
   const hasData = rows.some(row => series.some(s => Number(row[s.key]) > 0));
   const format = (value: number) => rupiah ? formatRupiah(value) : value.toLocaleString('id-ID');
   return (
@@ -51,7 +53,7 @@ function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = 
           <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs">
             {series.map(s => <li key={s.key} className="flex items-center gap-1.5"><i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />{s.label}</li>)}
           </ul>
-          <div className="mt-3 h-56 min-w-0">
+          <div ref={bars} className="hris-bars mt-3 h-56 min-w-0">
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={rows} margin={{ top: 6, left: 0, right: 7, bottom: 4 }}>
                 <defs>{series.map(s=><linearGradient id={`${gradient}-${s.key}`} key={s.key} x1="0" y1="0" x2="0" y2="100%">
@@ -62,7 +64,7 @@ function ChartPanel({ title, takeaway, note, rows, series, kind, dark, rupiah = 
                 <YAxis width={rupiah ? 59 : 35} allowDecimals={rupiah} fontSize={11} tick={{ fill: dark ? '#cbd5e1' : '#475569' }} tickFormatter={rupiah ? value => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(value) : undefined} />
                 <Tooltip formatter={(value, name) => [format(Number(value)), name]} cursor={{ fill: dark ? '#1e293b' : '#f1f5f9' }}
                   contentStyle={{ borderRadius: 8, background: dark ? '#0f172a' : '#fff', color: dark ? '#fff' : '#0f172a' }} />
-                {series.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} stackId="totals" fill={`url(#${gradient}-${s.key})`} shape={<DepthBar />} maxBarSize={42} isAnimationActive={false} />)}
+                {series.map(s => <Bar key={s.key + JSON.stringify(rows.map(row => row[s.key]))} dataKey={s.key} name={s.label} stackId="totals" fill={`url(#${gradient}-${s.key})`} shape={<DepthBar />} maxBarSize={42} isAnimationActive={false} />)}
               </BarChart>
             </ResponsiveContainer>
           </div>

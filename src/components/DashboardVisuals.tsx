@@ -1,3 +1,4 @@
+import { useChartReveal } from './useChartReveal';
 import React from 'react';
 import { dashboardCompositionTotal, type DashboardComposition } from '../lib/dashboard-chart-print';
 
@@ -14,14 +15,15 @@ const pct = new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits
 const num = new Intl.NumberFormat('id-ID');
 export function DashboardRecordDonut({ composition }: { composition: DashboardComposition }) {
   const total=dashboardCompositionTotal(composition);
+  const reveal = useChartReveal<HTMLElement>(total > 0);
   const share=total ? composition.primary.count / total : 0;
   const point=(part:number,r:number)=>[140 + r*Math.sin(2*Math.PI*part), 85 - r*Math.cos(2*Math.PI*part)];
   const [endX,endY]=point(share,64);
   const colors=['#087a70','#d89932'];
-  return <figure data-chart-style="hris-record-donut" className="h-full min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-700 dark:bg-slate-900">
+  return <figure ref={reveal} data-chart-style="hris-record-donut" className="h-full min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-700 dark:bg-slate-900">
     <figcaption><h2 className="font-bold">{composition.title}</h2><p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{composition.basis}</p></figcaption>
     {total ? <>
-      <svg aria-hidden="true" viewBox="0 0 280 166" className="mx-auto block w-full max-w-[17.5rem]">
+      <svg key={total + "-" + share} aria-hidden="true" viewBox="0 0 280 166" className="mx-auto block w-full max-w-[17.5rem]">
         <circle cx="140" cy="85" r="64" fill={colors[share === 1 ? 0 : 1]}/>
         {share > 0 && share < 1 && <path d={`M140 85 L140 21 A64 64 0 ${share>0.5?1:0} 1 ${endX} ${endY} Z`} fill={colors[0]} className="stroke-white dark:stroke-slate-900" strokeWidth="1.5"/>}
         <circle cx="140" cy="85" r="47" className="fill-white dark:fill-slate-900"/>

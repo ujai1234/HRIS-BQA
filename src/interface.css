@@ -307,11 +307,11 @@
   .bqa-metric:nth-child(n+4) dd:first-of-type { animation-delay: 105ms; }
 
   /* Reveal both series together without changing values or dashed lines. */
-  .bqa-trend .trend-plot {
-    animation: hris-plot .42s cubic-bezier(.22,.65,.32,1) backwards;
+  .bqa-trend[data-revealed] .trend-plot {
+    animation: hris-plot .85s cubic-bezier(.22,.65,.32,1) backwards;
   }
-  [data-chart-style="hris-record-donut"] svg {
-    animation: hris-ring .32s ease-out backwards;
+  [data-chart-style="hris-record-donut"][data-revealed] svg {
+    animation: hris-ring .6s ease-out backwards;
   }
 
   @keyframes hris-pop {
@@ -330,6 +330,51 @@
     to { clip-path: inset(-10%); }
   }
   @keyframes hris-ring {
-    from { opacity: 0; scale: .96; }
+    from { opacity: 0; scale: .84; }
   }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .hris-bars[data-revealed] .recharts-bar-rectangles {
+    animation: hris-rise .72s cubic-bezier(.22,.65,.32,1) backwards;
+  }
+  .kbm-fill {
+    transform-origin: left;
+    animation: kbm-coverage .65s ease-out backwards;
+  }
+  .kbm-summary details[open] > div,
+  [aria-label="Jurnal mengajar"] details[open] > div {
+    animation: hris-unfold .2s ease-out backwards;
+  }
+  @keyframes hris-rise {
+    from { clip-path: inset(100% -5% 0); }
+    to { clip-path: inset(-5%); }
+  }
+  @keyframes kbm-coverage { from { transform: scaleX(0); } }
+}
+@media (max-width: 540px) {
+  #main-content .kbm-summary :is(th,td) {
+    padding-inline: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: .75rem;
+  }
+  .kbm-summary .tabular-nums > .flex { flex-direction: column; gap: 0; }
+}
+@media (max-width: 720px) {
+  #main-content .kbm-records thead { position: absolute; clip-path: inset(50%); }
+  #main-content .kbm-records tbody { display: block; }
+  #main-content .kbm-records tr {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    padding: .75rem;
+    gap: .5rem;
+  }
+  #main-content .kbm-records td {
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: .8125rem;
+  }
+  #main-content .kbm-records td:last-child { grid-column: 1 / -1; }
 }

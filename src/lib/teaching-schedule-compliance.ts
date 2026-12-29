@@ -1,6 +1,7 @@
 import { HRIS_FIRST_MONTH, isAcademicSchedule } from '../utils/teachingActivity';
 
 type Schedule = {
+  effectiveFrom?: string | null;
   id: string; day: string; start: string; end: string; teacherId: string; teacherName: string | null;
   unit: string; subject: string; className: string;
 };
@@ -25,6 +26,7 @@ export type ScheduleCompliance = {
 };
 export const complianceNotes = [
   'Persentase = jumlah sesi pada kolom tersebut ÷ sesi terjadwal yang sudah selesai. Angka kosong berarti jumlah sesi belum bisa ditentukan atau belum ada sesi.',
+  'Jadwal baru dihitung mulai tanggal pembuatan (WIB). Jadwal lama tanpa tanggal mulai memakai seluruh periode.',
   'Sesi badal yang sah dihitung pada pengganti, bukan dobel. Satu sesi = satu slot jadwal, bukan jumlah JP.',
   'Tidak presensi berarti presensi hadir tidak tercatat; izin/sakit ditampilkan sebagai bagian terpisah dari angka tersebut, bukan alpa. Jurnal diukur terhadap seluruh sesi terjadwal, termasuk sesi tanpa presensi.',
   'Ringkasan memakai jadwal reguler yang tersimpan. Jika KBM diganti ujian atau libur tanpa catatan pembatalan, angka perlu diperiksa sebelum dipakai untuk menilai kehadiran.',
@@ -98,7 +100,7 @@ export function calculateScheduleCompliance(input: {
     const existing = recordsBySlot.get(id);
     if (existing) existing.push(row);
     else recordsBySlot.set(id, [row]);
-    if (row.date >= monthStart && row.date <= maxDate && (row.hasPresence || row.hasJournal || ['IZIN', 'SAKIT', 'ALPA'].includes(row.status))) {
+    if (row.date >= monthStart && row.date <= maxDate && (row.hasPresence || row.hasJournal || ['IZIN', 'SAKIT', 'ALPA', 'ALFA'].includes(row.status))) {
       const dates = recordedDatesBySchedule.get(row.scheduleId) ?? new Set<string>();
       dates.add(row.date);
       recordedDatesBySchedule.set(row.scheduleId, dates);
@@ -126,6 +128,7 @@ export function calculateScheduleCompliance(input: {
       const id = key(schedule.id, iso);
       const sub = substituteBySlot.get(id);
       const evidenced = datedEvidence.has(iso);
+      if (schedule.effectiveFrom && iso < schedule.effectiveFrom && !sub && !evidenced) continue;
       if (!sub && (historicalOnly ? !evidenced : date.getUTCDay() !== weekday)) continue;
       if (iso === clock.date && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.end) || schedule.end > clock.time)) continue;
       const records = recordsBySlot.get(id) ?? [];

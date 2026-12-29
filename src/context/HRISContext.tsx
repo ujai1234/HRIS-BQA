@@ -952,18 +952,18 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
     attendanceId: string,
     journalInput: Partial<TeachingJournal> & { topic: string; studentAttendance: StudentAttendance; studentAttendanceReviewed?: boolean; studentAttendancesList?: { studentId: string, status: string, notes?: string }[] }
   ) => {
-    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
-    const targetAtt = attendances.find(a => a.id === attendanceId || (journalInput.scheduleId && a.scheduleId === journalInput.scheduleId && a.date === todayStr));
-    
-    // Prevent re-submission if already completed
-    if (targetAtt && targetAtt.status === 'SELESAI' && targetAtt.journal) {
-      toast.info('Jurnal KBM sesi ini telah dikunci & selesai.');
-      return true;
+    const targetAtt = attendances.find(a => a.id === attendanceId);
+    if (targetAtt?.journal) {
+      toast.info('Jurnal sudah tersimpan dan terkunci.');
+      return false;
     }
-
-    const scheduleId = journalInput.scheduleId || targetAtt?.scheduleId || 'SCH-01';
-    const date = journalInput.date || targetAtt?.date || todayStr;
-    const teacherId = journalInput.teacherId || targetAtt?.actualTeacherId || targetAtt?.teacherId || currentUser?.id || 'T-08';
+    const scheduleId = targetAtt?.scheduleId || journalInput.scheduleId;
+    const date = targetAtt?.date || journalInput.date;
+    const teacherId = targetAtt?.actualTeacherId || currentUser?.id;
+    if (!attendanceId || !scheduleId || !date || !teacherId) {
+      toast.error('Muat ulang presensi sebelum membuka jurnal.');
+      return false;
+    }
 
     const journalId = journalInput.id || `JRN-${Date.now()}`;
     const { studentAttendancesList, ...restInput } = journalInput;
@@ -995,11 +995,11 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (res.ok) {
         await refreshAttendances();
-        toast.success('Jurnal KBM berhasil disimpan & terverifikasi selesai');
+        toast.success('Jurnal tersimpan');
         logActivity(
           'SUBMIT_JOURNAL',
           'KBM',
-          `Jurnal KBM terisi: "${journalInput.topic}" (Kehadiran: ${journalInput.studentAttendance.presentCount}/${journalInput.studentAttendance.totalStudents} santri)`,
+          `Jurnal KBM tersimpan untuk sesi ${attendanceId}`,
           'INFO'
         );
         return true;
@@ -1272,6 +1272,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const resetSchedules = async () => {
     try {
       const res = await fetch('/api/schedules/all', { method: 'DELETE' });
+      if (!res.ok) { toast.error(res.status === 409 ? 'Reset dibatalkan. Ada jadwal dengan riwayat KBM.' : 'Reset jadwal gagal.'); return; }
       if (res.ok) {
         await fetchAllData();
         toast.success('Seluruh jadwal KBM berhasil di-reset');
@@ -1380,6 +1381,7 @@ export const HRISProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteSchedule = async (id: string) => {
     try {
       const response = await fetch('/api/schedules/' + encodeURIComponent(id), { method: 'DELETE' });
+      if (response.status === 409) { toast.error('Jadwal masih terkait data KBM. Riwayat dipertahankan.'); return; }
       if (!response.ok) throw new Error();
       void fetchAllData();
       toast.success('Jadwal berhasil dihapus');

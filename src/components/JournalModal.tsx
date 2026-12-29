@@ -1,14 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { 
   X, 
-  Sparkles,
   AlertTriangle,
   CheckCircle2,
   BookOpen,
   UserCheck,
   Lock
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
 import { AttendanceRecord, ClassSchedule, Teacher, StudentAttendance } from '../types';
 import { useHRIS } from '../context/HRISContext';
 import { formatIndonesianDate } from '../utils/formatters';
@@ -37,11 +35,12 @@ export const JournalModal: React.FC<JournalModalProps> = ({
   const { attendances, currentUser, submitJournal, teachers, badalAssignments } = useHRIS();
 
   const resolvedAttendance = attendance || attendances.find(
-    (a) => a.scheduleId === schedule.id && a.date === new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date())
+    (a) => a.scheduleId === schedule.id && (a.actualTeacherId || a.teacherId) === (teacher?.id || currentUser?.id)
+      && a.date === new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date())
   );
 
   const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
-  const isPastShift = resolvedAttendance?.date ? resolvedAttendance.date < todayStr : false;
+  const isPastShift = resolvedAttendance?.date ? resolvedAttendance.date !== todayStr : false;
   const existingJournal = resolvedAttendance?.journal;
   const isAlreadyFinished = resolvedAttendance?.status === 'SELESAI' || !!existingJournal;
   const isReadOnly = isAlreadyFinished || isPastShift;
@@ -112,29 +111,9 @@ export const JournalModal: React.FC<JournalModalProps> = ({
     { key: 'absentCount', title: 'Alpa', color: 'bg-rose-50 text-rose-900 dark:bg-rose-950 dark:text-rose-200' },
   ] as const;
 
-  const handleFillSample = () => {
-    if (isReadOnly || !schedule) return;
-    const subj = schedule.subject || '';
-    if (subj.toLowerCase().includes('nahwu') || subj.toLowerCase().includes('sharaf') || subj.toLowerCase().includes('kitab')) {
-      setTopic('Pembahasan Bab I’rab & Pembagian I’rab (Kitab Jurumiyyah)');
-      setLearningObjectives('Santri dapat menyebutkan 4 macam i’rab dan tanda-tanda aslinya secara tepat.');
-      setClassNotes('Santri menyimak dengan khidmat, mampu melafalkan nadhom kaidah dengan baik.');
-      setAssignmentGiven('Hafalan bait kaidah i’rab halaman 14-16 disetor pada pertemuan berikutnya.');
-    } else if (subj.toLowerCase().includes('tahfidz') || subj.toLowerCase().includes('tajwid') || subj.toLowerCase().includes('qur')) {
-      setTopic('Setoran Hafalan Baru Surah Al-Mulk ayat 1-15 & Kaidah Ghunnah');
-      setLearningObjectives('Penyempurnaan makharijul huruf ‘Ain, Ha, dan konsistensi mad thabi’i 2 harakat.');
-      setClassNotes('Alhamdulillah mayoritas mutqin, 3 santri perlu bimbingan khusus ayat 10-12.');
-      setAssignmentGiven('Muraja’ah mandiri bakda Maghrib.');
-    } else {
-      setTopic(`Penyampaian Materi: ${subj} Bab 3`);
-      setLearningObjectives('Santri mampu memahami konsep dasar dan mempraktikkannya.');
-      setClassNotes('KBM berjalan tertib, santri aktif bertanya.');
-      setAssignmentGiven('Mengerjakan latihan soal halaman 45.');
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (isReadOnly) {
       onClose();
       return;
@@ -153,8 +132,8 @@ export const JournalModal: React.FC<JournalModalProps> = ({
       return;
     }
     if (manualAllowed && studentAttendance.presentCount + studentAttendance.sickCount +
-      studentAttendance.permittedCount + studentAttendance.absentCount > studentAttendance.totalStudents) {
-      toast.error('Jumlah status kehadiran tidak boleh melebihi jumlah santri.');
+      studentAttendance.permittedCount + studentAttendance.absentCount !== studentAttendance.totalStudents) {
+      toast.error('Jumlah hadir, sakit, izin dan alpa harus sama dengan total santri.');
       return;
     }
 
@@ -181,22 +160,8 @@ export const JournalModal: React.FC<JournalModalProps> = ({
       });
 
       if (success) {
-        try {
-          confetti({
-            particleCount: 50,
-            spread: 60,
-            origin: { y: 0.6 },
-            colors: ['#1B4332', '#2D6A4F', '#52B788', '#B08968'],
-          });
-        } catch (err) {
-          console.error(err);
-        }
-
-        setTimeout(() => {
-          setIsSubmitting(false);
-          onSuccess();
-          onClose();
-        }, 200);
+        onSuccess();
+        onClose();
       } else {
         setIsSubmitting(false);
       }
@@ -208,14 +173,14 @@ export const JournalModal: React.FC<JournalModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-[#121f1a] rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-200/90 dark:border-emerald-900/40 my-auto">
+      <div role="dialog" aria-label="Jurnal mengajar" className="bg-white dark:bg-[#121f1a] rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-200/90 dark:border-emerald-900/40 my-auto">
         {/* Header */}
         <div className="bg-[#09130f] text-white px-5 py-4 flex items-center justify-between border-b border-emerald-950">
           <div>
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-emerald-400" strokeWidth={1.5} />
               <h2 className="font-bold text-sm text-emerald-50">
-                {isAlreadyFinished ? 'Jurnal Pembelajaran KBM (Terkunci)' : 'Jurnal Pembelajaran KBM'}
+                Jurnal mengajar
               </h2>
               {isAlreadyFinished && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-900/80 text-emerald-300 border border-emerald-700/60 px-2 py-0.5 rounded">
@@ -232,8 +197,8 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               Kelas {schedule.className} • {schedule.subject} ({schedule.hours} JP)
             </p>
           </div>
-          <button
-            onClick={onClose}
+          <button aria-label="Tutup jurnal"
+            disabled={isSubmitting} onClick={onClose}
             className="text-emerald-400 hover:text-white p-1 rounded-lg hover:bg-emerald-900/40 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -253,19 +218,6 @@ export const JournalModal: React.FC<JournalModalProps> = ({
           </div>
         )}
 
-        {/* Already Finished & Locked Banner */}
-        {isAlreadyFinished && (
-          <div className="bg-emerald-50/90 dark:bg-emerald-950/40 border-b border-emerald-200/80 dark:border-emerald-900/50 p-3 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Jurnal KBM Telah Terisi & Selesai (Dikunci)</p>
-              <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
-                Sesi ini telah diselesaikan dan disimpan secara permanen. Pengisian ulang atau perubahan telah dinonaktifkan (di-terminate) demi integritas data akademik.
-              </p>
-            </div>
-          </div>
-        )}
-
         {/* Expired Unfilled Alert */}
         {isExpiredUnfilled && (
           <div className="bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-900/40 p-3 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-300">
@@ -279,28 +231,11 @@ export const JournalModal: React.FC<JournalModalProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[70vh] overflow-y-auto text-xs">
-            {/* Quick Template Fill Button */}
-          {!isReadOnly && (
-            <div className="flex items-center justify-between bg-slate-50 dark:bg-[#0e1713] p-2.5 rounded-xl border border-slate-200/80 dark:border-emerald-900/40">
-              <span className="text-slate-600 dark:text-emerald-300/80 text-[11px]">
-                Gunakan template cepat sesuai mata pelajaran:
-              </span>
-              <button
-                type="button"
-                onClick={handleFillSample}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" strokeWidth={1.5} />
-                <span>Isi Contoh Materi</span>
-              </button>
-            </div>
-          )}
-
+        <form onSubmit={handleSubmit} className="p-4 space-y-4 max-h-[70dvh] overflow-y-auto text-sm">
           {/* Topic / Materi Pokok */}
           <div className="space-y-1">
-            <label className="font-semibold text-slate-800 dark:text-emerald-100 block flex items-center justify-between">
-              <span>Pokok Bahasan / Materi Pembelajaran {!isReadOnly && <span className="text-rose-500">*</span>}</span>
+            <label htmlFor="journal-topic" className="font-semibold text-slate-800 dark:text-emerald-100 block flex items-center justify-between">
+              <span>Materi hari ini {!isReadOnly && <span className="text-rose-500">*</span>}</span>
               {isReadOnly && (
                 <span className="text-[10px] text-slate-400 font-normal flex items-center gap-1">
                   <Lock className="w-3 h-3" /> Terkunci
@@ -312,28 +247,10 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               required
               disabled={isReadOnly}
               readOnly={isReadOnly}
-              value={topic}
+              id="journal-topic" maxLength={500} value={topic}
               onChange={(e) => setTopic(e.target.value)}
               placeholder="Contoh: Bab 4 I'rab Fi'il Mudhari'..."
-              className={`w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
-                isReadOnly ? 'bg-slate-50/80 dark:bg-[#0c1612] text-slate-700 dark:text-emerald-200 cursor-not-allowed border-dashed' : ''
-              }`}
-            />
-          </div>
-
-          {/* Learning Objectives */}
-          <div className="space-y-1">
-            <label className="font-semibold text-slate-800 dark:text-emerald-100 block">
-              Target Capaian & Tujuan Pembelajaran
-            </label>
-            <textarea
-              rows={2}
-              disabled={isReadOnly}
-              readOnly={isReadOnly}
-              value={learningObjectives}
-              onChange={(e) => setLearningObjectives(e.target.value)}
-              placeholder="Contoh: Santri mampu mengidentifikasi huruf jazm dan mempraktikkannya dalam ayat..."
-              className={`w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
+              className={`w-full text-base sm:text-sm px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
                 isReadOnly ? 'bg-slate-50/80 dark:bg-[#0c1612] text-slate-700 dark:text-emerald-200 cursor-not-allowed border-dashed' : ''
               }`}
             />
@@ -344,13 +261,13 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               <div>
                 <h3 className="font-semibold text-slate-900 dark:text-emerald-100">Kehadiran Santri</h3>
                 <p className="text-xs text-slate-600 dark:text-emerald-200/70">
-                  {isReadOnly ? 'Status yang tersimpan untuk sesi ini.' : 'Pilih status tiap santri. Portal Wali menampilkan catatan per santri dari jurnal ini.'}
+                  {isReadOnly ? 'Status yang tersimpan untuk sesi ini.' : 'Status tiap santri terlihat di Portal Wali.'}
                 </p>
               </div>
               {!isReadOnly && rows.length > 0 && unfilled > 0 && <button type="button"
                 onClick={() => setStatuses(prev => Object.fromEntries(rows.map(row => [row.id, prev[row.id] || 'HADIR'])))}
                 className="rounded-lg border border-emerald-300 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
-                Tandai yang belum diisi hadir
+                Tandai sisa hadir
               </button>}
             </div>
             {shouldLoadRoster && !roster && <p role="status" className="text-xs text-slate-600 dark:text-emerald-200">Memuat daftar santri…</p>}
@@ -377,9 +294,6 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               </label>)}
             </div>}
             {detailedAttendance.length > 0 && <>
-              {!isReadOnly && <p className="text-xs text-slate-600 dark:text-emerald-200">
-                Periksa setiap status sebelum menyimpan. Kehadiran per santri dapat dilihat oleh wali yang terhubung.
-              </p>}
               {!isReadOnly && <p role="status" className="text-xs font-medium text-slate-600 dark:text-emerald-200">
                 {studentAttendancesList.length} dari {rows.length} status diisi{unfilled ? ` · ${unfilled} belum diisi` : ''}
               </p>}
@@ -405,48 +319,70 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             </>}
           </section>
 
+          <details open={isReadOnly} className="space-y-3">
+            <summary className="cursor-pointer font-semibold">Tujuan, catatan dan tugas{!isReadOnly && ' (opsional)'}</summary>
+          {/* Learning Objectives */}
+          <div className="space-y-1">
+            <label htmlFor="journal-learningObjectives" className="font-semibold text-slate-800 dark:text-emerald-100 block">
+              Target Capaian & Tujuan Pembelajaran
+            </label>
+            <textarea
+              rows={2}
+              disabled={isReadOnly}
+              readOnly={isReadOnly}
+              id="journal-learningObjectives" maxLength={4000} value={learningObjectives}
+              onChange={(e) => setLearningObjectives(e.target.value)}
+              placeholder="Contoh: Santri mampu mengidentifikasi huruf jazm dan mempraktikkannya dalam ayat..."
+              className={`w-full text-base sm:text-sm px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
+                isReadOnly ? 'bg-slate-50/80 dark:bg-[#0c1612] text-slate-700 dark:text-emerald-200 cursor-not-allowed border-dashed' : ''
+              }`}
+            />
+          </div>
+
           {/* Notes & Assignments */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div className="space-y-1">
-              <label className="font-semibold text-slate-800 dark:text-emerald-100 block">
+              <label htmlFor="journal-classNotes" className="font-semibold text-slate-800 dark:text-emerald-100 block">
                 Catatan Evaluasi / Kedisiplinan
               </label>
               <textarea
                 rows={2}
                 disabled={isReadOnly}
                 readOnly={isReadOnly}
-                value={classNotes}
+                id="journal-classNotes" maxLength={4000} value={classNotes}
                 onChange={(e) => setClassNotes(e.target.value)}
                 placeholder="Catatan keaktifan santri..."
-                className={`w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
+                className={`w-full text-base sm:text-sm px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
                   isReadOnly ? 'bg-slate-50/80 dark:bg-[#0c1612] text-slate-700 dark:text-emerald-200 cursor-not-allowed border-dashed' : ''
                 }`}
               />
             </div>
 
             <div className="space-y-1">
-              <label className="font-semibold text-slate-800 dark:text-emerald-100 block">
+              <label htmlFor="journal-assignmentGiven" className="font-semibold text-slate-800 dark:text-emerald-100 block">
                 Tugas / Pekerjaan Rumah (PR)
               </label>
               <textarea
                 rows={2}
                 disabled={isReadOnly}
                 readOnly={isReadOnly}
-                value={assignmentGiven}
+                id="journal-assignmentGiven" maxLength={4000} value={assignmentGiven}
                 onChange={(e) => setAssignmentGiven(e.target.value)}
                 placeholder="Tugas mandiri atau hafalan..."
-                className={`w-full text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
+                className={`w-full text-base sm:text-sm px-3 py-2 rounded-xl border border-slate-200 dark:border-emerald-800/40 bg-white dark:bg-[#0e1713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600 ${
                   isReadOnly ? 'bg-slate-50/80 dark:bg-[#0c1612] text-slate-700 dark:text-emerald-200 cursor-not-allowed border-dashed' : ''
                 }`}
               />
             </div>
           </div>
 
+          </details>
+          {!isReadOnly && <p className="text-xs">Periksa kehadiran sebelum menyimpan. Jurnal akan dikunci.</p>}
           {/* Footer Actions */}
           <div className="pt-3 border-t border-slate-200 dark:border-emerald-900/30 flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={onClose}
+              disabled={isSubmitting} onClick={onClose}
               className="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 dark:bg-[#182a23] hover:bg-slate-200 dark:hover:bg-[#1f362c] text-slate-700 dark:text-emerald-200 transition-colors cursor-pointer"
             >
               {isReadOnly ? 'Tutup' : 'Batal'}
@@ -454,7 +390,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
             {!isReadOnly && (
               <button
                 type="submit"
-                disabled={isSubmitting || !roster?.rows || unfilled > 0}
+                disabled={isSubmitting || !topic.trim() || !roster?.rows || unfilled > 0}
                 className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-4 py-2 rounded-xl transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.5} />
