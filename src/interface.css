@@ -281,3 +281,55 @@
     *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
   }
 }
+
+/* Motion only. Keep the resting layout and print output unchanged. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .hris-shell .hris-popover {
+    transform-origin: top right;
+    animation: hris-pop .17s cubic-bezier(.2,.75,.25,1) backwards;
+  }
+
+  #hris-nav [data-nav-items]:not([hidden]),
+  .bqa-trend details[open] > div {
+    animation: hris-unfold .16s ease-out backwards;
+  }
+
+  #hris-nav button[aria-current="page"] svg,
+  .phone-nav button[aria-current="page"] svg {
+    animation: hris-select .24s ease-out;
+  }
+
+  .bqa-metric dd:first-of-type {
+    animation: bqa-reveal .2s ease-out backwards;
+  }
+  .bqa-metric:nth-child(2) dd:first-of-type { animation-delay: 35ms; }
+  .bqa-metric:nth-child(3) dd:first-of-type { animation-delay: 70ms; }
+  .bqa-metric:nth-child(n+4) dd:first-of-type { animation-delay: 105ms; }
+
+  /* Reveal both series together without changing values or dashed lines. */
+  .bqa-trend .trend-plot {
+    animation: hris-plot .42s cubic-bezier(.22,.65,.32,1) backwards;
+  }
+  [data-chart-style="hris-record-donut"] svg {
+    animation: hris-ring .32s ease-out backwards;
+  }
+
+  @keyframes hris-pop {
+    from { opacity: 0; scale: .96; translate: 0 -3px; }
+  }
+  @keyframes hris-unfold {
+    from { opacity: 0; translate: 0 -4px; }
+  }
+  @keyframes hris-select {
+    from { scale: .9; }
+    60% { scale: 1.06; }
+    to { scale: 1; }
+  }
+  @keyframes hris-plot {
+    from { clip-path: inset(-10% 100% -10% -10%); }
+    to { clip-path: inset(-10%); }
+  }
+  @keyframes hris-ring {
+    from { opacity: 0; scale: .96; }
+  }
+}

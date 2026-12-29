@@ -52,13 +52,15 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
         <line strokeDasharray={tick ? "3 5" : undefined} x1={left} x2={right} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-slate-300 dark:stroke-slate-600' : 'stroke-slate-200 dark:stroke-slate-700'} />
         <text x={left - 5} y={y(tick) + 4} textAnchor="end" className="fill-slate-600 text-[12px] dark:fill-slate-300">{tick}</text>
       </g>)}
-      {chart.series.map((entry,s)=> rows.length > 1 && <path key={entry.key} d={`${paths[s]} L ${x(rows.length-1)} ${baseline} Z`} fill={`url(#${id}-${s})`}/>)}
-      {chart.series.map((entry, s) => <g key={entry.key}>
-        <path data-series={entry.key} d={paths[s]} stroke={entry.color} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={s === 1 ? '5 4' : undefined} fill="none" vectorEffect="non-scaling-stroke" />
-        {rows.map((row, i) => rows.length > 10 && i !== active ? null : s === 1 ?
-          <rect key={i} x={x(i) - 3} y={y(row.values[s]) - 3} width={6} height={6} rx="1" fill={entry.color} /> :
-          <circle key={i} cx={x(i)} cy={y(row.values[s])} r={i === active ? 5 : 3.5} stroke="white" strokeWidth="1.5" fill={entry.color} />)}
-      </g>)}
+      <g className="trend-plot">
+        {chart.series.map((entry,s)=> rows.length > 1 && <path key={entry.key} d={`${paths[s]} L ${x(rows.length-1)} ${baseline} Z`} fill={`url(#${id}-${s})`}/>)}
+        {chart.series.map((entry, s) => <g key={entry.key}>
+          <path data-series={entry.key} d={paths[s]} stroke={entry.color} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={s === 1 ? '5 4' : undefined} fill="none" vectorEffect="non-scaling-stroke" />
+          {rows.map((row, i) => rows.length > 10 && i !== active ? null : s === 1 ?
+            <rect key={i} x={x(i) - 3} y={y(row.values[s]) - 3} width={6} height={6} rx="1" fill={entry.color} /> :
+            <circle key={i} cx={x(i)} cy={y(row.values[s])} r={i === active ? 5 : 3.5} stroke="white" strokeWidth="1.5" fill={entry.color} />)}
+        </g>)}
+      </g>
       {rows.map((row, i) => (i % step === 0 && i < rows.length - step / 2 || i === rows.length - 1) &&
         <g key={i}><text x={x(i)} y="161" textAnchor="middle" className="fill-slate-600 text-[12px] dark:fill-slate-300">{row.label}</text>
         </g>)}

@@ -373,7 +373,7 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   )}
                   
-                  <div hidden={!isExpanded} className="space-y-1">
+                  <div data-nav-items hidden={!isExpanded} className="space-y-1">
                     {section.items.map((item) => {
                       const IconComponent = item.icon;
                       const isActive = currentPath === item.path;
@@ -534,7 +534,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* Islamic Styled Notification Dropdown */}
                 {showNotifPopover && (
-                  <div className="fixed inset-x-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full mt-2 sm:w-96 bg-white rounded-[24px] border border-slate-100 shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
+                  <div className="fixed inset-x-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full mt-2 sm:w-96 bg-white rounded-[24px] border border-slate-100 shadow-2xl z-50 overflow-hidden hris-popover">
                     <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                       <div>
                         <h3 className="text-sm font-bold text-[#051F20]">
@@ -649,7 +649,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* User Menu Popover */}
               {showUserDropdown && (
-                <div className="absolute right-0 top-full mt-2 w-64 bg-white rounded-[24px] border border-slate-100 shadow-2xl z-50 py-1 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
+                <div className="absolute right-0 top-full mt-2 w-64 bg-white rounded-[24px] border border-slate-100 shadow-2xl z-50 py-1 overflow-hidden hris-popover">
                   <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
                     <TeacherAvatar teacher={currentUser} size="md" />
                     <div className="overflow-hidden">

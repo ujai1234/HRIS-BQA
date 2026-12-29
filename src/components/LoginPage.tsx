@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'motion/react';
 import React, { useState } from 'react';
 import {
   User,
@@ -17,6 +18,7 @@ import { Page500 } from './pages/Page500';
 import { BrandLogo } from './BrandLogo';
 
 export const LoginPage: React.FC = () => {
+  const reduceMotion = useReducedMotion();
   const { login, isDarkMode, toggleDarkMode } = useHRIS();
   const { data: session, isPending: sessionPending } = authClient.useSession();
 
@@ -273,7 +275,9 @@ export const LoginPage: React.FC = () => {
 
             {/* Actions — identik layout Tahfidz */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <button
+              <motion.button
+                whileTap={reduceMotion || loading ? undefined : { scale: 0.97 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 32 }}
                 type="submit"
                 disabled={loading}
                 className="bg-[#06634f] hover:bg-[#044e3a] justify-center w-full text-white font-display font-bold text-xs py-2.5 px-6 rounded-xl transition-colors cursor-pointer flex items-center gap-2 disabled:opacity-50"
@@ -286,7 +290,7 @@ export const LoginPage: React.FC = () => {
                     <span>Masuk</span>
                   </>
                 )}
-              </button>
+              </motion.button>
 
               <button
                 type="button"
