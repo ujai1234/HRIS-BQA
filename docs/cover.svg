@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="288" viewBox="0 0 1200 288" role="img">
+<title>HRIS BQA — Kepegawaian dan kegiatan belajar mengajar</title>
+<defs>
+  <linearGradient id="bg"><stop stop-color="#062e2a"/><stop offset="1" stop-color="#116459"/></linearGradient>
+  <g id="star" stroke="#87ceae" fill="none"><rect x="-46" y="-46" width="92" height="92"/><rect x="-46" y="-46" width="92" height="92" transform="rotate(45)"/></g>
+</defs>
+<rect width="1200" height="288" rx="24" fill="url(#bg)"/>
+<g opacity=".28"><use href="#star" x="780" y="-20"/><use href="#star" x="780" y="112"/><use href="#star" x="780" y="244"/><use href="#star" x="912" y="-20"/><use href="#star" x="912" y="112"/><use href="#star" x="912" y="244"/><use href="#star" x="1044" y="-20"/><use href="#star" x="1044" y="112"/><use href="#star" x="1044" y="244"/><use href="#star" x="1176" y="-20"/><use href="#star" x="1176" y="112"/><use href="#star" x="1176" y="244"/></g>
+<path d="M910 288V162Q910 103 1000 57Q1090 103 1090 162V288" fill="#073c36" stroke="#efd298" stroke-width="3"/>
+<path d="M1020 127a32 32 0 1 1-39-40a32 32 0 0 0 39 40" fill="#f6d596"/>
+<path d="M940 208Q970 204 1000 222Q1030 204 1060 208V163Q1028 162 1000 180Q972 162 940 163ZM1000 180V222" fill="none" stroke="#f7eedb" stroke-width="5"/>
+<g font-family="Arial, sans-serif" x="64">
+<text x="64" y="70" fill="#f6d596" font-size="20" font-weight="bold" letter-spacing="4">BAITUL QUR’AN AL-IKHWAN</text>
+<text x="60" y="160" fill="white" font-size="64" font-weight="bold">HRIS BQA</text>
+<text x="64" y="222" fill="#ddf4e8" font-size="27">Kepegawaian dan kegiatan belajar mengajar</text>
+</g></svg>
