@@ -1,0 +1,158 @@
+<svg width="475pt" height="415pt"
+ viewBox="0.00 0.00 475.00 415.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(18 397)">
+<title>Sesi wali</title>
+<polygon fill="#faf9f6" stroke="transparent" points="-18,18 -18,-397 457,-397 457,18 -18,18"/>
+<!-- user -->
+<g id="node1" class="node">
+<title>user</title>
+<polygon fill="#065f46" stroke="transparent" points="1.5,-226.5 1.5,-251.5 192.5,-251.5 192.5,-226.5 1.5,-226.5"/>
+<text text-anchor="start" x="81.5" y="-236.9" font-family="DejaVu Sans" font-weight="bold" font-size="12.00" fill="white">user</text>
+<polygon fill="#faf9f6" stroke="transparent" points="1.5,-201.5 1.5,-226.5 98.5,-226.5 98.5,-201.5 1.5,-201.5"/>
+<text text-anchor="start" x="7.5" y="-210.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="98.5,-201.5 98.5,-226.5 163.5,-226.5 163.5,-201.5 98.5,-201.5"/>
+<text text-anchor="start" x="115.5" y="-210.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="163.5,-201.5 163.5,-226.5 192.5,-226.5 192.5,-201.5 163.5,-201.5"/>
+<text text-anchor="start" x="170" y="-210.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">PK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="1.5,-176.5 1.5,-201.5 98.5,-201.5 98.5,-176.5 1.5,-176.5"/>
+<text text-anchor="start" x="7.5" y="-185.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">name</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="98.5,-176.5 98.5,-201.5 163.5,-201.5 163.5,-176.5 98.5,-176.5"/>
+<text text-anchor="start" x="115.5" y="-185.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="163.5,-176.5 163.5,-201.5 192.5,-201.5 192.5,-176.5 163.5,-176.5"/>
+<text text-anchor="start" x="176" y="-185.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="1.5,-151.5 1.5,-176.5 98.5,-176.5 98.5,-151.5 1.5,-151.5"/>
+<text text-anchor="start" x="7.5" y="-160.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">teacher_id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="98.5,-151.5 98.5,-176.5 163.5,-176.5 163.5,-151.5 98.5,-151.5"/>
+<text text-anchor="start" x="112.5" y="-160.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="163.5,-151.5 163.5,-176.5 192.5,-176.5 192.5,-151.5 163.5,-151.5"/>
+<text text-anchor="start" x="170.5" y="-160.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">FK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="1.5,-126.5 1.5,-151.5 98.5,-151.5 98.5,-126.5 1.5,-126.5"/>
+<text text-anchor="start" x="7.5" y="-135.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">email</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="98.5,-126.5 98.5,-151.5 163.5,-151.5 163.5,-126.5 98.5,-126.5"/>
+<text text-anchor="start" x="115.5" y="-135.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="163.5,-126.5 163.5,-151.5 192.5,-151.5 192.5,-126.5 163.5,-126.5"/>
+<text text-anchor="start" x="169.5" y="-135.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">UK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="1.5,-101.5 1.5,-126.5 98.5,-126.5 98.5,-101.5 1.5,-101.5"/>
+<text text-anchor="start" x="7.5" y="-110.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">email_verified</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="98.5,-101.5 98.5,-126.5 163.5,-126.5 163.5,-101.5 98.5,-101.5"/>
+<text text-anchor="start" x="104.5" y="-110.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">INTEGER</text>
+<polygon fill="#fff5dc" stroke="transparent" points="163.5,-101.5 163.5,-126.5 192.5,-126.5 192.5,-101.5 163.5,-101.5"/>
+<text text-anchor="start" x="176" y="-110.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="1.5,-76.5 1.5,-101.5 98.5,-101.5 98.5,-76.5 1.5,-76.5"/>
+<text text-anchor="start" x="7.5" y="-85.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">image</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="98.5,-76.5 98.5,-101.5 163.5,-101.5 163.5,-76.5 98.5,-76.5"/>
+<text text-anchor="start" x="112.5" y="-85.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="163.5,-76.5 163.5,-101.5 192.5,-101.5 192.5,-76.5 163.5,-76.5"/>
+<text text-anchor="start" x="176" y="-85.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="none" stroke="#98b9ab" points="0,-76 0,-253 193,-253 193,-76 0,-76"/>
+</g>
+<!-- portal_session -->
+<g id="node2" class="node">
+<title>portal_session</title>
+<polygon fill="#065f46" stroke="transparent" points="259.5,-352.5 259.5,-377.5 433.5,-377.5 433.5,-352.5 259.5,-352.5"/>
+<text text-anchor="start" x="297.5" y="-362.9" font-family="DejaVu Sans" font-weight="bold" font-size="12.00" fill="white">portal_session</text>
+<polygon fill="#faf9f6" stroke="transparent" points="259.5,-327.5 259.5,-352.5 339.5,-352.5 339.5,-327.5 259.5,-327.5"/>
+<text text-anchor="start" x="265.5" y="-336.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="339.5,-327.5 339.5,-352.5 404.5,-352.5 404.5,-327.5 339.5,-327.5"/>
+<text text-anchor="start" x="356.5" y="-336.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="404.5,-327.5 404.5,-352.5 433.5,-352.5 433.5,-327.5 404.5,-327.5"/>
+<text text-anchor="start" x="411" y="-336.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">PK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="259.5,-302.5 259.5,-327.5 339.5,-327.5 339.5,-302.5 259.5,-302.5"/>
+<text text-anchor="start" x="265.5" y="-311.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">user_id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="339.5,-302.5 339.5,-327.5 404.5,-327.5 404.5,-302.5 339.5,-302.5"/>
+<text text-anchor="start" x="356.5" y="-311.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="404.5,-302.5 404.5,-327.5 433.5,-327.5 433.5,-302.5 404.5,-302.5"/>
+<text text-anchor="start" x="411.5" y="-311.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">FK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="259.5,-277.5 259.5,-302.5 339.5,-302.5 339.5,-277.5 259.5,-277.5"/>
+<text text-anchor="start" x="265.5" y="-286.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">expires_at</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="339.5,-277.5 339.5,-302.5 404.5,-302.5 404.5,-277.5 339.5,-277.5"/>
+<text text-anchor="start" x="345.5" y="-286.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">INTEGER</text>
+<polygon fill="#fff5dc" stroke="transparent" points="404.5,-277.5 404.5,-302.5 433.5,-302.5 433.5,-277.5 404.5,-277.5"/>
+<text text-anchor="start" x="417" y="-286.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="259.5,-252.5 259.5,-277.5 339.5,-277.5 339.5,-252.5 259.5,-252.5"/>
+<text text-anchor="start" x="265.5" y="-261.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">token</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="339.5,-252.5 339.5,-277.5 404.5,-277.5 404.5,-252.5 339.5,-252.5"/>
+<text text-anchor="start" x="356.5" y="-261.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="404.5,-252.5 404.5,-277.5 433.5,-277.5 433.5,-252.5 404.5,-252.5"/>
+<text text-anchor="start" x="410.5" y="-261.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">UK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="259.5,-227.5 259.5,-252.5 339.5,-252.5 339.5,-227.5 259.5,-227.5"/>
+<text text-anchor="start" x="265.5" y="-236.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">created_at</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="339.5,-227.5 339.5,-252.5 404.5,-252.5 404.5,-227.5 339.5,-227.5"/>
+<text text-anchor="start" x="345.5" y="-236.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">INTEGER</text>
+<polygon fill="#fff5dc" stroke="transparent" points="404.5,-227.5 404.5,-252.5 433.5,-252.5 433.5,-227.5 404.5,-227.5"/>
+<text text-anchor="start" x="417" y="-236.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="259.5,-202.5 259.5,-227.5 339.5,-227.5 339.5,-202.5 259.5,-202.5"/>
+<text text-anchor="start" x="265.5" y="-211.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">updated_at</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="339.5,-202.5 339.5,-227.5 404.5,-227.5 404.5,-202.5 339.5,-202.5"/>
+<text text-anchor="start" x="345.5" y="-211.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">INTEGER</text>
+<polygon fill="#fff5dc" stroke="transparent" points="404.5,-202.5 404.5,-227.5 433.5,-227.5 433.5,-202.5 404.5,-202.5"/>
+<text text-anchor="start" x="417" y="-211.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="none" stroke="#98b9ab" points="258.5,-202 258.5,-379 434.5,-379 434.5,-202 258.5,-202"/>
+</g>
+<!-- user&#45;&gt;portal_session -->
+<g id="edge1" class="edge">
+<title>user:e&#45;&gt;portal_session:w</title>
+<path fill="none" stroke="#047857" stroke-width="1.6" d="M202.94,-215.93C235.47,-226.38 216.82,-291.24 241.28,-310.26"/>
+<polygon fill="#047857" stroke="#047857" stroke-width="1.6" points="193.28,-219.59 194.7,-209.69 196.68,-209.98 195.26,-219.88 193.28,-219.59"/>
+<polyline fill="none" stroke="#047857" stroke-width="1.6" points="193,-214.5 197.95,-215.21 "/>
+<polygon fill="#047857" stroke="#047857" stroke-width="1.6" points="198.23,-220.3 199.65,-210.4 201.63,-210.69 200.21,-220.59 198.23,-220.3"/>
+<polyline fill="none" stroke="#047857" stroke-width="1.6" points="197.95,-215.21 202.9,-215.92 "/>
+<polygon fill="#047857" stroke="#047857" stroke-width="1.6" points="248.93,-312.59 257.19,-319.81 253.72,-314.04 258.5,-315.5 258.5,-315.5 258.5,-315.5 253.72,-314.04 259.81,-311.19 248.93,-312.59 248.93,-312.59"/>
+<ellipse fill="none" stroke="#047857" stroke-width="1.6" cx="245.11" cy="-311.42" rx="4" ry="4"/>
+</g>
+<!-- parents -->
+<g id="node3" class="node">
+<title>parents</title>
+<polygon fill="#065f46" stroke="transparent" points="255.5,-150.5 255.5,-175.5 438.5,-175.5 438.5,-150.5 255.5,-150.5"/>
+<text text-anchor="start" x="320.5" y="-160.9" font-family="DejaVu Sans" font-weight="bold" font-size="12.00" fill="white">parents</text>
+<polygon fill="#faf9f6" stroke="transparent" points="255.5,-125.5 255.5,-150.5 352.5,-150.5 352.5,-125.5 255.5,-125.5"/>
+<text text-anchor="start" x="261.5" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="352.5,-125.5 352.5,-150.5 401.5,-150.5 401.5,-125.5 352.5,-125.5"/>
+<text text-anchor="start" x="361.5" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="401.5,-125.5 401.5,-150.5 438.5,-150.5 438.5,-125.5 401.5,-125.5"/>
+<text text-anchor="start" x="412" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">PK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="255.5,-100.5 255.5,-125.5 352.5,-125.5 352.5,-100.5 255.5,-100.5"/>
+<text text-anchor="start" x="261.5" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">user_id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="352.5,-100.5 352.5,-125.5 401.5,-125.5 401.5,-100.5 352.5,-100.5"/>
+<text text-anchor="start" x="361.5" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="401.5,-100.5 401.5,-125.5 438.5,-125.5 438.5,-100.5 401.5,-100.5"/>
+<text text-anchor="start" x="407.5" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">LOG</text>
+<polygon fill="#faf9f6" stroke="transparent" points="255.5,-75.5 255.5,-100.5 352.5,-100.5 352.5,-75.5 255.5,-75.5"/>
+<text text-anchor="start" x="261.5" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">portal_link_nis</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="352.5,-75.5 352.5,-100.5 401.5,-100.5 401.5,-75.5 352.5,-75.5"/>
+<text text-anchor="start" x="358.5" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="401.5,-75.5 401.5,-100.5 438.5,-100.5 438.5,-75.5 401.5,-75.5"/>
+<text text-anchor="start" x="418" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="255.5,-50.5 255.5,-75.5 352.5,-75.5 352.5,-50.5 255.5,-50.5"/>
+<text text-anchor="start" x="261.5" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">nik</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="352.5,-50.5 352.5,-75.5 401.5,-75.5 401.5,-50.5 352.5,-50.5"/>
+<text text-anchor="start" x="358.5" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="401.5,-50.5 401.5,-75.5 438.5,-75.5 438.5,-50.5 401.5,-50.5"/>
+<text text-anchor="start" x="418" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="255.5,-25.5 255.5,-50.5 352.5,-50.5 352.5,-25.5 255.5,-25.5"/>
+<text text-anchor="start" x="261.5" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">kk_number</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="352.5,-25.5 352.5,-50.5 401.5,-50.5 401.5,-25.5 352.5,-25.5"/>
+<text text-anchor="start" x="358.5" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="401.5,-25.5 401.5,-50.5 438.5,-50.5 438.5,-25.5 401.5,-25.5"/>
+<text text-anchor="start" x="418" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="255.5,-0.5 255.5,-25.5 352.5,-25.5 352.5,-0.5 255.5,-0.5"/>
+<text text-anchor="start" x="261.5" y="-9.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">phone</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="352.5,-0.5 352.5,-25.5 401.5,-25.5 401.5,-0.5 352.5,-0.5"/>
+<text text-anchor="start" x="358.5" y="-9.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="401.5,-0.5 401.5,-25.5 438.5,-25.5 438.5,-0.5 401.5,-0.5"/>
+<text text-anchor="start" x="418" y="-9.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="none" stroke="#98b9ab" points="254,0 254,-177 439,-177 439,0 254,0"/>
+</g>
+<!-- user&#45;&gt;parents -->
+<g id="edge2" class="edge">
+<title>user:e&#45;&gt;parents:w</title>
+<path fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="5,2" d="M203.19,-212.91C233.92,-202.07 214.68,-138.75 237.15,-119.23"/>
+<polygon fill="#b45309" stroke="#b45309" stroke-width="1.6" points="194.76,-219.29 193.22,-209.41 195.2,-209.1 196.73,-218.98 194.76,-219.29"/>
+<polyline fill="none" stroke="#b45309" stroke-width="1.6" points="193,-214.5 197.94,-213.73 "/>
+<polygon fill="#b45309" stroke="#b45309" stroke-width="1.6" points="199.7,-218.52 198.16,-208.64 200.14,-208.33 201.67,-218.21 199.7,-218.52"/>
+<polyline fill="none" stroke="#b45309" stroke-width="1.6" points="197.94,-213.73 202.88,-212.96 "/>
+<polygon fill="#b45309" stroke="#b45309" stroke-width="1.6" points="245,-116.63 255.91,-117.77 249.75,-115.07 254.5,-113.5 254.5,-113.5 254.5,-113.5 249.75,-115.07 253.09,-109.23 245,-116.63 245,-116.63"/>
+<ellipse fill="none" stroke="#b45309" stroke-width="1.6" cx="241.21" cy="-117.89" rx="4" ry="4"/>
+</g>
+</g>
+</svg>

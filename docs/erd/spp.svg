@@ -1,0 +1,104 @@
+<svg width="459pt" height="238pt"
+ viewBox="0.00 0.00 459.00 238.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(18 220)">
+<title>Tagihan dan bukti SPP</title>
+<polygon fill="#faf9f6" stroke="transparent" points="-18,18 -18,-220 441,-220 441,18 -18,18"/>
+<!-- students -->
+<g id="node1" class="node">
+<title>students</title>
+<polygon fill="#065f46" stroke="transparent" points="1,-150.5 1,-175.5 161,-175.5 161,-150.5 1,-150.5"/>
+<text text-anchor="start" x="50.5" y="-160.9" font-family="DejaVu Sans" font-weight="bold" font-size="12.00" fill="white">students</text>
+<polygon fill="#faf9f6" stroke="transparent" points="1,-125.5 1,-150.5 83,-150.5 83,-125.5 1,-125.5"/>
+<text text-anchor="start" x="7" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="83,-125.5 83,-150.5 132,-150.5 132,-125.5 83,-125.5"/>
+<text text-anchor="start" x="92" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="132,-125.5 132,-150.5 161,-150.5 161,-125.5 132,-125.5"/>
+<text text-anchor="start" x="138.5" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">PK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="1,-100.5 1,-125.5 83,-125.5 83,-100.5 1,-100.5"/>
+<text text-anchor="start" x="7" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">nis</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="83,-100.5 83,-125.5 132,-125.5 132,-100.5 83,-100.5"/>
+<text text-anchor="start" x="92" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="132,-100.5 132,-125.5 161,-125.5 161,-100.5 132,-100.5"/>
+<text text-anchor="start" x="138" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">UK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="1,-75.5 1,-100.5 83,-100.5 83,-75.5 1,-75.5"/>
+<text text-anchor="start" x="7" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">name</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="83,-75.5 83,-100.5 132,-100.5 132,-75.5 83,-75.5"/>
+<text text-anchor="start" x="92" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="132,-75.5 132,-100.5 161,-100.5 161,-75.5 132,-75.5"/>
+<text text-anchor="start" x="144.5" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="1,-50.5 1,-75.5 83,-75.5 83,-50.5 1,-50.5"/>
+<text text-anchor="start" x="7" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">class_name</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="83,-50.5 83,-75.5 132,-75.5 132,-50.5 83,-50.5"/>
+<text text-anchor="start" x="92" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="132,-50.5 132,-75.5 161,-75.5 161,-50.5 132,-50.5"/>
+<text text-anchor="start" x="144.5" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="1,-25.5 1,-50.5 83,-50.5 83,-25.5 1,-25.5"/>
+<text text-anchor="start" x="7" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">halqah</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="83,-25.5 83,-50.5 132,-50.5 132,-25.5 83,-25.5"/>
+<text text-anchor="start" x="89" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="132,-25.5 132,-50.5 161,-50.5 161,-25.5 132,-25.5"/>
+<text text-anchor="start" x="144.5" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="1,-0.5 1,-25.5 83,-25.5 83,-0.5 1,-0.5"/>
+<text text-anchor="start" x="7" y="-9.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">status</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="83,-0.5 83,-25.5 132,-25.5 132,-0.5 83,-0.5"/>
+<text text-anchor="start" x="92" y="-9.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="132,-0.5 132,-25.5 161,-25.5 161,-0.5 132,-0.5"/>
+<text text-anchor="start" x="144.5" y="-9.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="none" stroke="#98b9ab" points="0,0 0,-177 162,-177 162,0 0,0"/>
+</g>
+<!-- payments -->
+<g id="node2" class="node">
+<title>payments</title>
+<polygon fill="#065f46" stroke="transparent" points="224,-175.5 224,-200.5 422,-200.5 422,-175.5 224,-175.5"/>
+<text text-anchor="start" x="289.5" y="-185.9" font-family="DejaVu Sans" font-weight="bold" font-size="12.00" fill="white">payments</text>
+<polygon fill="#faf9f6" stroke="transparent" points="224,-150.5 224,-175.5 316,-175.5 316,-150.5 224,-150.5"/>
+<text text-anchor="start" x="230" y="-159.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="316,-150.5 316,-175.5 381,-175.5 381,-150.5 316,-150.5"/>
+<text text-anchor="start" x="333" y="-159.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="381,-150.5 381,-175.5 422,-175.5 422,-150.5 381,-150.5"/>
+<text text-anchor="start" x="393.5" y="-159.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">PK</text>
+<polygon fill="#faf9f6" stroke="transparent" points="224,-125.5 224,-150.5 316,-150.5 316,-125.5 224,-125.5"/>
+<text text-anchor="start" x="230" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">student_id</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="316,-125.5 316,-150.5 381,-150.5 381,-125.5 316,-125.5"/>
+<text text-anchor="start" x="333" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="381,-125.5 381,-150.5 422,-150.5 422,-125.5 381,-125.5"/>
+<text text-anchor="start" x="387" y="-134.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509">ORM</text>
+<polygon fill="#faf9f6" stroke="transparent" points="224,-100.5 224,-125.5 316,-125.5 316,-100.5 224,-100.5"/>
+<text text-anchor="start" x="230" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">billing_month</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="316,-100.5 316,-125.5 381,-125.5 381,-100.5 316,-100.5"/>
+<text text-anchor="start" x="333" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="381,-100.5 381,-125.5 422,-125.5 422,-100.5 381,-100.5"/>
+<text text-anchor="start" x="399.5" y="-109.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="224,-75.5 224,-100.5 316,-100.5 316,-75.5 224,-75.5"/>
+<text text-anchor="start" x="230" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">amount</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="316,-75.5 316,-100.5 381,-100.5 381,-75.5 316,-75.5"/>
+<text text-anchor="start" x="322" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">INTEGER</text>
+<polygon fill="#fff5dc" stroke="transparent" points="381,-75.5 381,-100.5 422,-100.5 422,-75.5 381,-75.5"/>
+<text text-anchor="start" x="399.5" y="-84.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="224,-50.5 224,-75.5 316,-75.5 316,-50.5 224,-50.5"/>
+<text text-anchor="start" x="230" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">status</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="316,-50.5 316,-75.5 381,-75.5 381,-50.5 316,-50.5"/>
+<text text-anchor="start" x="333" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT</text>
+<polygon fill="#fff5dc" stroke="transparent" points="381,-50.5 381,-75.5 422,-75.5 422,-50.5 381,-50.5"/>
+<text text-anchor="start" x="399.5" y="-59.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="#faf9f6" stroke="transparent" points="224,-25.5 224,-50.5 316,-50.5 316,-25.5 224,-25.5"/>
+<text text-anchor="start" x="230" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">receipt_url</text>
+<polygon fill="#e3f3ec" stroke="transparent" points="316,-25.5 316,-50.5 381,-50.5 381,-25.5 316,-25.5"/>
+<text text-anchor="start" x="330" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#1e293b">TEXT?</text>
+<polygon fill="#fff5dc" stroke="transparent" points="381,-25.5 381,-50.5 422,-50.5 422,-25.5 381,-25.5"/>
+<text text-anchor="start" x="399.5" y="-34.9" font-family="DejaVu Sans" font-size="12.00" fill="#864509"> </text>
+<polygon fill="none" stroke="#98b9ab" points="223,-25 223,-202 423,-202 423,-25 223,-25"/>
+</g>
+<!-- students&#45;&gt;payments -->
+<g id="edge1" class="edge">
+<title>students:e&#45;&gt;payments:w</title>
+<path fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="5,2" d="M172.08,-138.5C185.33,-138.5 193.36,-138.5 204.7,-138.5"/>
+<polygon fill="#b45309" stroke="#b45309" stroke-width="1.6" points="163,-143.5 163,-133.5 165,-133.5 165,-143.5 163,-143.5"/>
+<polyline fill="none" stroke="#b45309" stroke-width="1.6" points="162,-138.5 167,-138.5 "/>
+<polygon fill="#b45309" stroke="#b45309" stroke-width="1.6" points="168,-143.5 168,-133.5 170,-133.5 170,-143.5 168,-143.5"/>
+<polyline fill="none" stroke="#b45309" stroke-width="1.6" points="167,-138.5 172,-138.5 "/>
+<polygon fill="#b45309" stroke="#b45309" stroke-width="1.6" points="213,-138.5 223,-143 218,-138.5 223,-138.5 223,-138.5 223,-138.5 218,-138.5 223,-134 213,-138.5 213,-138.5"/>
+<ellipse fill="none" stroke="#b45309" stroke-width="1.6" cx="209" cy="-138.5" rx="4" ry="4"/>
+</g>
+</g>
+</svg>
