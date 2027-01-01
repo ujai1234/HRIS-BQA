@@ -1,0 +1,31 @@
+.bqa-install { display: none; }
+.pwa-ready .bqa-install, .pwa-guide .bqa-install {
+  display: block;
+  margin: .65rem auto 0;
+  text-align: center;
+  font: 600 .875rem/1.5 system-ui, sans-serif;
+  color: #115e53;
+  background: #e8f6f1;
+  border-radius: .85rem;
+}
+.bqa-install > button, .bqa-install > details { display: none; }
+.pwa-ready .bqa-install > button, .pwa-guide .bqa-install > details {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+.bqa-install > button, .bqa-install summary {
+  cursor: pointer;
+  min-height: 44px;
+  line-height: 44px;
+}
+.bqa-install :focus-visible { outline: 3px solid #b77c14; outline-offset: 2px; }
+.bqa-install details p { margin: 0; padding: 0 1rem 1rem; font-weight: 400; color: inherit; }
+.pwa-ios .bqa-install .browser-guide,
+html:not(.pwa-ios) .bqa-install .ios-guide { display: none; }
+.bqa-install summary { padding: .65rem .5rem; line-height: 1.6; box-sizing: border-box; }

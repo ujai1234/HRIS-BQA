@@ -301,6 +301,14 @@ export const LoginPage: React.FC = () => {
               </button>
             </div>
           </form>
+          <div className="bqa-install">
+            <button type="button" data-pwa-install="">Pasang HRIS BQA</button>
+            <details>
+              <summary>Pasang HRIS BQA di layar utama</summary>
+              <p className="browser-guide">Di menu Chrome atau Edge, pilih Instal aplikasi atau Tambahkan ke layar utama jika tersedia.</p>
+              <p className="ios-guide">Buka di Safari, ketuk Bagikan, pilih Tambahkan ke Layar Utama, lalu ketuk Tambah.</p>
+            </details>
+          </div>
 
           {/* Divider */}
           <div className="relative mt-7 mb-5">
