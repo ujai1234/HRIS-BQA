@@ -14,6 +14,7 @@ import {
   addStudentContactNote, canAccessContactBook, isNoteVisibility, listContactBookStudents,
   listGuardianContactBook, listStaffContactBook, parseStudentNote, updateContactNoteVisibility,
 } from './src/lib/student-note-store';
+import { docsRouter } from './src/lib/docs-router';
 import express from 'express';
 import { saveScheduleBatch, scheduleHasHistory } from './src/lib/schedule-store';
 import { randomUUID } from 'node:crypto';
@@ -942,6 +943,8 @@ async function startServer() {
     if (req.staff.role !== 'ADMIN') return res.status(403).json({ error: 'Akses khusus administrator.' });
     next();
   }
+
+  app.use('/api/docs', docsRouter(requireStaff, requireAdmin));
 
   const todayWib = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
   function withoutTeacherPassword<T extends { password?: string | null }>(teacher: T) {

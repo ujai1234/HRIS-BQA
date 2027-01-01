@@ -505,6 +505,24 @@ Simpan kunci integrasi dan enkripsi di server. Gunakan data simulasi untuk pengu
 
 **Contoh baca laporan** · `GET /api/reports/teaching?month=2026-11&unit=SMP&scheduleMetrics=true`. Uji hasil bersama [rumus kepatuhan](src/lib/teaching-schedule-compliance.ts) dan [tampilan rekap](src/components/MonthlyTeachingReport.tsx).
 
+## Dokumentasi API untuk pengembang
+
+| Layanan | Swagger UI | Ekspor OpenAPI 3.1 |
+|---|---|---|
+| HRIS | `/api/docs/hris` | `/api/docs/hris/openapi.json` |
+| Portal Santri | `/api/docs/portal` | `/api/docs/portal/openapi.json` |
+| Keuangan | `/api/docs/keuangan` | `/api/docs/keuangan/openapi.json` |
+
+Masuk sebagai **ADMIN aktif HRIS** lalu buka halaman di domain **HRIS**. Portal dan Keuangan memakai backend ini. Akun wali atau keuangan tidak otomatis berhak membaca dokumentasi. Sesi admin dokumentasi tidak menggantikan sesi wali untuk operasi Portal. Permintaan tertentu juga memerlukan origin aplikasi yang sesuai.
+
+**Aktivasi Coolify.** Setelah kode terpasang, tambahkan `API_DOCS_ENABLED=true` sebagai variabel runtime layanan HRIS. Terapkan perubahan kontainer. Nilai selain `true` menutup seluruh jalur dokumentasi dengan 404. Pertahankan `NODE_ENV=production` pada server.
+
+**Ekspor.** Gunakan tombol **Unduh OpenAPI JSON** untuk mengimpor spesifikasi ke Postman. Alamat server relatif terhadap origin backend. Saat menggunakan berkas lokal, pilih origin HTTPS backend yang sesuai. Simpan berkas untuk penggunaan internal. Jangan menempelkan rahasia integrasi, data keluarga atau dokumen asli ke Swagger.
+
+**Mode pengembangan.** Hanya `NODE_ENV=development` yang menyediakan **Try it out**. Gunakan database uji. Pembatasan peran dan origin tetap berlaku. Aset Swagger dilayani secara lokal tanpa validator daring. Menonaktifkan dokumentasi tidak mematikan API bisnis.
+
+**Cakupan.** [Katalog rute](src/lib/api-routes.ts) memetakan metode, jalur, kategori dan cakupan akses. [Skema](src/lib/openapi.ts) merinci kontrak utama. Entri bertanda *Inventaris rute* belum memiliki kontrak lengkap untuk pembuatan klien otomatis. Saat mengubah API, perbarui keduanya. Spesifikasi dibuat saat permintaan pertama dan disimpan di memori proses.
+
 ## Panduan teknis
 
 <details>
