@@ -3,7 +3,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { dashboardChartPlot, type DashboardChartModel } from '../lib/dashboard-chart-print';
 
 export const kbmTrendSeries = [
-  { key: 'presence', label: 'Presensi hadir', color: '#149581' },
+  { key: 'presence', label: 'Hadir', color: '#149581' },
   { key: 'journals', label: 'Jurnal terisi', color: '#d89428' },
 ];
 
@@ -48,7 +48,7 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
       setSelected(Math.max(0, Math.min(rows.length-1, Math.floor(ratio * rows.length))));
     }} aria-hidden="true" data-chart-style="hris-area-line" viewBox={`0 0 ${width} 190`} className="block h-auto w-full">
       <defs>{chart.series.map((entry,s)=><linearGradient key={entry.key} id={`${id}-${s}`} x1="0" y1="0" x2="0" y2="100%">
-        <stop stopColor={entry.color} stopOpacity=".25"/><stop offset="100%" stopColor={entry.color} stopOpacity=".025"/>
+        <stop stopColor={entry.color} stopOpacity=".13"/><stop offset="100%" stopColor={entry.color} stopOpacity=".025"/>
       </linearGradient>)}</defs>
       {ticks.map(tick => <g key={tick}>
         <line strokeDasharray={tick ? "3 5" : undefined} x1={left} x2={right} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-slate-300 dark:stroke-slate-600' : 'stroke-slate-200 dark:stroke-slate-700'} />
@@ -63,7 +63,7 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
             <circle key={i} cx={x(i)} cy={y(row.values[s])} r={i === active ? 5 : 3.5} stroke="white" strokeWidth="1.5" fill={entry.color} />)}
         </g>)}
       </g>
-      {rows.map((row, i) => (i % step === 0 && i < rows.length - step / 2 || i === rows.length - 1) &&
+      {rows.map((row, i) => (i % step === 0 && i <= rows.length - 1 - step || i === rows.length - 1) &&
         <g key={i}><text x={x(i)} y="161" textAnchor="middle" className="fill-slate-600 text-[12px] dark:fill-slate-300">{row.label}</text>
         </g>)}
       <text x={(left+right)/2} y="183" textAnchor="middle" className="fill-slate-600 text-[12px] dark:fill-slate-300">{dateHeading} (WIB)</text>
@@ -73,9 +73,11 @@ export function KbmTrendChart({ chart, dateHeading = 'Tanggal' }: { chart: Dashb
       aria-label="Pilih periode tren" aria-valuetext={rows[active].label}
       onChange={event => setSelected(event.currentTarget.valueAsNumber)}
       className="block w-full accent-teal-700" />}
-    <div aria-live="polite" className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs tabular-nums dark:bg-slate-800">
+    <div aria-live="polite" aria-atomic="true" className="trend-values">
       <strong>{rows[active].label}</strong>
-      {chart.series.map((entry, i) => <span key={entry.key}>{entry.label} <b>{rows[active].values[i].toLocaleString('id-ID')}</b></span>)}
+      {chart.series.map((entry, i) => <span key={entry.key}>
+        <i aria-hidden="true" style={{ borderColor: entry.color, borderTopStyle: i === 1 ? 'dashed' : 'solid' }} />
+        {entry.label} <b>{rows[active].values[i].toLocaleString('id-ID')}</b></span>)}
     </div>
     <details className="text-xs">
       <summary className="cursor-pointer font-semibold text-sky-800 underline underline-offset-4 dark:text-sky-300">Lihat angka tren</summary>

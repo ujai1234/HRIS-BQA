@@ -156,18 +156,18 @@ export const AdminDashboard: React.FC = () => {
   return (
     <div className="space-y-5 text-slate-900 dark:text-slate-100">
       <header className="space-y-3">
-        <DashboardBanner role="Administrasi akademik" title="Dashboard Admin">
+        <DashboardBanner role="Administrasi akademik" title="Ringkasan akademik">
           {periodScope} · WIB
         </DashboardBanner>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="grid gap-1 text-xs font-semibold">Unit dashboard
+          <label className="grid gap-1 text-xs font-semibold">Unit pendidikan
             <select className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-600" value={unit}
               onChange={e => { setUnit(e.target.value as DashboardUnit); setClassKey(''); setPageIndex(0); setShowPdf(false); }}>
               {(['ALL', ...dashboardUnits] as const).map(u => <option key={u} value={u} className="dark:bg-slate-900">{unitLabel(u)}</option>)}
             </select>
           </label>
           <button type="button" onClick={() => void reload()} disabled={refreshing} className={link}>{refreshing ? 'Sedang memuat…' : 'Muat ulang data'}</button>
-          {unit !== 'UMUM' && <button type="button" onClick={() => setShowPdf(true)} className="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Cetak Laporan PDF</button>}
+          {unit !== 'UMUM' && <button type="button" onClick={() => setShowPdf(true)} className="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Cetak laporan PDF</button>}
         </div>
       </header>
 

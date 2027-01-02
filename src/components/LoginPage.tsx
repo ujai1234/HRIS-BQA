@@ -174,7 +174,7 @@ export const LoginPage: React.FC = () => {
       {/* Brand Section */}
       <div className="login-layout w-full animate-fade-up z-10 relative">
         <div className="login-brand flex flex-col items-center text-center">
-          <div className="mb-3 relative group">
+          <div className="login-crest">
             <BrandLogo size="xl" />
           </div>
 
@@ -184,7 +184,7 @@ export const LoginPage: React.FC = () => {
           </p>
 
           <h1 className="text-2xl sm:text-3xl font-display font-semibold text-white tracking-tight">
-            Sistem HRIS & Kafa'ah
+            HRIS & Kafa'ah
           </h1>
           <p className="mt-2 text-base font-medium text-amber-200">
             Baitul Qur'an Al-Ikhwan
@@ -194,13 +194,13 @@ export const LoginPage: React.FC = () => {
         <div className="login-card bg-white dark:bg-[#16201b] py-7 px-6 sm:p-8 rounded-3xl">
 
           {/* Card Header */}
-          <div className="mb-6 pb-4 border-b border-[#e2e8f0] dark:border-slate-800/80 flex items-center justify-between">
+          <div className="mb-5">
             <div>
               <h2 className="text-lg font-display font-bold text-[#1e293b] dark:text-slate-100 tracking-tight">
                 Masuk ke HRIS
               </h2>
               <p className="text-xs text-[#64748b] dark:text-slate-400 mt-0.5">
-                Gunakan akun BQA Anda.
+                Gunakan akun pegawai BQA
               </p>
             </div>
           </div>
@@ -225,7 +225,7 @@ export const LoginPage: React.FC = () => {
                     onClick={() => authClient.signOut({ fetchOptions: {} }).then(() => setError(null))}
                     className="text-xs text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                   >
-                    Ganti Akun / Logout
+                    Ganti akun
                   </button>
                 </div>
               )}
@@ -255,9 +255,16 @@ export const LoginPage: React.FC = () => {
 
             {/* Password */}
             <div>
-              <label htmlFor="password" className="block text-sm font-semibold text-[#1e293b] dark:text-slate-300 mb-2">
-                Kata sandi
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
+                <label htmlFor="password" className="text-sm font-semibold">Kata sandi</label>
+                <button
+                  type="button"
+                  onClick={() => setAuthView('FORGOT')}
+                  className="text-xs text-[#065f46] dark:text-emerald-400 hover:text-[#08705b] dark:hover:text-amber-400 hover:underline font-semibold transition-colors cursor-pointer"
+                >
+                  Lupa kata sandi?
+                </button>
+              </div>
               <div className="relative flex items-center">
                 <div className="absolute left-3.5 text-[#60746e] dark:text-slate-500 pointer-events-none">
                   <Lock className="w-4 h-4" />
@@ -291,27 +298,10 @@ export const LoginPage: React.FC = () => {
                   </>
                 )}
               </motion.button>
-
-              <button
-                type="button"
-                onClick={() => setAuthView('FORGOT')}
-                className="text-xs text-[#065f46] dark:text-emerald-400 hover:text-[#08705b] dark:hover:text-amber-400 hover:underline font-bold transition-colors cursor-pointer"
-              >
-                Lupa kata sandi?
-              </button>
             </div>
           </form>
-          <div className="bqa-install">
-            <button type="button" data-pwa-install="">Pasang HRIS BQA</button>
-            <details>
-              <summary>Pasang HRIS BQA di layar utama</summary>
-              <p className="browser-guide">Di menu Chrome atau Edge, pilih Instal aplikasi atau Tambahkan ke layar utama jika tersedia.</p>
-              <p className="ios-guide">Buka di Safari, ketuk Bagikan, pilih Tambahkan ke Layar Utama, lalu ketuk Tambah.</p>
-            </details>
-          </div>
-
           {/* Divider */}
-          <div className="relative mt-7 mb-5">
+          <div className="relative my-4">
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-[#e2e8f0] dark:border-slate-800"></div>
             </div>
@@ -335,15 +325,24 @@ export const LoginPage: React.FC = () => {
             <span>Lanjutkan dengan Google</span>
           </button>
 
+          <div className="bqa-install">
+            <button type="button" data-pwa-install="">Pasang HRIS BQA</button>
+            <details>
+              <summary>Cara memasang HRIS</summary>
+              <p className="browser-guide">Di menu Chrome atau Edge, pilih Instal aplikasi atau Tambahkan ke layar utama jika tersedia.</p>
+              <p className="ios-guide">Buka di Safari, ketuk Bagikan, pilih Tambahkan ke Layar Utama, lalu ketuk Tambah.</p>
+            </details>
+          </div>
+
           {/* Register CTA */}
-          <div className="mt-6 text-center">
+          <div className="mt-3 text-center">
             <p className="text-xs text-[#64748b] dark:text-slate-400">
               Belum punya akun?{' '}
               <button
                 onClick={() => setAuthView('REGISTER')}
                 className="text-[#08705b] dark:text-amber-400 font-bold hover:underline cursor-pointer"
               >
-                Daftar Sekarang
+                Daftar
               </button>
             </p>
           </div>

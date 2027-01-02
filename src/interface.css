@@ -25,14 +25,14 @@
 
 @media screen {
   :root {
-    --paper: #f6f7f3;
+    --paper: #f8f8f3;
     --panel: #fff;
     --ink: #102f2c;
     --muted: #526862;
     --rule: #dce7e2;
-    --wash: #edf5f0;
+    --wash: #eaf4ee;
     --hover: #e4f3ec;
-    --focus: #12806c;
+    --focus: #086b58;
     --lift: 0 1px 2px #00000009;
     --text-xs: .8125rem;
     --text-sm: .9375rem;
@@ -66,7 +66,7 @@
   .hris-shell > header [role=group] { padding: 3px; background: var(--wash); border-radius: 12px; gap: 2px; }
   .hris-shell > header select { background: transparent; border: 0; font-weight: 700; cursor: pointer; }
   .hris-shell > header select:hover { background-color: var(--panel); }
-  #hris-nav { background: #07362f; }
+  #hris-nav { background: #093c33; }
   #hris-nav > :first-child { scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
   #hris-nav > :last-child { background: #051e1c75; border-color: #ffffff1c; }
   .nav-brand { border-bottom: 1px solid #ffffff20; background: linear-gradient(90deg,#073b35 32%,#073b35b8),url('/girih.svg') right center / 68px; }
@@ -74,12 +74,50 @@
   #hris-nav nav button[title] { font-size: .875rem; padding-block: 12px; color: #def0e9; }
   #hris-nav nav button[title] svg { color: #9acabd; }
   #hris-nav nav button[aria-current=page] {
-    color: #fff; background: #165d50;
+    color: #113f36; background: #e1f2e9;
     box-shadow: inset 3px 0 #f1c878, inset 0 0 0 1px #ffffff12;
   }
-  #hris-nav nav button[aria-current=page] svg { color: #f6d392; }
-  #hris-nav nav button:hover { background-color: #ffffff12; }
+  #hris-nav nav button[aria-current=page] svg { color: #12624e; }
+  #hris-nav nav button:not([aria-current=page]):hover { background-color: #ffffff12; }
   #hris-nav nav button:focus-visible { outline-color: #ffda92; outline-offset: -2px; }
+  /* Shared reading scale across personnel, schedules, attendance and reports. */
+  :root {
+    --color-slate-50: #f7f9f6;
+    --color-slate-100: #edf2ef;
+    --color-slate-200: #dbe5df;
+    --color-slate-300: #c1d0ca;
+    --color-slate-500: #5b706a;
+    --color-slate-600: #455f58;
+    --color-slate-700: #334c45;
+    --color-slate-800: #163b34;
+    --color-slate-900: #0e2d28;
+    --color-slate-950: #071d19;
+  }
+  #main-content :where(.font-bold, .font-extrabold) { font-weight: 600; }
+  #main-content :where(button, label, dt, th, summary) { letter-spacing: normal; }
+  #main-content table tbody tr:not([class*="bg-"]) + tr { border-top: 1px solid var(--rule); }
+  #main-content table :where(th, td) { font-variant-numeric: tabular-nums; }
+  .bqa-trend { font-variant-numeric: tabular-nums; }
+  .bqa-trend input[type=range] { min-height: 32px; cursor: pointer; accent-color: var(--focus); }
+  .trend-values {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    padding: 12px 16px;
+    background: var(--wash);
+    color: var(--ink);
+    border-radius: 12px;
+    font-size: .875rem;
+  }
+  .trend-values span { display: flex; align-items: center; gap: 8px; }
+  .trend-values i { width: 20px; border-top-width: 3px; }
+  .trend-values b { font-size: 1rem; font-weight: 600; }
+  @media (max-width: 639px) {
+    .trend-values { display: grid; gap: 4px; }
+    .trend-values b { margin-left: auto; }
+    #main-content :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]), select, textarea).border { font-size: 1rem; }
+  }
   #main-content { outline: none; }
   #main-content :is(p,span,label,small,td,th,div):is(.text-slate-400,[class~="text-[#8EB69B]"]):not(.bqa-banner *) { color: var(--muted); }
   .bqa-metric[data-tone=teal] dd.amount { color: var(--focus); }
@@ -90,29 +128,50 @@
   #main-content :where(h1,h2,h3) { font-family: var(--font-display); letter-spacing: -.018em; }
   #main-content h2:not(.sr-only) { font-size: clamp(1rem,1.45vw,1.18rem); line-height: 1.45; font-weight: 600; }
   #main-content h3.text-sm { font-size: 1rem; }
+  /* The arched campus illustration anchors each workspace. */
   .bqa-banner {
     display: grid;
-    grid-template-columns: minmax(0,1fr) minmax(15rem,32%);
+    grid-template-columns: minmax(0,1fr) minmax(16rem,34%);
     align-items: center;
     background: var(--wash);
-    border-block: 1px solid var(--rule);
-    border-radius: 16px;
+    border: 1px solid var(--rule);
+    border-radius: 20px;
     color: var(--ink);
   }
-  .banner-copy { padding: 24px 32px; overflow-wrap: anywhere; }
+  .banner-copy { padding: 24px 28px; overflow-wrap: anywhere; }
   .banner-copy > div { color: var(--muted); }
-  .banner-campus {
-    align-self: stretch;
-    position: relative;
-    min-height: 136px;
-    overflow: hidden;
-    background: linear-gradient(#06463bef,#06463bef), url('/girih.svg') center / 72px;
-    border-radius: 100% 0 0 0 / 90% 0 0 0;
-    border-left: 3px solid #d4ae69;
+  .banner-role {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--focus);
+    font-size: .875rem;
+    font-weight: 600;
+    margin-bottom: 8px;
   }
-  .banner-campus img { position: absolute; bottom: 0; right: 0; width: 96%; max-height: 96%; object-fit: contain; object-position: bottom right; }
-  .banner-campus span { display: none; }
-  .bqa-banner h1 { font-size: clamp(1.5rem,2.3vw,2.15rem); line-height: 1.24; }
+  .banner-role::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    background: #bc8a36;
+    transform: rotate(45deg);
+  }
+  .banner-campus {
+    align-self: end;
+    position: relative;
+    height: 100%;
+    min-height: 144px;
+  }
+  .banner-campus::before {
+    content: "";
+    position: absolute;
+    inset: 12px 20% 0;
+    border-radius: 50% 50% 0 0 / 80% 80% 0 0;
+    background: color-mix(in srgb, var(--focus) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--focus) 15%, transparent);
+  }
+  .banner-campus img { position: absolute; bottom: 0; right: 0; width: 100%; max-height: 100%; object-fit: contain; object-position: bottom right; }
+  .bqa-banner h1 { font-size: clamp(1.5rem,2.2vw,2rem); line-height: 1.25; }
   .profile-photo { color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; }
   .profile-photo:hover { border-color: var(--focus); }
   .bqa-banner progress { border: none; border-radius: 1rem; overflow: hidden; background: var(--rule); }
@@ -158,15 +217,12 @@
     html { scroll-padding-bottom: 92px; }
   }
   @media (max-width: 767px) {
-    .bqa-banner { display: flex; flex-direction: column-reverse; align-items: stretch; }
-    .banner-campus {
-      min-height: 48px; border-radius: 0; border: 0; display: flex; align-items: center;
-      padding-inline: 16px;
-    }
-    .banner-campus img { width: 128px; }
-    .banner-campus span { color: #fff1ce; font-size: .8125rem; display: block; max-width: calc(100% - 116px); }
+    .bqa-banner { display: block; }
+    .banner-campus { position: absolute; width: 112px; height: 40px; min-height: 0; top: 0; right: 0; }
+    .banner-campus::before { display: none; }
+    .banner-role { margin-right: 108px; margin-bottom: 16px; font-size: .8125rem; }
     .banner-copy { padding: 16px; }
-    #main-content dl > .bqa-metric { padding: 14px; }
+    #main-content dl > .bqa-metric { padding: 16px; }
     #main-content table :is(th,td) button { min-height: 40px; }
     .hris-shell > header button { min-height: 40px; }
   }
@@ -186,7 +242,7 @@
     letter-spacing: 0;
   }
   .bqa-metric dd.amount:first-of-type { font-size: clamp(1rem, 9cqi, 1.5rem); }
-  .bqa-metric dd + dd { color: var(--muted); margin-top: .5rem; }
+  .bqa-metric dd + dd { line-height: 1.5; color: var(--muted); margin-top: .5rem; }
   .bqa-trend svg { cursor: crosshair; touch-action: pan-y; }
   .bqa-trend summary { color: var(--focus); padding: .4rem 0; }
   .recharts-cartesian-grid line { stroke: var(--rule); }
@@ -197,9 +253,9 @@
   #main-content table:not(.sr-only) { width: 100%; text-wrap: pretty; font-size: .875rem; line-height: 1.45; }
   #main-content table :where(th,td) { vertical-align: middle; border-color: var(--rule); }
   #main-content table thead { background-color: var(--wash); color: var(--muted); }
-  #main-content table thead th { font-size: .75rem; font-weight: 600; letter-spacing: 0; padding-block: .75rem; }
+  #main-content table thead th { font-size: .8125rem; font-weight: 600; letter-spacing: 0; padding-block: .75rem; }
   #main-content table tbody tr { border-color: var(--rule); transition: background-color .15s; }
-  #main-content table tbody tr:not([class*="bg-"]):nth-child(even) { background-color: color-mix(in srgb,var(--wash) 42%,transparent); }
+
   #main-content table tbody tr:not([class*="bg-"]):is(:hover,:focus-within) { background-color: var(--hover); }
   #main-content table tbody td { padding-block: .75rem; }
   #main-content table :where(th,td):first-child { padding-inline-start: 1rem; }
@@ -209,7 +265,7 @@
   :where(#main-content,.hris-login) :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),select,textarea):not(.sr-only) {
     min-width: 0; max-width: 100%; font-size: .9rem; line-height: 1.45;
   }
-  #main-content :is(input,select,textarea).border { min-height: 39px; border-radius: .7rem; }
+  #main-content :is(input,select,textarea).border { min-height: 40px; border-radius: 10px; }
   #main-content :is(input,textarea,select).border:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb,var(--focus) 15%,transparent); }
   /* Keep identifiers and user-entered values in their original case. */
   :is(.hris-shell,.hris-auth) :is(label,button,thead,h1,h2,h3,h4,legend,dt,summary,nav) .uppercase,
@@ -226,7 +282,7 @@
   .hris-auth :is(input,select,button), .login-card button { min-height: 44px; }
   .login-card :is(input,button) { border-radius: 10px; }
   .login-card button[type=submit] { min-height: 48px; }
-  .login-card form button[type=button] { margin-inline-start: auto; }
+  .login-card form button[type=button] { min-height: 32px; }
   button:enabled,summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   .hris-shell button:enabled:active { scale: .985; }
@@ -236,21 +292,39 @@
     background-image: linear-gradient(#063c34ee,#063c34ee),url('/girih.svg');
     background-size: cover, 92px;
   }
-  .login-layout { display: grid; gap: 1.5rem; max-width: 28rem; padding-block: 3rem 1rem; }
-  .login-card { box-shadow: 0 12px 32px #0000001a; }
-  .login-card h2 { font-size: 1.5rem; }
-  .login-card input,.login-card button[type=submit] { min-height: 46px; font-size: .95rem; }
-  .login-brand .font-arabic { letter-spacing: 0; }
-  .login-layout > p { grid-column: 1 / -1; }
-  @media (min-width: 900px) {
+  .login-layout { display: grid; gap: 20px; max-width: 28rem; padding-block: 40px 8px; }
+  .login-brand { justify-content: center; }
+  .login-crest > div { width: 72px; height: 72px; }
+  .login-crest img { filter: none; }
+  .login-brand .font-arabic { letter-spacing: 0; font-weight: 400; margin: 4px 0; }
+  .login-brand > p:last-child { margin-top: 4px; color: #def1e9; font-size: .9375rem; }
+  .login-card { color: var(--ink); background: var(--panel); border-radius: 20px; }
+  .login-card h2 { font-size: 1.625rem; font-weight: 600; color: var(--ink); }
+  .login-card input { min-height: 48px; font-size: 1rem; background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .login-card input:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .login-card button[type=submit] { font-size: 1rem; background-color: #08634f; }
+  .login-card button[type=submit]:enabled:hover { background-color: #054a3b; }
+  .login-card > button { box-shadow: none; border-color: var(--rule); }
+  .login-layout > p { grid-column: 1 / -1; font-size: .8125rem; }
+  .hris-login button[aria-label="Ganti tema"] { min-width: 44px; min-height: 44px; justify-content: center; box-shadow: none; }
+  @media (max-width: 639px) {
+    .login-layout { padding-top: 8px; gap: 16px; }
+    .login-card { padding: 24px 20px 16px; }
+    .login-crest > div { width: 60px; height: 60px; }
+    .login-brand .font-arabic { font-size: 1.25rem; line-height: 1.4; }
+  }
+  @media (min-width: 1024px) {
     .hris-login.bqa-bg-pattern { background: var(--paper); }
-    .login-layout { max-width: 68rem; grid-template-columns: 1.1fr 1fr; gap: 0; align-items: stretch; }
-    .login-brand { background: linear-gradient(#064338eb,#064338eb),url('/girih.svg') center / 92px; border-radius: 24px 0 0 24px; justify-content: center; padding: 40px; }
+    .login-layout { max-width: 64rem; grid-template-columns: 1fr 1fr; gap: 0; align-items: stretch; }
+    .login-brand { background: linear-gradient(#073f35ef,#073f35ef),url('/girih.svg') center / 92px; border-radius: 24px 0 0 24px; padding: 40px 32px 0; }
+    .login-crest { margin: auto 0 20px; }
+    .login-crest > div { width: 112px; height: 112px; }
+    .login-brand .font-arabic { font-size: 1.75rem; margin-bottom: 12px; }
     .login-card { border-radius: 0 24px 24px 0; padding: 44px; box-shadow: none; border: 1px solid var(--rule); }
     .login-layout > p { color: var(--muted); margin-top: 24px; }
     .hris-login button[aria-label="Ganti tema"] { color: var(--ink); background: var(--panel); border-color: var(--rule); }
     .login-brand h1 { font-size: clamp(2rem,3.35vw,2.75rem); }
-    .login-brand::after { content: ""; width: 100%; aspect-ratio: 440/160; margin-top: 2.5rem; background: url('/campus.svg') bottom center / contain no-repeat; mask-image: linear-gradient(to right,transparent,#000 19%,#000 88%,transparent); }
+    .login-brand::after { content: ""; width: 100%; aspect-ratio: 440/160; margin-top: auto; background: url('/campus.svg') bottom center / contain no-repeat; mask-image: linear-gradient(to right,transparent,#000 19%,#000 88%,transparent); }
   }
   @media (max-width: 767px) {
     #main-content { padding: 1rem .85rem; }
@@ -284,6 +358,9 @@
 
 /* Motion only. Keep the resting layout and print output unchanged. */
 @media screen and (prefers-reduced-motion: no-preference) {
+  .banner-campus img, .login-brand::after {
+    animation: bqa-reveal .36s cubic-bezier(.2,.75,.25,1) backwards;
+  }
   .hris-shell .hris-popover {
     transform-origin: top right;
     animation: hris-pop .17s cubic-bezier(.2,.75,.25,1) backwards;
@@ -308,7 +385,7 @@
 
   /* Reveal both series together without changing values or dashed lines. */
   .bqa-trend[data-revealed] .trend-plot {
-    animation: hris-plot .85s cubic-bezier(.22,.65,.32,1) backwards;
+    animation: hris-plot .85s cubic-bezier(.2,.75,.25,1) backwards;
   }
   [data-chart-style="hris-record-donut"][data-revealed] svg {
     animation: hris-ring .6s ease-out backwards;
@@ -322,7 +399,6 @@
   }
   @keyframes hris-select {
     from { scale: .9; }
-    60% { scale: 1.06; }
     to { scale: 1; }
   }
   @keyframes hris-plot {
@@ -336,7 +412,7 @@
 
 @media screen and (prefers-reduced-motion: no-preference) {
   .hris-bars[data-revealed] .recharts-bar-rectangles {
-    animation: hris-rise .72s cubic-bezier(.22,.65,.32,1) backwards;
+    animation: hris-rise .72s cubic-bezier(.2,.75,.25,1) backwards;
   }
   .kbm-fill {
     transform-origin: left;
